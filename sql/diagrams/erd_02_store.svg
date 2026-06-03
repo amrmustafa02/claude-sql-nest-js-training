@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="115" x2="365" y2="115"/>
+<text class="card" x="152" y="115">1</text>
+<text class="card" x="318" y="115">N</text>
+<line class="rel" x1="365" y1="115" x2="365" y2="265"/>
+<text class="card" x="365" y="142">1</text>
+<text class="card" x="365" y="238">N</text>
+<line class="rel" x1="615" y1="265" x2="365" y2="265"/>
+<text class="card" x="570" y="265">1</text>
+<text class="card" x="410" y="265">N</text>
+<rect class="en" x="30" y="60" width="150" height="110" rx="6"/>
+<rect class="hd" x="30" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="78" width="150" height="8"/>
+<text class="ht" x="105.0" y="78">CUSTOMER</text>
+<text class="at pk" x="40" y="100">PK customer_id</text>
+<text class="at" x="40" y="119">name</text>
+<text class="at" x="40" y="138">email</text>
+<text class="at" x="40" y="157">city</text>
+<rect class="en" x="290" y="60" width="150" height="110" rx="6"/>
+<rect class="hd" x="290" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="290" y="78" width="150" height="8"/>
+<text class="ht" x="365.0" y="78">ORDERS</text>
+<text class="at pk" x="300" y="100">PK order_id</text>
+<text class="at fk" x="300" y="119">FK customer_id</text>
+<text class="at" x="300" y="138">order_date</text>
+<text class="at" x="300" y="157">status</text>
+<rect class="en" x="290" y="210" width="150" height="110" rx="6"/>
+<rect class="hd" x="290" y="210" width="150" height="26" rx="6"/>
+<rect class="hd" x="290" y="228" width="150" height="8"/>
+<text class="ht" x="365.0" y="228">ORDER_ITEM</text>
+<text class="at fk" x="300" y="250">FK order_id</text>
+<text class="at fk" x="300" y="269">FK product_id</text>
+<text class="at" x="300" y="288">quantity</text>
+<text class="at" x="300" y="307">unit_price</text>
+<rect class="en" x="540" y="210" width="150" height="110" rx="6"/>
+<rect class="hd" x="540" y="210" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="228" width="150" height="8"/>
+<text class="ht" x="615.0" y="228">PRODUCT</text>
+<text class="at pk" x="550" y="250">PK product_id</text>
+<text class="at" x="550" y="269">name</text>
+<text class="at" x="550" y="288">price</text>
+<text class="at" x="550" y="307">stock</text>
+</svg>

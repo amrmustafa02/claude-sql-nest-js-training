@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 280" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .n{fill:#e8f0fe;stroke:#1a73e8;stroke-width:2;}
+    .anchor{fill:#e6f4ea;stroke:#188038;stroke-width:2.5;}
+    .t{font-size:12px;text-anchor:middle;fill:#202124;font-weight:600;}
+    .lvl{font-size:11px;fill:#5f6368;}
+    .ln{stroke:#9aa0a6;stroke-width:1.5;}
+  </style>
+  <text x="360" y="24" font-size="13" text-anchor="middle" font-weight="700" fill="#1a73e8">Recursive CTE — walking an org-chart hierarchy</text>
+
+  <!-- level 1 -->
+  <rect class="anchor" x="300" y="45" width="120" height="40" rx="8"/>
+  <text class="t" x="360" y="70">#1 CEO</text>
+  <text class="lvl" x="440" y="70">level 1 (anchor)</text>
+
+  <!-- level 2 -->
+  <rect class="n" x="160" y="130" width="120" height="40" rx="8"/><text class="t" x="220" y="155">#2 Manager</text>
+  <rect class="n" x="440" y="130" width="120" height="40" rx="8"/><text class="t" x="500" y="155">#3 Manager</text>
+  <text class="lvl" x="600" y="155">level 2</text>
+  <path class="ln" d="M360,85 V108 H220 V128"/>
+  <path class="ln" d="M360,85 V108 H500 V128"/>
+
+  <!-- level 3 -->
+  <rect class="n" x="60" y="215" width="110" height="38" rx="8"/><text class="t" x="115" y="239">#4 Staff</text>
+  <rect class="n" x="190" y="215" width="110" height="38" rx="8"/><text class="t" x="245" y="239">#5 Staff</text>
+  <rect class="n" x="450" y="215" width="110" height="38" rx="8"/><text class="t" x="505" y="239">#6 Staff</text>
+  <text class="lvl" x="600" y="239">level 3</text>
+  <path class="ln" d="M220,170 V192 H115 V213"/>
+  <path class="ln" d="M220,170 V192 H245 V213"/>
+  <path class="ln" d="M500,170 V192 H505 V213"/>
+</svg>

@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .ring{fill:none;stroke:#5f6368;stroke-width:2;}
+    .fillA{fill:#1a73e8;fill-opacity:0.35;}
+    .fillB{fill:#1a73e8;fill-opacity:0.35;}
+    .name{font-size:13px;fill:#5f6368;text-anchor:middle;}
+    .title{font-size:15px;fill:#1a73e8;font-weight:700;text-anchor:middle;}
+  </style>
+  <defs>
+    <clipPath id="cL"><circle cx="0" cy="0" r="42"/></clipPath>
+  </defs>
+
+  <!-- INNER JOIN -->
+  <g transform="translate(120,70)">
+    <text class="title" x="0" y="-50">INNER JOIN</text>
+    <!-- intersection fill: right side of A circle clipped by B -->
+    <circle class="fillA" cx="20" cy="0" r="42" clip-path="url(#cInnerB)"/>
+    <clipPath id="cInnerB"><circle cx="-20" cy="0" r="42"/></clipPath>
+    <circle class="ring" cx="-20" cy="0" r="42"/>
+    <circle class="ring" cx="20" cy="0" r="42"/>
+    <text class="name" x="-45" y="60">A</text>
+    <text class="name" x="45" y="60">B</text>
+  </g>
+
+  <!-- LEFT JOIN -->
+  <g transform="translate(360,70)">
+    <text class="title" x="0" y="-50">LEFT JOIN</text>
+    <circle class="fillA" cx="-20" cy="0" r="42"/>
+    <circle class="ring" cx="-20" cy="0" r="42"/>
+    <circle class="ring" cx="20" cy="0" r="42"/>
+    <text class="name" x="-45" y="60">A</text>
+    <text class="name" x="45" y="60">B</text>
+  </g>
+
+  <!-- RIGHT JOIN -->
+  <g transform="translate(600,70)">
+    <text class="title" x="0" y="-50">RIGHT JOIN</text>
+    <circle class="fillB" cx="20" cy="0" r="42"/>
+    <circle class="ring" cx="-20" cy="0" r="42"/>
+    <circle class="ring" cx="20" cy="0" r="42"/>
+    <text class="name" x="-45" y="60">A</text>
+    <text class="name" x="45" y="60">B</text>
+  </g>
+
+  <!-- FULL OUTER JOIN -->
+  <g transform="translate(120,280)">
+    <text class="title" x="0" y="-50">FULL OUTER JOIN</text>
+    <circle class="fillA" cx="-20" cy="0" r="42"/>
+    <circle class="fillB" cx="20" cy="0" r="42"/>
+    <circle class="ring" cx="-20" cy="0" r="42"/>
+    <circle class="ring" cx="20" cy="0" r="42"/>
+    <text class="name" x="-45" y="60">A</text>
+    <text class="name" x="45" y="60">B</text>
+  </g>
+
+  <!-- LEFT ONLY -->
+  <g transform="translate(360,280)">
+    <text class="title" x="0" y="-50">LEFT ONLY</text>
+    <clipPath id="cRightB"><circle cx="20" cy="0" r="42"/></clipPath>
+    <circle class="fillA" cx="-20" cy="0" r="42"/>
+    <circle cx="-20" cy="0" r="42" fill="white" clip-path="url(#cRightB)"/>
+    <circle class="ring" cx="-20" cy="0" r="42"/>
+    <circle class="ring" cx="20" cy="0" r="42"/>
+    <text class="name" x="-45" y="60">A</text>
+    <text class="name" x="45" y="60">B</text>
+  </g>
+
+  <!-- CROSS JOIN -->
+  <g transform="translate(600,280)">
+    <text class="title" x="0" y="-50">CROSS JOIN</text>
+    <text x="0" y="-5" font-size="12" fill="#5f6368" text-anchor="middle">every row of A</text>
+    <text x="0" y="14" font-size="12" fill="#5f6368" text-anchor="middle">× every row of B</text>
+    <text x="0" y="40" font-size="12" fill="#5f6368" text-anchor="middle">(Cartesian product)</text>
+  </g>
+</svg>

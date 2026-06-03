@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="186" x2="365" y2="195"/>
+<text class="card" x="152" y="187">1</text>
+<text class="card" x="318" y="193">N</text>
+<line class="rel" x1="365" y1="195" x2="615" y2="265"/>
+<text class="card" x="410" y="208">1</text>
+<text class="card" x="570" y="252">N</text>
+<line class="rel" x1="615" y1="86" x2="615" y2="265"/>
+<text class="card" x="615" y="118">1</text>
+<text class="card" x="615" y="233">N</text>
+<rect class="en" x="30" y="140" width="150" height="91" rx="6"/>
+<rect class="hd" x="30" y="140" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="158" width="150" height="8"/>
+<text class="ht" x="105.0" y="158">AIRPORT</text>
+<text class="at pk" x="40" y="180">PK airport_code</text>
+<text class="at" x="40" y="199">name</text>
+<text class="at" x="40" y="218">city</text>
+<rect class="en" x="290" y="140" width="150" height="110" rx="6"/>
+<rect class="hd" x="290" y="140" width="150" height="26" rx="6"/>
+<rect class="hd" x="290" y="158" width="150" height="8"/>
+<text class="ht" x="365.0" y="158">FLIGHT</text>
+<text class="at pk" x="300" y="180">PK flight_id</text>
+<text class="at fk" x="300" y="199">FK origin</text>
+<text class="at fk" x="300" y="218">FK destination</text>
+<text class="at" x="300" y="237">depart_time</text>
+<rect class="en" x="540" y="40" width="150" height="91" rx="6"/>
+<rect class="hd" x="540" y="40" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="58" width="150" height="8"/>
+<text class="ht" x="615.0" y="58">PASSENGER</text>
+<text class="at pk" x="550" y="80">PK passenger_id</text>
+<text class="at" x="550" y="99">name</text>
+<text class="at" x="550" y="118">passport</text>
+<rect class="en" x="540" y="210" width="150" height="110" rx="6"/>
+<rect class="hd" x="540" y="210" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="228" width="150" height="8"/>
+<text class="ht" x="615.0" y="228">BOOKING</text>
+<text class="at fk" x="550" y="250">FK flight_id</text>
+<text class="at fk" x="550" y="269">FK passenger_id</text>
+<text class="at" x="550" y="288">seat</text>
+<text class="at" x="550" y="307">price</text>
+</svg>

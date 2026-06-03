@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Database & SQL — Deep Dive</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+</style></head><body>
+<h1 id="advanced-database-sql-architects-deep-dive">Advanced Database &amp; SQL — Architect's Deep Dive</h1>
+<p><em>The topics that turn "I can model and query" into "I can run this in production." Each section explains the concept, the failure mode it addresses, and runnable examples. Running tables: <code>CUSTOMER(id, name, city, points)</code>, <code>ORDERS(order_id, customer_id, amount, order_date)</code>, <code>ACCOUNT(id, balance)</code>, <code>EMPLOYEE(id, name, dept, salary)</code>.</em></p>
+<hr />
+<h1 id="1-indexing-query-performance">1. Indexing &amp; Query Performance</h1>
+<h2 id="what-an-index-is">What an index is</h2>
+<p>An index is a <strong>separate sorted data structure</strong> (usually a <strong>B-tree</strong>) that lets the database find rows without scanning the whole table. Without one, <code>WHERE email = 'x'</code> reads every row (a <strong>full table scan</strong>, O(n)); with one, it's a tree lookup (O(log n)).</p>
+<p>Think of it like the index at the back of a book: instead of reading every page to find "normalization," you jump straight to page 142.</p>
+<pre><code class="language-sql">CREATE INDEX idx_customer_email ON CUSTOMER(email);
+</code></pre>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .t{font-size:13px;text-anchor:middle;font-weight:700;}
+    .s{font-size:11px;text-anchor:middle;fill:#5f6368;}
+    .row{fill:#fff;stroke:#dadce0;}
+    .scan{fill:#fce8e6;stroke:#d93025;}
+    .ln{stroke:#5f6368;stroke-width:1.5;fill:none;marker-end:url(#ar);}
+    .node{fill:#e8f0fe;stroke:#1a73e8;stroke-width:1.5;}
+    .hit{fill:#e6f4ea;stroke:#188038;stroke-width:2;}
+  </style>
+  <defs><marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker></defs>
+
+  <!-- Full scan -->
+  <text class="t" x="170" y="28" fill="#d93025">Without index — Full Table Scan</text>
+  <text class="s" x="170" y="46">reads every row, O(n)</text>
+  <g>
+    <rect class="scan" x="120" y="60" width="100" height="20"/><text class="s" x="170" y="74">row 1</text>
+    <rect class="scan" x="120" y="82" width="100" height="20"/><text class="s" x="170" y="96">row 2</text>
+    <rect class="scan" x="120" y="104" width="100" height="20"/><text class="s" x="170" y="118">row 3 ✓</text>
+    <rect class="scan" x="120" y="126" width="100" height="20"/><text class="s" x="170" y="140">row 4</text>
+    <rect class="scan" x="120" y="148" width="100" height="20"/><text class="s" x="170" y="162">...</text>
+    <rect class="scan" x="120" y="170" width="100" height="20"/><text class="s" x="170" y="184">row N</text>
+  </g>
+  <text class="s" x="170" y="215" fill="#d93025">all N rows checked</text>
+
+  <!-- divider -->
+  <line x1="360" y1="55" x2="360" y2="240" stroke="#dadce0" stroke-width="1"/>
+
+  <!-- B-tree index -->
+  <text class="t" x="540" y="28" fill="#188038">With index — B-tree Index Scan</text>
+  <text class="s" x="540" y="46">tree lookup, O(log n)</text>
+  <rect class="node" x="490" y="60" width="100" height="26" rx="5"/><text class="s" x="540" y="77">root</text>
+  <rect class="node" x="430" y="110" width="80" height="26" rx="5"/><text class="s" x="470" y="127">&lt; key</text>
+  <rect class="hit"  x="570" y="110" width="80" height="26" rx="5"/><text class="s" x="610" y="127">= key ✓</text>
+  <path class="ln" d="M520,86 L478,108"/>
+  <path class="ln" d="M560,86 L602,108"/>
+  <rect class="hit" x="555" y="165" width="110" height="26" rx="5"/><text class="s" x="610" y="182">row pointer → row 3</text>
+  <path class="ln" d="M610,136 L610,163"/>
+  <text class="s" x="540" y="220" fill="#188038">~3 steps instead of N</text>
+</svg>
+</div>
+
+<h2 id="the-trade-off-why-you-dont-index-everything">The trade-off (why you don't index everything)</h2>
+<p>Every index <strong>speeds up reads but slows down writes</strong> — each <code>INSERT</code>/<code>UPDATE</code>/<code>DELETE</code> must also update every index on the table. Indexes also consume disk. So you index columns you <strong>filter, join, or sort on</strong>, not every column.</p>
+<table>
+<thead>
+<tr>
+<th>Good index candidates</th>
+<th>Poor candidates</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Foreign keys (joined constantly)</td>
+<td>Columns rarely queried</td>
+</tr>
+<tr>
+<td>Columns in frequent <code>WHERE</code></td>
+<td>Low-cardinality columns (e.g. boolean <code>is_active</code>)</td>
+</tr>
+<tr>
+<td>Columns in <code>ORDER BY</code> / <code>GROUP BY</code></td>
+<td>Tables that are write-heavy, read-rarely</td>
+</tr>
+</tbody>
+</table>
+<h2 id="index-types">Index types</h2>
+<p><strong>Composite (multi-column) index</strong> — order matters. Follows the <strong>leftmost-prefix rule</strong>: an index on <code>(city, points)</code> helps <code>WHERE city = ?</code> and <code>WHERE city = ? AND points &gt; ?</code>, but <strong>not</strong> <code>WHERE points = ?</code> alone.</p>
+<pre><code class="language-sql">CREATE INDEX idx_city_points ON CUSTOMER(city, points);
+</code></pre>
+<p><strong>Covering index</strong> — includes every column a query needs, so the database answers from the index alone without touching the table ("index-only scan").</p>
+<pre><code class="language-sql">-- This query is fully covered by idx_city_points
+SELECT city, points FROM CUSTOMER WHERE city = 'Cairo';
+</code></pre>
+<p><strong>Unique index</strong> — enforces uniqueness <em>and</em> speeds lookups (a <code>UNIQUE</code> constraint creates one automatically).</p>
+<h2 id="reading-the-plan-explain">Reading the plan — <code>EXPLAIN</code></h2>
+<p><code>EXPLAIN</code> (or <code>EXPLAIN ANALYZE</code>) shows <em>how</em> the database will run a query — the single most important performance tool.</p>
+<pre><code class="language-sql">EXPLAIN ANALYZE
+SELECT * FROM CUSTOMER WHERE email = 'sara@x.com';
+</code></pre>
+<p>What you're looking for:
+- <strong><code>Seq Scan</code> / full table scan</strong> on a large table in a hot query → a missing index (bad).
+- <strong><code>Index Scan</code> / <code>Index Seek</code></strong> → the index is being used (good).
+- Big gaps between <em>estimated</em> and <em>actual</em> rows → stale statistics; run <code>ANALYZE</code>.</p>
+<blockquote>
+<p><strong>Architect's rule:</strong> don't guess at performance. Reproduce the slow query, run <code>EXPLAIN ANALYZE</code>, and add indexes based on what the planner actually does.</p>
+</blockquote>
+<hr />
+<h1 id="2-transactions-concurrency-isolation-levels">2. Transactions, Concurrency &amp; Isolation Levels</h1>
+<h2 id="what-a-transaction-really-is">What a transaction really is</h2>
+<p>A <strong>transaction</strong> is a sequence of one or more operations treated as a <strong>single logical unit of work</strong>. Either <em>all</em> of its operations take effect, or <em>none</em> of them do — there is no in-between. This is the foundation of reliable data.</p>
+<p>The textbook example is a <strong>bank transfer</strong>: debit account A, credit account B. These are two separate <code>UPDATE</code>s, but logically they're <em>one</em> action. If the system crashes after the debit but before the credit, money has simply vanished. A transaction guarantees that can't happen: both succeed together (<code>COMMIT</code>) or both are erased (<code>ROLLBACK</code>).</p>
+<pre><code class="language-sql">BEGIN;                                                    -- transaction starts
+  UPDATE ACCOUNT SET balance = balance - 100 WHERE id = 1;  -- debit
+  UPDATE ACCOUNT SET balance = balance + 100 WHERE id = 2;  -- credit
+COMMIT;                                                   -- both saved atomically
+</code></pre>
+<h2 id="the-transaction-lifecycle-states">The transaction lifecycle (states)</h2>
+<p>A transaction moves through well-defined states:</p>
+<ol>
+<li><strong>Active</strong> — executing its statements.</li>
+<li><strong>Partially committed</strong> — the last statement has run, but changes aren't yet permanent (still in memory / write-ahead log).</li>
+<li><strong>Committed</strong> — <code>COMMIT</code> succeeded; changes are durable and visible to others.</li>
+<li><strong>Failed</strong> — an error or constraint violation occurred.</li>
+<li><strong>Aborted</strong> — rolled back; the database is restored to its state before the transaction began.</li>
+</ol>
+<p>The only two ways a transaction ends are <strong>COMMIT</strong> (success, made permanent) or <strong>ROLLBACK/ABORT</strong> (undo everything).</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 260" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .b{stroke-width:2;}
+    .t{font-size:11.5px;text-anchor:middle;fill:#202124;font-weight:600;}
+    .ln{stroke:#5f6368;stroke-width:1.8;fill:none;marker-end:url(#a);}
+    .lbl{font-size:10px;fill:#5f6368;text-anchor:middle;}
+  </style>
+  <defs><marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker></defs>
+
+  <rect class="b" x="20" y="100" width="100" height="42" rx="8" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text class="t" x="70" y="125">Active</text>
+
+  <rect class="b" x="200" y="100" width="120" height="42" rx="8" fill="#fef7e0" stroke="#f9ab00"/>
+  <text class="t" x="260" y="119">Partially</text><text class="t" x="260" y="133">committed</text>
+
+  <rect class="b" x="420" y="30" width="120" height="42" rx="8" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="480" y="55">Committed</text>
+
+  <rect class="b" x="200" y="190" width="120" height="42" rx="8" fill="#fce8e6" stroke="#d93025"/>
+  <text class="t" x="260" y="215">Failed</text>
+
+  <rect class="b" x="420" y="190" width="120" height="42" rx="8" fill="#f1f3f4" stroke="#5f6368"/>
+  <text class="t" x="480" y="215">Aborted</text>
+
+  <path class="ln" d="M120,121 H198"/><text class="lbl" x="160" y="112">last stmt</text>
+  <path class="ln" d="M320,112 C370,100 390,70 418,58"/><text class="lbl" x="375" y="78">COMMIT</text>
+  <path class="ln" d="M70,142 V211 H198"/><text class="lbl" x="120" y="205">error</text>
+  <path class="ln" d="M320,211 H418"/><text class="lbl" x="370" y="203">ROLLBACK</text>
+  <path class="ln" d="M260,142 V188"/><text class="lbl" x="295" y="168">error</text>
+</svg>
+</div>
+
+<h2 id="acid-the-four-guarantees-explained">ACID — the four guarantees, explained</h2>
+<p>Transactions are defined by four properties:</p>
+<ul>
+<li><strong>Atomicity</strong> — <em>all or nothing.</em> Every operation in the transaction completes, or none does. Implemented via the <strong>undo log</strong>: if anything fails, the database reverses partial work. <em>Example:</em> the transfer never debits without crediting.</li>
+<li><strong>Consistency</strong> — a transaction moves the database from one <strong>valid state to another</strong>, never violating constraints, types, or rules. <em>Example:</em> a <code>CHECK (balance &gt;= 0)</code> can't be left broken; if a step would violate it, the whole transaction is rejected.</li>
+<li><strong>Isolation</strong> — concurrent transactions don't see each other's <em>incomplete</em> work; the result is as if they ran one after another. Controlled by <strong>isolation levels</strong> (below). <em>Example:</em> two simultaneous transfers from the same account can't both read the old balance and overdraw it.</li>
+<li><strong>Durability</strong> — once <strong>committed</strong>, data survives crashes, power loss, restarts. Implemented via the <strong>write-ahead log (WAL)</strong>: changes are written to a durable log <em>before</em> being applied, so they can be replayed after a crash. <em>Example:</em> an order confirmed to the customer is still there after the server reboots.</li>
+</ul>
+<blockquote>
+<p><strong>How it's enforced under the hood:</strong> the <strong>WAL/redo log</strong> gives you Durability (replay committed work after a crash) and the <strong>undo log</strong> gives you Atomicity (reverse uncommitted work). Together they make "all-or-nothing, and it stays" possible.</p>
+</blockquote>
+<h2 id="autocommit-transaction-boundaries">Autocommit &amp; transaction boundaries</h2>
+<p>By default, most databases run in <strong>autocommit</strong> mode: every single statement is its own transaction, committed immediately. To group statements you must open an explicit transaction:</p>
+<pre><code class="language-sql">BEGIN;            -- or START TRANSACTION
+  ... statements ...
+COMMIT;           -- or ROLLBACK
+</code></pre>
+<p><em>Why it matters:</em> if you run two <code>UPDATE</code>s in autocommit and the second fails, the <strong>first is already permanent</strong> — your data is now inconsistent. Wrapping them in <code>BEGIN ... COMMIT</code> makes them atomic.</p>
+<h2 id="concurrency-where-it-gets-hard">Concurrency — where it gets hard</h2>
+<p>ACID's Atomicity, Consistency, and Durability are about a <em>single</em> transaction. The hard part in production is <strong>Isolation</strong>: many transactions running at the same time. Without control, they corrupt each other's view of the data.</p>
+<h2 id="the-three-classic-read-anomalies">The three classic read anomalies</h2>
+<ul>
+<li><strong>Dirty read</strong> — you read another transaction's <em>uncommitted</em> change, which may be rolled back. You acted on data that never really existed.</li>
+<li><strong>Non-repeatable read</strong> — you read a row twice in one transaction and get <strong>different values</strong>, because another transaction updated and committed it in between.</li>
+<li><strong>Phantom read</strong> — you run the same <code>WHERE</code> twice and get <strong>different rows</strong>, because another transaction inserted/deleted matching rows.</li>
+</ul>
+<h2 id="isolation-levels-the-dial-that-controls-them">Isolation levels — the dial that controls them</h2>
+<p>Higher isolation = more correctness, less concurrency (slower). The SQL standard defines four:</p>
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th style="text-align: center;">Dirty read</th>
+<th style="text-align: center;">Non-repeatable read</th>
+<th style="text-align: center;">Phantom read</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Read Uncommitted</strong></td>
+<td style="text-align: center;">possible</td>
+<td style="text-align: center;">possible</td>
+<td style="text-align: center;">possible</td>
+</tr>
+<tr>
+<td><strong>Read Committed</strong> <em>(common default)</em></td>
+<td style="text-align: center;">prevented</td>
+<td style="text-align: center;">possible</td>
+<td style="text-align: center;">possible</td>
+</tr>
+<tr>
+<td><strong>Repeatable Read</strong></td>
+<td style="text-align: center;">prevented</td>
+<td style="text-align: center;">prevented</td>
+<td style="text-align: center;">possible*</td>
+</tr>
+<tr>
+<td><strong>Serializable</strong></td>
+<td style="text-align: center;">prevented</td>
+<td style="text-align: center;">prevented</td>
+<td style="text-align: center;">prevented</td>
+</tr>
+</tbody>
+</table>
+<p>*Some engines (e.g. PostgreSQL) prevent phantoms at Repeatable Read too via MVCC.</p>
+<pre><code class="language-sql">SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+BEGIN;
+  SELECT balance FROM ACCOUNT WHERE id = 1;
+  UPDATE ACCOUNT SET balance = balance - 100 WHERE id = 1;
+COMMIT;
+</code></pre>
+<h2 id="locking-deadlocks-mvcc">Locking, deadlocks &amp; MVCC</h2>
+<ul>
+<li><strong>Locks</strong> — a transaction locks rows it changes so others wait. Shared (read) vs exclusive (write) locks.</li>
+<li><strong>Deadlock</strong> — Tx A holds row 1 and wants row 2; Tx B holds row 2 and wants row 1. Both wait forever. The database detects this and <strong>kills one transaction</strong> (it gets a deadlock error and must retry). <em>Prevention:</em> always acquire locks in a <strong>consistent order</strong> (e.g. always lock the lower account id first).</li>
+<li><strong>MVCC (Multi-Version Concurrency Control)</strong> — used by PostgreSQL, Oracle, MySQL/InnoDB. Instead of readers blocking writers, the database keeps <strong>multiple versions</strong> of a row so readers see a consistent snapshot while writers proceed. This is why "readers don't block writers" in modern databases.</li>
+</ul>
+<blockquote>
+<p><strong>Architect's note:</strong> pick the <em>lowest</em> isolation level that's still correct for the use case. Use <code>SERIALIZABLE</code> for money movement; <code>READ COMMITTED</code> is fine for most reads. And always design retry logic for deadlocks — they're normal, not a bug.</p>
+</blockquote>
+<hr />
+<h1 id="3-window-functions">3. Window Functions</h1>
+<p>The biggest gap in most SQL learning. A <strong>window function</strong> performs a calculation <strong>across a set of rows related to the current row</strong>, but — unlike <code>GROUP BY</code> — <strong>keeps every row</strong>. You get the aggregate <em>and</em> the detail in the same result.</p>
+<p>The syntax: <code>function() OVER (PARTITION BY ... ORDER BY ...)</code>.
+- <code>PARTITION BY</code> = the group the window covers (like <code>GROUP BY</code>, but rows aren't collapsed).
+- <code>ORDER BY</code> = ordering within the window (needed for ranking and running totals).</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 320" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .t{font-size:13px;text-anchor:middle;font-weight:700;}
+    .s{font-size:10.5px;text-anchor:middle;fill:#202124;}
+    .h{font-size:10.5px;text-anchor:middle;fill:#fff;font-weight:700;}
+    .cell{fill:#fff;stroke:#dadce0;}
+    .hd{fill:#5f6368;}
+    .hdg{fill:#188038;}
+    .hdb{fill:#1a73e8;}
+  </style>
+
+  <!-- GROUP BY -->
+  <text class="t" x="180" y="26" fill="#188038">GROUP BY — collapses rows</text>
+  <!-- input -->
+  <text class="s" x="100" y="52" font-weight="700">input</text>
+  <rect class="hdg" x="40" y="60" width="120" height="22"/><text class="h" x="100" y="75">dept | salary</text>
+  <rect class="cell" x="40" y="82" width="120" height="20"/><text class="s" x="100" y="96">A | 100</text>
+  <rect class="cell" x="40" y="102" width="120" height="20"/><text class="s" x="100" y="116">A | 200</text>
+  <rect class="cell" x="40" y="122" width="120" height="20"/><text class="s" x="100" y="136">B | 300</text>
+  <!-- output -->
+  <text class="s" x="270" y="52" font-weight="700">output</text>
+  <rect class="hdg" x="210" y="80" width="120" height="22"/><text class="h" x="270" y="95">dept | AVG</text>
+  <rect class="cell" x="210" y="102" width="120" height="20"/><text class="s" x="270" y="116">A | 150</text>
+  <rect class="cell" x="210" y="122" width="120" height="20"/><text class="s" x="270" y="136">B | 300</text>
+  <text class="s" x="185" y="170" fill="#5f6368">3 rows → 2 rows</text>
+
+  <line x1="370" y1="40" x2="370" y2="280" stroke="#dadce0"/>
+
+  <!-- WINDOW -->
+  <text class="t" x="545" y="26" fill="#1a73e8">Window — keeps every row</text>
+  <text class="s" x="465" y="52" font-weight="700">input</text>
+  <rect class="hdb" x="405" y="60" width="120" height="22"/><text class="h" x="465" y="75">dept | salary</text>
+  <rect class="cell" x="405" y="82" width="120" height="20"/><text class="s" x="465" y="96">A | 100</text>
+  <rect class="cell" x="405" y="102" width="120" height="20"/><text class="s" x="465" y="116">A | 200</text>
+  <rect class="cell" x="405" y="122" width="120" height="20"/><text class="s" x="465" y="136">B | 300</text>
+  <text class="s" x="635" y="52" font-weight="700">output</text>
+  <rect class="hdb" x="560" y="60" width="150" height="22"/><text class="h" x="635" y="75">dept|salary|AVG OVER</text>
+  <rect class="cell" x="560" y="82" width="150" height="20"/><text class="s" x="635" y="96">A | 100 | 150</text>
+  <rect class="cell" x="560" y="102" width="150" height="20"/><text class="s" x="635" y="116">A | 200 | 150</text>
+  <rect class="cell" x="560" y="122" width="150" height="20"/><text class="s" x="635" y="136">B | 300 | 300</text>
+  <text class="s" x="545" y="170" fill="#5f6368">3 rows → 3 rows (+ avg column)</text>
+</svg>
+</div>
+
+<h2 id="ranking-row_number-rank-dense_rank">Ranking — <code>ROW_NUMBER</code>, <code>RANK</code>, <code>DENSE_RANK</code></h2>
+<pre><code class="language-sql">-- Rank employees by salary WITHIN each department
+SELECT name, dept, salary,
+       ROW_NUMBER() OVER (PARTITION BY dept ORDER BY salary DESC) AS row_num,
+       RANK()       OVER (PARTITION BY dept ORDER BY salary DESC) AS rnk,
+       DENSE_RANK() OVER (PARTITION BY dept ORDER BY salary DESC) AS dense_rnk
+FROM EMPLOYEE;
+</code></pre>
+<ul>
+<li><code>ROW_NUMBER</code> — 1,2,3,4 (always unique).</li>
+<li><code>RANK</code> — 1,2,2,4 (ties share a rank, then skip).</li>
+<li><code>DENSE_RANK</code> — 1,2,2,3 (ties share, no skip).</li>
+</ul>
+<p><em>Real-world:</em> "top 3 earners per department" = wrap the above in a subquery and filter <code>WHERE rnk &lt;= 3</code>.</p>
+<h2 id="running-totals-moving-averages">Running totals &amp; moving averages</h2>
+<pre><code class="language-sql">-- Running total of order amounts over time
+SELECT order_date, amount,
+       SUM(amount) OVER (ORDER BY order_date) AS running_total
+FROM ORDERS;
+</code></pre>
+<h2 id="comparing-to-other-rows-lag-lead">Comparing to other rows — <code>LAG</code> / <code>LEAD</code></h2>
+<pre><code class="language-sql">-- Each month's revenue vs the previous month (growth)
+SELECT month, revenue,
+       LAG(revenue) OVER (ORDER BY month)        AS prev_month,
+       revenue - LAG(revenue) OVER (ORDER BY month) AS change
+FROM MONTHLY_SALES;
+</code></pre>
+<p><em>Real-world:</em> month-over-month growth, "previous order amount per customer," gap detection.</p>
+<h2 id="aggregate-without-collapsing">Aggregate without collapsing</h2>
+<pre><code class="language-sql">-- Show each employee AND their department's average salary on the same row
+SELECT name, dept, salary,
+       AVG(salary) OVER (PARTITION BY dept) AS dept_avg,
+       salary - AVG(salary) OVER (PARTITION BY dept) AS diff_from_avg
+FROM EMPLOYEE;
+</code></pre>
+<p><code>GROUP BY</code> would give you one row per department; the window keeps every employee and adds the average alongside.</p>
+<hr />
+<h1 id="4-ctes-common-table-expressions-with">4. CTEs — Common Table Expressions (<code>WITH</code>)</h1>
+<p>A CTE is a <strong>named temporary result set</strong> defined with <code>WITH</code>, used to make complex queries readable by naming each step. It's the clean alternative to deeply nested subqueries.</p>
+<h2 id="basic-cte">Basic CTE</h2>
+<pre><code class="language-sql">WITH high_value AS (
+    SELECT customer_id, SUM(amount) AS total
+    FROM ORDERS
+    GROUP BY customer_id
+    HAVING SUM(amount) &gt; 1000
+)
+SELECT c.name, h.total
+FROM high_value h
+JOIN CUSTOMER c ON c.id = h.customer_id
+ORDER BY h.total DESC;
+</code></pre>
+<p>You can chain several CTEs, each building on the last — far more readable than nesting the same logic in <code>FROM (SELECT ... )</code>.</p>
+<h2 id="recursive-cte-for-hierarchies">Recursive CTE — for hierarchies</h2>
+<p>The killer feature: querying tree/graph data (org charts, category trees, bill-of-materials). Self-references until a stop condition.</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 280" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .n{fill:#e8f0fe;stroke:#1a73e8;stroke-width:2;}
+    .anchor{fill:#e6f4ea;stroke:#188038;stroke-width:2.5;}
+    .t{font-size:12px;text-anchor:middle;fill:#202124;font-weight:600;}
+    .lvl{font-size:11px;fill:#5f6368;}
+    .ln{stroke:#9aa0a6;stroke-width:1.5;}
+  </style>
+  <text x="360" y="24" font-size="13" text-anchor="middle" font-weight="700" fill="#1a73e8">Recursive CTE — walking an org-chart hierarchy</text>
+
+  <!-- level 1 -->
+  <rect class="anchor" x="300" y="45" width="120" height="40" rx="8"/>
+  <text class="t" x="360" y="70">#1 CEO</text>
+  <text class="lvl" x="440" y="70">level 1 (anchor)</text>
+
+  <!-- level 2 -->
+  <rect class="n" x="160" y="130" width="120" height="40" rx="8"/><text class="t" x="220" y="155">#2 Manager</text>
+  <rect class="n" x="440" y="130" width="120" height="40" rx="8"/><text class="t" x="500" y="155">#3 Manager</text>
+  <text class="lvl" x="600" y="155">level 2</text>
+  <path class="ln" d="M360,85 V108 H220 V128"/>
+  <path class="ln" d="M360,85 V108 H500 V128"/>
+
+  <!-- level 3 -->
+  <rect class="n" x="60" y="215" width="110" height="38" rx="8"/><text class="t" x="115" y="239">#4 Staff</text>
+  <rect class="n" x="190" y="215" width="110" height="38" rx="8"/><text class="t" x="245" y="239">#5 Staff</text>
+  <rect class="n" x="450" y="215" width="110" height="38" rx="8"/><text class="t" x="505" y="239">#6 Staff</text>
+  <text class="lvl" x="600" y="239">level 3</text>
+  <path class="ln" d="M220,170 V192 H115 V213"/>
+  <path class="ln" d="M220,170 V192 H245 V213"/>
+  <path class="ln" d="M500,170 V192 H505 V213"/>
+</svg>
+</div>
+
+<pre><code class="language-sql">-- Walk an org chart: everyone under manager #1
+WITH RECURSIVE org AS (
+    SELECT id, name, manager_id, 1 AS level
+    FROM EMPLOYEE WHERE id = 1                 -- anchor: the top manager
+  UNION ALL
+    SELECT e.id, e.name, e.manager_id, o.level + 1
+    FROM EMPLOYEE e
+    JOIN org o ON e.manager_id = o.id          -- recursive: their reports
+)
+SELECT * FROM org;
+</code></pre>
+<p><em>Real-world:</em> "show the full reporting chain," "all sub-categories of Electronics," "every part inside this assembly."</p>
+<hr />
+<h1 id="5-case-expressions-conditional-logic-in-sql">5. <code>CASE</code> Expressions — Conditional Logic in SQL</h1>
+<p><code>CASE</code> is SQL's if/else. It returns a value based on conditions, usable anywhere an expression is allowed.</p>
+<h2 id="in-select-label-or-bucket-data">In SELECT — label or bucket data</h2>
+<pre><code class="language-sql">SELECT name, salary,
+       CASE
+           WHEN salary &gt;= 10000 THEN 'High'
+           WHEN salary &gt;= 5000  THEN 'Mid'
+           ELSE 'Entry'
+       END AS salary_band
+FROM EMPLOYEE;
+</code></pre>
+<h2 id="conditional-aggregation-a-pivot">Conditional aggregation (a pivot)</h2>
+<pre><code class="language-sql">-- Count orders per status in ONE row per customer
+SELECT customer_id,
+       COUNT(CASE WHEN status = 'shipped'   THEN 1 END) AS shipped,
+       COUNT(CASE WHEN status = 'pending'   THEN 1 END) AS pending,
+       COUNT(CASE WHEN status = 'cancelled' THEN 1 END) AS cancelled
+FROM ORDERS
+GROUP BY customer_id;
+</code></pre>
+<p><em>Real-world:</em> turning rows into columns (pivoting) for reports, custom sorting, and tier labels.</p>
+<hr />
+<h1 id="6-views-materialized-views">6. Views &amp; Materialized Views</h1>
+<h2 id="view-a-saved-query-a-virtual-table">View — a saved query (a "virtual table")</h2>
+<p>A view stores <strong>the query, not the data</strong>. Every time you select from it, the underlying query runs against live tables.</p>
+<pre><code class="language-sql">CREATE VIEW customer_orders AS
+SELECT c.name, o.order_id, o.amount
+FROM CUSTOMER c JOIN ORDERS o ON o.customer_id = c.id;
+
+SELECT * FROM customer_orders WHERE amount &gt; 500;   -- query it like a table
+</code></pre>
+<p>Why: hide join complexity, expose a simplified/secured slice of data (grant access to a view, not the raw tables), and centralize business logic.</p>
+<h2 id="materialized-view-a-cached-result">Materialized view — a cached result</h2>
+<p>A materialized view <strong>stores the actual rows</strong> on disk and must be <strong>refreshed</strong>. Reads are instant (no recomputation), but data can be stale between refreshes.</p>
+<pre><code class="language-sql">CREATE MATERIALIZED VIEW daily_revenue AS
+SELECT order_date, SUM(amount) AS revenue
+FROM ORDERS GROUP BY order_date;
+
+REFRESH MATERIALIZED VIEW daily_revenue;   -- recompute (e.g. nightly)
+</code></pre>
+<blockquote>
+<p><strong>View vs materialized view:</strong> a view is always fresh but recomputed every read; a materialized view is fast to read but only as fresh as its last refresh. Use materialized views for expensive aggregations on dashboards.</p>
+</blockquote>
+<hr />
+<h1 id="7-null-three-valued-logic">7. NULL &amp; Three-Valued Logic</h1>
+<p><code>NULL</code> means <strong>"unknown / missing,"</strong> not zero and not empty string. This breaks normal logic in ways that cause real bugs.</p>
+<h2 id="the-core-trap">The core trap</h2>
+<p>Any comparison with <code>NULL</code> yields <strong>UNKNOWN</strong>, not true/false:</p>
+<pre><code class="language-sql">SELECT * FROM CUSTOMER WHERE city = NULL;     -- returns NOTHING (always unknown)
+SELECT * FROM CUSTOMER WHERE city IS NULL;    -- CORRECT way to test for null
+</code></pre>
+<p>SQL uses <strong>three-valued logic</strong>: <code>TRUE</code>, <code>FALSE</code>, <code>UNKNOWN</code>. A <code>WHERE</code> keeps only rows where the condition is <code>TRUE</code> — so <code>UNKNOWN</code> rows are silently dropped.</p>
+<h2 id="null-handling-functions">NULL-handling functions</h2>
+<pre><code class="language-sql">-- COALESCE: first non-null value (great for defaults)
+SELECT name, COALESCE(city, 'Unknown') AS city FROM CUSTOMER;
+
+-- NULLIF: returns NULL if the two args are equal (avoids divide-by-zero)
+SELECT revenue / NULLIF(orders, 0) AS avg_order_value FROM STATS;
+</code></pre>
+<h2 id="other-gotchas">Other gotchas</h2>
+<ul>
+<li><code>NOT IN (subquery)</code> returns <strong>no rows</strong> if the subquery contains any <code>NULL</code> — use <code>NOT EXISTS</code> instead.</li>
+<li>Aggregates <strong>ignore</strong> <code>NULL</code> (except <code>COUNT(*)</code>): <code>AVG(salary)</code> skips nulls, it doesn't treat them as 0.</li>
+<li><code>NULL</code> values don't violate <code>UNIQUE</code> constraints the way real values do (multiple NULLs are usually allowed).</li>
+</ul>
+<hr />
+<h1 id="8-stored-procedures-functions">8. Stored Procedures &amp; Functions</h1>
+<p>Reusable code stored <strong>in the database</strong> and run on the server (close to the data).</p>
+<h2 id="stored-procedure-a-callable-routine">Stored procedure — a callable routine</h2>
+<pre><code class="language-sql">CREATE PROCEDURE transfer_funds(IN from_id INT, IN to_id INT, IN amt DECIMAL)
+BEGIN
+    START TRANSACTION;
+    UPDATE ACCOUNT SET balance = balance - amt WHERE id = from_id;
+    UPDATE ACCOUNT SET balance = balance + amt WHERE id = to_id;
+    COMMIT;
+END;
+
+CALL transfer_funds(1, 2, 100);
+</code></pre>
+<h2 id="function-returns-a-value-usable-inside-queries">Function — returns a value, usable inside queries</h2>
+<pre><code class="language-sql">CREATE FUNCTION order_count(cust_id INT) RETURNS INT
+BEGIN
+    RETURN (SELECT COUNT(*) FROM ORDERS WHERE customer_id = cust_id);
+END;
+
+SELECT name, order_count(id) AS orders FROM CUSTOMER;
+</code></pre>
+<blockquote>
+<p><strong>Procedure vs function:</strong> a function <em>returns a value</em> and can be used inside a <code>SELECT</code>; a procedure <em>performs actions</em> (often multi-statement transactions) and is <code>CALL</code>ed. <strong>Trade-off:</strong> server-side logic is fast and centralized, but harder to version-control and debug than application code — keep core business workflows in the app, use procedures for data-heavy, performance-critical operations.</p>
+</blockquote>
+<hr />
+<h1 id="9-brief-but-important-round-out-the-picture">9. Brief but Important — Round Out the Picture</h1>
+<p><strong>Partitioning</strong> — splitting one huge table into physical pieces (e.g. orders by month). Queries that filter on the partition key scan only the relevant piece ("partition pruning"). Essential past tens of millions of rows.</p>
+<p><strong>Sharding / replication</strong> — <em>sharding</em> spreads data across multiple servers (horizontal scale); <em>replication</em> copies data to read-replicas (scale reads, high availability). The realm of distributed systems and the <strong>CAP theorem</strong> (under a network partition, you choose consistency <em>or</em> availability).</p>
+<p><strong>Security</strong> — beyond <code>GRANT</code>: defend against <strong>SQL injection</strong> (always use parameterized queries, never string-concatenate user input), encrypt data at rest and in transit, and use <strong>roles</strong> rather than per-user grants.</p>
+<p><strong>Backup &amp; recovery</strong> — full vs incremental backups, point-in-time recovery via the write-ahead log, and <em>testing</em> your restores (an untested backup is not a backup).</p>
+<p><strong>Data types</strong> — choose deliberately: <code>DECIMAL</code> (not <code>FLOAT</code>) for money to avoid rounding errors; store timestamps in <strong>UTC</strong>; pick the smallest integer type that fits; prefer native date/JSON types over strings.</p>
+<hr />
+<h1 id="priority-order-if-you-study-these-in-sequence">Priority Order (if you study these in sequence)</h1>
+<ol>
+<li><strong>Indexing + <code>EXPLAIN</code></strong> — biggest performance payoff.</li>
+<li><strong>Window functions</strong> — most-used "advanced" SQL feature.</li>
+<li><strong>Transaction isolation levels</strong> — correctness under concurrency.</li>
+<li><strong>CTEs</strong> (incl. recursive) — readability and hierarchies.</li>
+<li><strong>NULL / three-valued logic</strong> — silent-bug prevention.</li>
+<li>Views, <code>CASE</code>, stored procedures — rounding out daily SQL.</li>
+<li>Partitioning, sharding, security, backups — operational maturity.</li>
+</ol>
+</body></html>

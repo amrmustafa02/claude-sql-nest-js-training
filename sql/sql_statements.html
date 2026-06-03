@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SQL Statements — Deep Dive</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+</style></head><body>
+<h1 id="sql-statements-deep-dive-with-real-world-examples">SQL Statements — Deep Dive with Real-World Examples</h1>
+<p>SQL commands fall into <strong>five families</strong>, grouped by what they do. The family tells you the rules — whether the action auto-commits, whether it can be rolled back, and what it touches.</p>
+<table>
+<thead>
+<tr>
+<th>Family</th>
+<th>Stands for</th>
+<th>Purpose</th>
+<th>Key statements</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>DDL</strong></td>
+<td>Data Definition Language</td>
+<td>Define/change <em>structure</em></td>
+<td><code>CREATE</code>, <code>ALTER</code>, <code>DROP</code>, <code>TRUNCATE</code>, <code>RENAME</code></td>
+</tr>
+<tr>
+<td><strong>DML</strong></td>
+<td>Data Manipulation Language</td>
+<td>Change <em>data</em> in tables</td>
+<td><code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>, <code>MERGE</code></td>
+</tr>
+<tr>
+<td><strong>DQL</strong></td>
+<td>Data Query Language</td>
+<td><em>Read</em> data</td>
+<td><code>SELECT</code></td>
+</tr>
+<tr>
+<td><strong>DCL</strong></td>
+<td>Data Control Language</td>
+<td>Manage <em>permissions</em></td>
+<td><code>GRANT</code>, <code>REVOKE</code></td>
+</tr>
+<tr>
+<td><strong>TCL</strong></td>
+<td>Transaction Control Language</td>
+<td>Manage <em>transactions</em></td>
+<td><code>COMMIT</code>, <code>ROLLBACK</code>, <code>SAVEPOINT</code>, <code>SET TRANSACTION</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>Running scenario: an online store with <code>CUSTOMER</code>, <code>PRODUCT</code>, <code>ORDERS</code>, and <code>ACCOUNT</code> tables.</p>
+</blockquote>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .root{fill:#1a73e8;}
+    .box{stroke-width:2;}
+    .ln{stroke:#9aa0a6;stroke-width:1.5;fill:none;}
+    .ttl{font-size:14px;fill:#fff;text-anchor:middle;font-weight:700;}
+    .sub{font-size:11px;text-anchor:middle;fill:#202124;}
+    .cmd{font-size:10.5px;text-anchor:middle;fill:#5f6368;}
+  </style>
+  <rect class="root box" x="300" y="15" width="120" height="40" rx="8"/>
+  <text class="ttl" x="360" y="40">SQL</text>
+
+  <!-- connectors -->
+  <path class="ln" d="M360,55 V80 H80 V100"/>
+  <path class="ln" d="M360,55 V80 H220 V100"/>
+  <path class="ln" d="M360,55 V80 H360 V100"/>
+  <path class="ln" d="M360,55 V80 H500 V100"/>
+  <path class="ln" d="M360,55 V80 H640 V100"/>
+
+  <g>
+    <rect class="box" x="30" y="100" width="100" height="38" rx="7" fill="#e8f0fe" stroke="#1a73e8"/>
+    <text class="sub" x="80" y="118" font-weight="700">DDL</text>
+    <text class="sub" x="80" y="132" font-size="9">structure</text>
+    <text class="cmd" x="80" y="160">CREATE</text>
+    <text class="cmd" x="80" y="175">ALTER</text>
+    <text class="cmd" x="80" y="190">DROP</text>
+    <text class="cmd" x="80" y="205">TRUNCATE</text>
+  </g>
+  <g>
+    <rect class="box" x="170" y="100" width="100" height="38" rx="7" fill="#fce8e6" stroke="#d93025"/>
+    <text class="sub" x="220" y="118" font-weight="700">DML</text>
+    <text class="sub" x="220" y="132" font-size="9">data (rows)</text>
+    <text class="cmd" x="220" y="160">INSERT</text>
+    <text class="cmd" x="220" y="175">UPDATE</text>
+    <text class="cmd" x="220" y="190">DELETE</text>
+    <text class="cmd" x="220" y="205">MERGE</text>
+  </g>
+  <g>
+    <rect class="box" x="310" y="100" width="100" height="38" rx="7" fill="#e6f4ea" stroke="#188038"/>
+    <text class="sub" x="360" y="118" font-weight="700">DQL</text>
+    <text class="sub" x="360" y="132" font-size="9">read</text>
+    <text class="cmd" x="360" y="160">SELECT</text>
+  </g>
+  <g>
+    <rect class="box" x="450" y="100" width="100" height="38" rx="7" fill="#fef7e0" stroke="#f9ab00"/>
+    <text class="sub" x="500" y="118" font-weight="700">DCL</text>
+    <text class="sub" x="500" y="132" font-size="9">permissions</text>
+    <text class="cmd" x="500" y="160">GRANT</text>
+    <text class="cmd" x="500" y="175">REVOKE</text>
+  </g>
+  <g>
+    <rect class="box" x="590" y="100" width="100" height="38" rx="7" fill="#f3e8fd" stroke="#9334e6"/>
+    <text class="sub" x="640" y="118" font-weight="700">TCL</text>
+    <text class="sub" x="640" y="132" font-size="9">transactions</text>
+    <text class="cmd" x="640" y="160">COMMIT</text>
+    <text class="cmd" x="640" y="175">ROLLBACK</text>
+    <text class="cmd" x="640" y="190">SAVEPOINT</text>
+  </g>
+</svg>
+</div>
+
+<hr />
+<h1 id="ddl-data-definition-language">DDL — Data Definition Language</h1>
+<p>DDL builds and changes the <strong>schema</strong> (tables, columns, constraints). DDL statements <strong>auto-commit</strong>: once run, they're permanent and normally can't be rolled back. Plan them carefully.</p>
+<h2 id="create">CREATE</h2>
+<p>Defines a new database object (table, index, view, etc.).</p>
+<p><strong>Example 1 — a table with constraints</strong></p>
+<pre><code class="language-sql">CREATE TABLE CUSTOMER (
+    id      INT          PRIMARY KEY,
+    name    VARCHAR(100) NOT NULL,
+    email   VARCHAR(255) UNIQUE NOT NULL,
+    city    VARCHAR(50),
+    points  INT          DEFAULT 0 CHECK (points &gt;= 0),
+    joined  DATE         DEFAULT (CURRENT_DATE)
+);
+</code></pre>
+<p><em>Real-world:</em> setting up the customers table when the store launches.</p>
+<p><strong>Example 2 — an index to speed up searches</strong></p>
+<pre><code class="language-sql">-- Customers are searched by email constantly → index it
+CREATE INDEX idx_customer_email ON CUSTOMER(email);
+</code></pre>
+<p><em>Real-world:</em> login queries (<code>WHERE email = ?</code>) become far faster on a large table.</p>
+<p><strong>Example 3 — a view (a saved query)</strong></p>
+<pre><code class="language-sql">CREATE VIEW vip_customers AS
+SELECT id, name, points
+FROM CUSTOMER
+WHERE points &gt; 1000;
+</code></pre>
+<p><em>Real-world:</em> the marketing team queries <code>vip_customers</code> without re-writing the filter each time.</p>
+<h2 id="alter">ALTER</h2>
+<p>Changes the structure of an existing object.</p>
+<p><strong>Example 1 — add a column</strong></p>
+<pre><code class="language-sql">ALTER TABLE CUSTOMER ADD COLUMN phone VARCHAR(20);
+</code></pre>
+<p><em>Real-world:</em> the store starts collecting phone numbers.</p>
+<p><strong>Example 2 — add a constraint to an existing table</strong></p>
+<pre><code class="language-sql">ALTER TABLE ORDERS
+ADD CONSTRAINT fk_customer
+FOREIGN KEY (customer_id) REFERENCES CUSTOMER(id) ON DELETE CASCADE;
+</code></pre>
+<p><em>Real-world:</em> enforcing referential integrity that was missing originally.</p>
+<p><strong>Example 3 — drop or rename a column</strong></p>
+<pre><code class="language-sql">ALTER TABLE CUSTOMER DROP COLUMN phone;          -- remove a column
+ALTER TABLE CUSTOMER RENAME COLUMN city TO town; -- rename a column
+</code></pre>
+<p><em>Real-world:</em> cleaning up the schema as requirements change.</p>
+<h2 id="drop">DROP</h2>
+<p>Permanently removes an entire object <strong>and its data</strong>. Irreversible.</p>
+<p><strong>Example 1 — drop a table</strong></p>
+<pre><code class="language-sql">DROP TABLE ORDERS;
+</code></pre>
+<p><strong>Example 2 — drop an index or view</strong></p>
+<pre><code class="language-sql">DROP INDEX idx_customer_email;
+DROP VIEW vip_customers;
+</code></pre>
+<p><em>Real-world:</em> decommissioning a feature. Use <code>DROP TABLE IF EXISTS ORDERS;</code> in scripts to avoid errors when it's already gone.</p>
+<h2 id="truncate">TRUNCATE</h2>
+<p>Removes <strong>all rows</strong> but keeps the empty table structure. Faster than <code>DELETE</code>, resets identity counters, usually can't be rolled back.</p>
+<p><strong>Example 1 — clear a staging table</strong></p>
+<pre><code class="language-sql">TRUNCATE TABLE staging_import;
+</code></pre>
+<p><strong>Example 2 — reset before a reload</strong></p>
+<pre><code class="language-sql">TRUNCATE TABLE ORDERS;     -- empties orders, table &amp; columns remain
+</code></pre>
+<p><em>Real-world:</em> wiping a temp table before each nightly data import.</p>
+<blockquote>
+<p><strong>DROP vs TRUNCATE vs DELETE:</strong> <code>DROP</code> removes the table itself; <code>TRUNCATE</code> empties it instantly (all rows, no <code>WHERE</code>); <code>DELETE</code> removes selected rows and can be rolled back.</p>
+</blockquote>
+<hr />
+<h1 id="dml-data-manipulation-language">DML — Data Manipulation Language</h1>
+<p>DML changes the <strong>rows</strong> inside tables. These changes belong to a transaction and can be rolled back until committed.</p>
+<h2 id="insert">INSERT</h2>
+<p>Adds new rows.</p>
+<p><strong>Example 1 — a single row (named columns)</strong></p>
+<pre><code class="language-sql">INSERT INTO CUSTOMER (id, name, email, city)
+VALUES (1, 'Sara Ali', 'sara@x.com', 'Cairo');
+</code></pre>
+<p><strong>Example 2 — multiple rows in one statement</strong></p>
+<pre><code class="language-sql">INSERT INTO CUSTOMER (id, name, email, city) VALUES
+    (2, 'Omar Nabil', 'omar@x.com', 'Giza'),
+    (3, 'Lina Said',  'lina@x.com', 'Cairo');
+</code></pre>
+<p><strong>Example 3 — insert from a query (copy rows)</strong></p>
+<pre><code class="language-sql">INSERT INTO vip_archive (id, name)
+SELECT id, name FROM CUSTOMER WHERE points &gt; 1000;
+</code></pre>
+<p><em>Real-world:</em> one <code>INSERT</code> per signup; bulk insert when importing; insert-select when archiving.</p>
+<h2 id="update">UPDATE</h2>
+<p>Modifies existing rows. <strong>Always scope with <code>WHERE</code></strong> or you change every row.</p>
+<p><strong>Example 1 — update one row</strong></p>
+<pre><code class="language-sql">UPDATE CUSTOMER
+SET city = 'Alexandria'
+WHERE id = 1;
+</code></pre>
+<p><strong>Example 2 — update many rows with an expression</strong></p>
+<pre><code class="language-sql">-- Give every Cairo customer 50 bonus points
+UPDATE CUSTOMER
+SET points = points + 50
+WHERE city = 'Cairo';
+</code></pre>
+<p><strong>Example 3 — update from another table (correlated)</strong></p>
+<pre><code class="language-sql">-- Mark customers who have placed an order
+UPDATE CUSTOMER c
+SET status = 'active'
+WHERE EXISTS (SELECT 1 FROM ORDERS o WHERE o.customer_id = c.id);
+</code></pre>
+<p><em>Real-world:</em> a customer moves city; a promotion awards points; a flag is recomputed from related data.</p>
+<blockquote>
+<p><strong>The classic disaster:</strong> <code>UPDATE CUSTOMER SET points = 0;</code> with no <code>WHERE</code> zeroes <strong>every</strong> customer. Preview with a <code>SELECT</code> first.</p>
+</blockquote>
+<h2 id="delete">DELETE</h2>
+<p>Removes rows. Row-selective and rollback-able (unlike <code>TRUNCATE</code>).</p>
+<p><strong>Example 1 — delete one row</strong></p>
+<pre><code class="language-sql">DELETE FROM CUSTOMER WHERE id = 3;
+</code></pre>
+<p><strong>Example 2 — delete a filtered set</strong></p>
+<pre><code class="language-sql">DELETE FROM ORDERS WHERE order_date &lt; '2020-01-01';   -- purge old orders
+</code></pre>
+<p><strong>Example 3 — delete using a subquery</strong></p>
+<pre><code class="language-sql">-- Remove orders belonging to customers in Giza
+DELETE FROM ORDERS
+WHERE customer_id IN (SELECT id FROM CUSTOMER WHERE city = 'Giza');
+</code></pre>
+<p><em>Real-world:</em> GDPR account deletion; archival cleanup; cascading business cleanups.</p>
+<h2 id="merge-upsert">MERGE (UPSERT)</h2>
+<p>"Insert if new, update if exists" in one statement.</p>
+<p><strong>Example 1 — standard MERGE</strong></p>
+<pre><code class="language-sql">MERGE INTO CUSTOMER c
+USING incoming i ON (c.id = i.id)
+WHEN MATCHED THEN UPDATE SET c.email = i.email
+WHEN NOT MATCHED THEN INSERT (id, name, email) VALUES (i.id, i.name, i.email);
+</code></pre>
+<p><strong>Example 2 — PostgreSQL/MySQL upsert syntax</strong></p>
+<pre><code class="language-sql">INSERT INTO CUSTOMER (id, name, email)
+VALUES (1, 'Sara', 'sara@new.com')
+ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email;
+</code></pre>
+<p><em>Real-world:</em> syncing data from an external feed where some records are new and some already exist.</p>
+<hr />
+<h1 id="dql-data-query-language-select">DQL — Data Query Language (<code>SELECT</code>)</h1>
+<p><code>SELECT</code> reads data without changing it. Its clauses execute in this <strong>logical order</strong>:</p>
+<pre><code>FROM → WHERE → GROUP BY → HAVING → SELECT → ORDER BY → LIMIT
+</code></pre>
+<p><strong>Example 1 — basic projection &amp; filter</strong></p>
+<pre><code class="language-sql">SELECT name, price FROM PRODUCT WHERE price &lt; 100;
+SELECT DISTINCT city FROM CUSTOMER;          -- unique values
+</code></pre>
+<p><strong>Example 2 — filtering operators</strong></p>
+<pre><code class="language-sql">SELECT name FROM PRODUCT WHERE price BETWEEN 10 AND 100;
+SELECT name FROM CUSTOMER WHERE city IN ('Cairo','Giza');
+SELECT name FROM CUSTOMER WHERE email LIKE '%@gmail.com';
+SELECT name FROM CUSTOMER WHERE city IS NULL;   -- never use = NULL
+</code></pre>
+<p><strong>Example 3 — aggregation with grouping</strong></p>
+<pre><code class="language-sql">SELECT city, COUNT(*) AS customers, AVG(points) AS avg_pts
+FROM CUSTOMER
+WHERE joined &gt;= '2026-01-01'
+GROUP BY city
+HAVING COUNT(*) &gt; 5
+ORDER BY customers DESC
+LIMIT 10;
+</code></pre>
+<p><strong>Example 4 — joining tables</strong></p>
+<pre><code class="language-sql">SELECT c.name, o.order_id, o.amount
+FROM CUSTOMER c
+JOIN ORDERS o ON o.customer_id = c.id
+WHERE o.amount &gt; 500;
+</code></pre>
+<p><em>Real-world:</em> product listings, dashboards, reports, "my orders" pages — almost every screen runs a <code>SELECT</code>.</p>
+<hr />
+<h1 id="dcl-data-control-language">DCL — Data Control Language</h1>
+<p>DCL manages <strong>who can do what</strong> — database security.</p>
+<h2 id="grant">GRANT</h2>
+<p>Gives privileges to a user or role.</p>
+<p><strong>Example 1 — read-only access</strong></p>
+<pre><code class="language-sql">GRANT SELECT ON ORDERS TO reporting_user;
+</code></pre>
+<p><strong>Example 2 — full data access</strong></p>
+<pre><code class="language-sql">GRANT SELECT, INSERT, UPDATE, DELETE ON CUSTOMER TO app_user;
+</code></pre>
+<p><em>Real-world:</em> analytics tools get <code>SELECT</code> only; the application account gets full DML.</p>
+<h2 id="revoke">REVOKE</h2>
+<p>Removes privileges previously granted.</p>
+<p><strong>Example 1 — remove one privilege</strong></p>
+<pre><code class="language-sql">REVOKE DELETE ON CUSTOMER FROM app_user;
+</code></pre>
+<p><strong>Example 2 — remove all access</strong></p>
+<pre><code class="language-sql">REVOKE ALL PRIVILEGES ON CUSTOMER FROM temp_contractor;
+</code></pre>
+<p><em>Real-world:</em> tightening access after a role change or an incident.</p>
+<blockquote>
+<p><strong>Principle of least privilege:</strong> grant only the minimum each user needs. A reporting tool should almost never have <code>DELETE</code>.</p>
+</blockquote>
+<hr />
+<h1 id="tcl-transaction-control-language">TCL — Transaction Control Language</h1>
+<p>A <strong>transaction</strong> groups DML statements into one <strong>all-or-nothing</strong> unit (the <em>A</em> in ACID). TCL controls when changes become permanent.</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 230" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .b{stroke-width:2;rx:8;}
+    .t{font-size:12px;text-anchor:middle;fill:#202124;font-weight:600;}
+    .ln{stroke:#5f6368;stroke-width:2;fill:none;marker-end:url(#a);}
+    .lbl{font-size:11px;fill:#5f6368;}
+  </style>
+  <defs><marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker></defs>
+
+  <rect class="b" x="20" y="90" width="110" height="44" rx="8" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text class="t" x="75" y="117">BEGIN</text>
+
+  <rect class="b" x="180" y="90" width="160" height="44" rx="8" fill="#fff" stroke="#9aa0a6"/>
+  <text class="t" x="260" y="111">DML statements</text>
+  <text class="t" x="260" y="126" font-size="10" font-weight="400">INSERT / UPDATE / DELETE</text>
+
+  <path class="ln" d="M130,112 H178"/>
+  <path class="ln" d="M340,112 H388"/>
+
+  <!-- decision -->
+  <polygon points="390,112 430,82 470,112 430,142" fill="#fef7e0" stroke="#f9ab00" stroke-width="2"/>
+  <text class="t" x="430" y="116" font-size="11">success?</text>
+
+  <!-- commit -->
+  <path class="ln" d="M470,112 H520"/>
+  <text class="lbl" x="478" y="105">yes</text>
+  <rect class="b" x="520" y="55" width="160" height="44" rx="8" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="600" y="76">COMMIT</text>
+  <text class="t" x="600" y="91" font-size="10" font-weight="400">changes made permanent</text>
+  <path class="ln" d="M470,108 C500,108 500,77 518,77"/>
+
+  <!-- rollback -->
+  <rect class="b" x="520" y="135" width="160" height="44" rx="8" fill="#fce8e6" stroke="#d93025"/>
+  <text class="t" x="600" y="156">ROLLBACK</text>
+  <text class="t" x="600" y="171" font-size="10" font-weight="400">all changes undone</text>
+  <path class="ln" d="M470,116 C500,116 500,157 518,157"/>
+  <text class="lbl" x="478" y="135">no</text>
+</svg>
+</div>
+
+<h2 id="commit">COMMIT</h2>
+<p>Makes all changes in the current transaction permanent.</p>
+<p><strong>Example 1 — commit a successful change</strong></p>
+<pre><code class="language-sql">BEGIN;
+UPDATE PRODUCT SET stock = stock - 1 WHERE id = 42;
+INSERT INTO ORDERS (order_id, product_id) VALUES (500, 42);
+COMMIT;     -- both changes saved together
+</code></pre>
+<p><strong>Example 2 — commit a batch import</strong></p>
+<pre><code class="language-sql">BEGIN;
+INSERT INTO CUSTOMER (...) VALUES (...);   -- many rows
+INSERT INTO CUSTOMER (...) VALUES (...);
+COMMIT;     -- the whole import lands at once
+</code></pre>
+<h2 id="rollback">ROLLBACK</h2>
+<p>Undoes all changes since the transaction began — as if nothing happened.</p>
+<p><strong>Example 1 — the bank transfer (must be atomic)</strong></p>
+<pre><code class="language-sql">BEGIN;
+UPDATE ACCOUNT SET balance = balance - 100 WHERE id = 1;
+UPDATE ACCOUNT SET balance = balance + 100 WHERE id = 2;
+-- if the second update fails:
+ROLLBACK;   -- the first debit is undone too → no money lost
+</code></pre>
+<p><strong>Example 2 — abort after a mistake</strong></p>
+<pre><code class="language-sql">BEGIN;
+DELETE FROM ORDERS;          -- oops, forgot the WHERE
+ROLLBACK;                    -- nothing was actually deleted
+</code></pre>
+<p><em>Real-world:</em> a crash mid-transfer can't leave one account debited without the other credited.</p>
+<h2 id="savepoint">SAVEPOINT</h2>
+<p>A bookmark inside a transaction; you can roll back to it without discarding everything.</p>
+<p><strong>Example 1 — partial rollback</strong></p>
+<pre><code class="language-sql">BEGIN;
+INSERT INTO ORDERS VALUES (101, 1, 1200);
+SAVEPOINT after_first;
+INSERT INTO ORDERS VALUES (102, 1, 25);
+ROLLBACK TO after_first;     -- undo only the 2nd insert
+COMMIT;                      -- keep the 1st
+</code></pre>
+<p><strong>Example 2 — multiple savepoints in a batch</strong></p>
+<pre><code class="language-sql">BEGIN;
+INSERT INTO PRODUCT VALUES (...);
+SAVEPOINT sp1;
+UPDATE PRODUCT SET price = price * 1.1;    -- price hike
+SAVEPOINT sp2;
+DELETE FROM PRODUCT WHERE stock = 0;
+ROLLBACK TO sp2;             -- keep insert + price hike, undo the delete
+COMMIT;
+</code></pre>
+<p><em>Real-world:</em> long multi-step jobs where you want to undo just the last faulty step.</p>
+<blockquote>
+<p><strong>ACID</strong> = <strong>A</strong>tomicity (all-or-nothing), <strong>C</strong>onsistency (rules stay valid), <strong>I</strong>solation (transactions don't interfere), <strong>D</strong>urability (committed data survives crashes).</p>
+</blockquote>
+<hr />
+<h1 id="quick-reference-which-family">Quick Reference — Which Family?</h1>
+<table>
+<thead>
+<tr>
+<th>Statement</th>
+<th>Family</th>
+<th>Rolls back?</th>
+<th>Affects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>CREATE</code> / <code>ALTER</code> / <code>DROP</code> / <code>TRUNCATE</code></td>
+<td>DDL</td>
+<td>No (auto-commit)</td>
+<td>Structure</td>
+</tr>
+<tr>
+<td><code>INSERT</code> / <code>UPDATE</code> / <code>DELETE</code> / <code>MERGE</code></td>
+<td>DML</td>
+<td>Yes (until commit)</td>
+<td>Data (rows)</td>
+</tr>
+<tr>
+<td><code>SELECT</code></td>
+<td>DQL</td>
+<td>N/A (read-only)</td>
+<td>Nothing</td>
+</tr>
+<tr>
+<td><code>GRANT</code> / <code>REVOKE</code></td>
+<td>DCL</td>
+<td>No</td>
+<td>Permissions</td>
+</tr>
+<tr>
+<td><code>COMMIT</code> / <code>ROLLBACK</code> / <code>SAVEPOINT</code></td>
+<td>TCL</td>
+<td>—</td>
+<td>Transactions</td>
+</tr>
+</tbody>
+</table>
+<h2 id="the-golden-safety-rules">The golden safety rules</h2>
+<ol>
+<li><strong>Always include <code>WHERE</code></strong> on <code>UPDATE</code>/<code>DELETE</code> — and preview it with a <code>SELECT</code> first.</li>
+<li><strong>Wrap multi-step changes in a transaction</strong> so a failure can't leave data half-updated.</li>
+<li><strong>Treat DDL as permanent</strong> — it auto-commits; test on a copy before running on production.</li>
+<li><strong>Least privilege</strong> — grant only the access each user truly needs.</li>
+</ol>
+</body></html>

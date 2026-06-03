@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="106" x2="340" y2="115"/>
+<text class="card" x="147" y="107">1</text>
+<text class="card" x="298" y="113">N</text>
+<line class="rel" x1="575" y1="106" x2="340" y2="115"/>
+<text class="card" x="533" y="107">1</text>
+<text class="card" x="382" y="113">N</text>
+<line class="rel" x1="575" y1="106" x2="575" y2="266"/>
+<text class="card" x="575" y="134">1</text>
+<text class="card" x="575" y="237">N</text>
+<rect class="en" x="30" y="60" width="150" height="91" rx="6"/>
+<rect class="hd" x="30" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="78" width="150" height="8"/>
+<text class="ht" x="105.0" y="78">DOCTOR</text>
+<text class="at pk" x="40" y="100">PK doctor_id</text>
+<text class="at" x="40" y="119">name</text>
+<text class="at" x="40" y="138">specialty</text>
+<rect class="en" x="500" y="60" width="150" height="91" rx="6"/>
+<rect class="hd" x="500" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="500" y="78" width="150" height="8"/>
+<text class="ht" x="575.0" y="78">PATIENT</text>
+<text class="at pk" x="510" y="100">PK patient_id</text>
+<text class="at" x="510" y="119">name</text>
+<text class="at" x="510" y="138">birth_date</text>
+<rect class="en" x="265" y="60" width="150" height="110" rx="6"/>
+<rect class="hd" x="265" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="265" y="78" width="150" height="8"/>
+<text class="ht" x="340.0" y="78">APPOINTMENT</text>
+<text class="at pk" x="275" y="100">PK appt_id</text>
+<text class="at fk" x="275" y="119">FK doctor_id</text>
+<text class="at fk" x="275" y="138">FK patient_id</text>
+<text class="at" x="275" y="157">appt_time</text>
+<rect class="en" x="500" y="220" width="150" height="91" rx="6"/>
+<rect class="hd" x="500" y="220" width="150" height="26" rx="6"/>
+<rect class="hd" x="500" y="238" width="150" height="8"/>
+<text class="ht" x="575.0" y="238">DEPENDENT</text>
+<text class="at fk" x="510" y="260">FK patient_id</text>
+<text class="at pk" x="510" y="279">PK dep_name</text>
+<text class="at" x="510" y="298">relationship</text>
+</svg>

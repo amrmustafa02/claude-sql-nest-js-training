@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 337" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="115" x2="310" y2="254"/>
+<text class="card" x="142" y="140">1</text>
+<text class="card" x="273" y="229">N</text>
+<line class="rel" x1="515" y1="115" x2="310" y2="254"/>
+<text class="card" x="478" y="140">1</text>
+<text class="card" x="347" y="229">N</text>
+<rect class="en" x="30" y="60" width="150" height="110" rx="6"/>
+<rect class="hd" x="30" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="78" width="150" height="8"/>
+<text class="ht" x="105.0" y="78">MEMBER</text>
+<text class="at pk" x="40" y="100">PK member_id</text>
+<text class="at" x="40" y="119">name</text>
+<text class="at" x="40" y="138">email</text>
+<text class="at" x="40" y="157">join_date</text>
+<rect class="en" x="440" y="60" width="150" height="110" rx="6"/>
+<rect class="hd" x="440" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="440" y="78" width="150" height="8"/>
+<text class="ht" x="515.0" y="78">BOOK</text>
+<text class="at pk" x="450" y="100">PK book_id</text>
+<text class="at" x="450" y="119">title</text>
+<text class="at" x="450" y="138">author</text>
+<text class="at" x="450" y="157">isbn</text>
+<rect class="en" x="235" y="190" width="150" height="129" rx="6"/>
+<rect class="hd" x="235" y="190" width="150" height="26" rx="6"/>
+<rect class="hd" x="235" y="208" width="150" height="8"/>
+<text class="ht" x="310.0" y="208">LOAN</text>
+<text class="at pk" x="245" y="230">PK loan_id</text>
+<text class="at fk" x="245" y="249">FK member_id</text>
+<text class="at fk" x="245" y="268">FK book_id</text>
+<text class="at" x="245" y="287">loan_date</text>
+<text class="at" x="245" y="306">due_date</text>
+</svg>

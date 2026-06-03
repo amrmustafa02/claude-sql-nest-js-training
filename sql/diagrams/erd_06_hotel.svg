@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="166" x2="355" y2="184"/>
+<text class="card" x="150" y="169">1</text>
+<text class="card" x="310" y="181">N</text>
+<line class="rel" x1="615" y1="86" x2="355" y2="184"/>
+<text class="card" x="568" y="103">1</text>
+<text class="card" x="402" y="167">N</text>
+<line class="rel" x1="615" y1="256" x2="615" y2="86"/>
+<text class="card" x="615" y="225">1</text>
+<text class="card" x="615" y="116">N</text>
+<rect class="en" x="30" y="120" width="150" height="91" rx="6"/>
+<rect class="hd" x="30" y="120" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="138" width="150" height="8"/>
+<text class="ht" x="105.0" y="138">GUEST</text>
+<text class="at pk" x="40" y="160">PK guest_id</text>
+<text class="at" x="40" y="179">name</text>
+<text class="at" x="40" y="198">phone</text>
+<rect class="en" x="280" y="120" width="150" height="129" rx="6"/>
+<rect class="hd" x="280" y="120" width="150" height="26" rx="6"/>
+<rect class="hd" x="280" y="138" width="150" height="8"/>
+<text class="ht" x="355.0" y="138">RESERVATION</text>
+<text class="at pk" x="290" y="160">PK res_id</text>
+<text class="at fk" x="290" y="179">FK guest_id</text>
+<text class="at fk" x="290" y="198">FK room_id</text>
+<text class="at" x="290" y="217">check_in</text>
+<text class="at" x="290" y="236">check_out</text>
+<rect class="en" x="540" y="40" width="150" height="91" rx="6"/>
+<rect class="hd" x="540" y="40" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="58" width="150" height="8"/>
+<text class="ht" x="615.0" y="58">ROOM</text>
+<text class="at pk" x="550" y="80">PK room_id</text>
+<text class="at" x="550" y="99">room_no</text>
+<text class="at fk" x="550" y="118">FK type_id</text>
+<rect class="en" x="540" y="210" width="150" height="91" rx="6"/>
+<rect class="hd" x="540" y="210" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="228" width="150" height="8"/>
+<text class="ht" x="615.0" y="228">ROOM_TYPE</text>
+<text class="at pk" x="550" y="250">PK type_id</text>
+<text class="at" x="550" y="269">type_name</text>
+<text class="at" x="550" y="288">rate</text>
+</svg>

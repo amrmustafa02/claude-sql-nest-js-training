@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .t{font-size:13px;text-anchor:middle;font-weight:700;}
+    .s{font-size:11px;text-anchor:middle;fill:#5f6368;}
+    .row{fill:#fff;stroke:#dadce0;}
+    .scan{fill:#fce8e6;stroke:#d93025;}
+    .ln{stroke:#5f6368;stroke-width:1.5;fill:none;marker-end:url(#ar);}
+    .node{fill:#e8f0fe;stroke:#1a73e8;stroke-width:1.5;}
+    .hit{fill:#e6f4ea;stroke:#188038;stroke-width:2;}
+  </style>
+  <defs><marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker></defs>
+
+  <!-- Full scan -->
+  <text class="t" x="170" y="28" fill="#d93025">Without index — Full Table Scan</text>
+  <text class="s" x="170" y="46">reads every row, O(n)</text>
+  <g>
+    <rect class="scan" x="120" y="60" width="100" height="20"/><text class="s" x="170" y="74">row 1</text>
+    <rect class="scan" x="120" y="82" width="100" height="20"/><text class="s" x="170" y="96">row 2</text>
+    <rect class="scan" x="120" y="104" width="100" height="20"/><text class="s" x="170" y="118">row 3 ✓</text>
+    <rect class="scan" x="120" y="126" width="100" height="20"/><text class="s" x="170" y="140">row 4</text>
+    <rect class="scan" x="120" y="148" width="100" height="20"/><text class="s" x="170" y="162">...</text>
+    <rect class="scan" x="120" y="170" width="100" height="20"/><text class="s" x="170" y="184">row N</text>
+  </g>
+  <text class="s" x="170" y="215" fill="#d93025">all N rows checked</text>
+
+  <!-- divider -->
+  <line x1="360" y1="55" x2="360" y2="240" stroke="#dadce0" stroke-width="1"/>
+
+  <!-- B-tree index -->
+  <text class="t" x="540" y="28" fill="#188038">With index — B-tree Index Scan</text>
+  <text class="s" x="540" y="46">tree lookup, O(log n)</text>
+  <rect class="node" x="490" y="60" width="100" height="26" rx="5"/><text class="s" x="540" y="77">root</text>
+  <rect class="node" x="430" y="110" width="80" height="26" rx="5"/><text class="s" x="470" y="127">&lt; key</text>
+  <rect class="hit"  x="570" y="110" width="80" height="26" rx="5"/><text class="s" x="610" y="127">= key ✓</text>
+  <path class="ln" d="M520,86 L478,108"/>
+  <path class="ln" d="M560,86 L602,108"/>
+  <rect class="hit" x="555" y="165" width="110" height="26" rx="5"/><text class="s" x="610" y="182">row pointer → row 3</text>
+  <path class="ln" d="M610,136 L610,163"/>
+  <text class="s" x="540" y="220" fill="#188038">~3 steps instead of N</text>
+</svg>

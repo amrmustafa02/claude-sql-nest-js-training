@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 1 — First NestJS App</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+</style></head><body>
+<h1 id="lesson-1-what-nestjs-is-your-first-app">Lesson 1 — What NestJS Is &amp; Your First App</h1>
+<p><em>Module 1 · Day 1 · ~1.5–2 hrs · Verified against NestJS v11 (June 2026)</em></p>
+<blockquote>
+<p><strong>Goal of this lesson:</strong> understand what NestJS is and why it's structured the way it is, install the tooling, scaffold your first project, understand every file the CLI generates, and serve a "Hello World" endpoint.</p>
+</blockquote>
+<hr />
+<h2 id="1-what-is-nestjs">1. What is NestJS?</h2>
+<p>NestJS is a <strong>framework for building server-side (backend) applications in Node.js</strong>, written in and designed for <strong>TypeScript</strong>. You use it to build things like REST APIs, the backend behind a web or mobile app, or any service that handles HTTP requests and talks to a database.</p>
+<p>Under the hood it runs on top of <strong>Express</strong> (the most popular Node web library) — but you rarely touch Express directly. Nest wraps it in a clean, organized structure.</p>
+<h3 id="why-not-just-use-express-directly">Why not just use Express directly?</h3>
+<p>Plain Express gives you a blank canvas: no required structure, no built-in way to organize code. That's fine for tiny apps, but as a project grows it becomes a tangle. NestJS gives you:</p>
+<ul>
+<li><strong>A consistent structure</strong> — every Nest app is organized the same way, so you (and teammates) always know where things go.</li>
+<li><strong>Dependency injection</strong> — a powerful pattern (Lesson 3) that keeps code modular and testable.</li>
+<li><strong>TypeScript-first</strong> — full type safety, and heavy use of <strong>decorators</strong> (the <code>@Something()</code> syntax you know from TypeScript).</li>
+<li><strong>Batteries included</strong> — validation, auth, testing, config, and database integration all have first-class support.</li>
+</ul>
+<blockquote>
+<p><strong>Mental model:</strong> Express is a pile of building materials. NestJS is the same materials arranged as a house with labeled rooms. You'll move faster because you're never deciding <em>where</em> things go — only <em>what</em> they do.</p>
+</blockquote>
+<h3 id="deep-dive-what-built-on-top-of-express-actually-means">🔬 Deep dive — what "built on top of Express" actually means</h3>
+<p>When a request hits your app, here's the real layering:</p>
+<pre><code>HTTP request
+   ↓
+Node.js http server        ← raw networking (Node core)
+   ↓
+Express                    ← parses URL, method, headers, body; matches routes
+   ↓
+NestJS                     ← organizes Express into modules/controllers, runs DI,
+                             guards, pipes, interceptors, then calls your method
+   ↓
+Your controller method
+</code></pre>
+<p>Nest is an <strong>abstraction layer</strong>, not a replacement. It uses Express's routing and middleware engine but adds its own architecture on top. This matters in practice: occasionally you'll see Express concepts leak through (the <code>@Req()</code> request object, middleware), and you <em>can</em> drop down to raw Express if you ever need to. Nest can even swap Express for <strong>Fastify</strong> (a faster engine) without changing your controllers — because your code talks to Nest's abstraction, not Express directly. That decoupling is the whole point.</p>
+<h3 id="deep-dive-why-typescript-decorators-are-everywhere">🔬 Deep dive — why TypeScript decorators are everywhere</h3>
+<p>A <strong>decorator</strong> (<code>@Something()</code>) is a TypeScript feature: a function that <em>attaches metadata to, or modifies,</em> a class, method, or parameter. NestJS is built almost entirely on them.</p>
+<pre><code class="language-typescript">@Controller('tasks')   // &lt;- this is a function call that tags the class
+export class TasksController {}
+</code></pre>
+<p>At startup, Nest <strong>scans your classes, reads the metadata the decorators attached, and uses it to wire everything together</strong> — which class is a controller, what route each method handles, what needs to be injected. So decorators are how you <em>declare intent</em> ("this class handles <code>/tasks</code>") and Nest does the plumbing. You're already comfortable with TypeScript, so the leap is just: <em>these specific decorators are instructions to the framework.</em></p>
+<hr />
+<h2 id="2-the-core-building-blocks-the-big-picture">2. The Core Building Blocks (the big picture)</h2>
+<p>Almost everything in a Nest app is one of three things. We'll learn each in its own lesson, but here's the map so the structure makes sense from day one:</p>
+<ul>
+<li><strong>Controller</strong> — receives HTTP requests and returns responses. It defines your <em>routes</em> (e.g. <code>GET /tasks</code>). Think: the "front desk."</li>
+<li><strong>Service (Provider)</strong> — holds the actual logic (and later, database calls). Controllers stay thin and delegate to services. Think: the "back office."</li>
+<li><strong>Module</strong> — a container that groups related controllers and services and wires them together. Every app has at least a root <code>AppModule</code>.</li>
+</ul>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 200" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .b{stroke-width:2;}
+    .t{font-size:12px;text-anchor:middle;fill:#202124;font-weight:600;}
+    .s{font-size:9.5px;text-anchor:middle;fill:#5f6368;}
+    .ln{stroke:#5f6368;stroke-width:1.8;fill:none;marker-end:url(#a);}
+    .lbl{font-size:9.5px;fill:#5f6368;text-anchor:middle;}
+  </style>
+  <defs><marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker></defs>
+
+  <rect class="b" x="15" y="80" width="100" height="48" rx="8" fill="#f1f3f4" stroke="#5f6368"/>
+  <text class="t" x="65" y="100">Client</text>
+  <text class="s" x="65" y="116">HTTP request</text>
+
+  <rect class="b" x="165" y="80" width="110" height="48" rx="8" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text class="t" x="220" y="100">Controller</text>
+  <text class="s" x="220" y="116">routes / @Get</text>
+
+  <rect class="b" x="325" y="80" width="110" height="48" rx="8" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="380" y="100">Service</text>
+  <text class="s" x="380" y="116">business logic</text>
+
+  <rect class="b" x="485" y="80" width="110" height="48" rx="8" fill="#fef7e0" stroke="#f9ab00"/>
+  <text class="t" x="540" y="100">Database</text>
+  <text class="s" x="540" y="116">(later: Prisma)</text>
+
+  <path class="ln" d="M115,104 H163"/>
+  <path class="ln" d="M275,104 H323"/><text class="lbl" x="299" y="96">injected</text>
+  <path class="ln" d="M435,104 H483"/>
+
+  <!-- response back -->
+  <path class="ln" d="M540,128 V160 H65 V130" stroke-dasharray="4 3"/>
+  <text class="lbl" x="300" y="175">HTTP response (JSON)</text>
+
+  <text x="220" y="55" class="s" font-weight="700" fill="#1a73e8">All wired together by a Module</text>
+  <rect x="150" y="62" width="300" height="80" rx="10" fill="none" stroke="#1a73e8" stroke-dasharray="5 4" opacity="0.5"/>
+</svg>
+</div>
+
+<p>A request flows: <strong>Client → Controller → Service → (Database) → back to Client</strong>, and a <strong>Module</strong> is what binds the controller and service together so Nest knows they exist.</p>
+<hr />
+<h2 id="3-prerequisites-installing-the-tooling">3. Prerequisites &amp; Installing the Tooling</h2>
+<p>You need <strong>Node.js</strong> installed (which gives you <code>npm</code>). Check in your terminal:</p>
+<pre><code class="language-bash">node -v     # should print something like v20.x or v22.x
+npm -v
+</code></pre>
+<blockquote>
+<p>If Node isn't installed, get the <strong>LTS</strong> version from nodejs.org. (This is the "Node bit" you'll absorb as we go — you don't need to study Node separately.)</p>
+</blockquote>
+<p>Now install the <strong>Nest CLI</strong> — the command-line tool that scaffolds and runs Nest projects:</p>
+<pre><code class="language-bash">npm install -g @nestjs/cli
+nest --version     # confirm it installed (should be 11.x)
+</code></pre>
+<blockquote>
+<p>Don't want a global install? You can run it on demand with <code>npx @nestjs/cli@latest new my-app</code> instead.</p>
+</blockquote>
+<hr />
+<h2 id="4-create-your-first-project">4. Create Your First Project</h2>
+<pre><code class="language-bash">nest new task-manager
+</code></pre>
+<p>The CLI will ask which <strong>package manager</strong> to use — choose <strong>npm</strong> (arrow keys + Enter) unless you prefer yarn/pnpm. It then creates a <code>task-manager</code> folder and installs everything.</p>
+<p>Run it in development mode (auto-reloads when you save a file):</p>
+<pre><code class="language-bash">cd task-manager
+npm run start:dev
+</code></pre>
+<p>Open <strong>http://localhost:3000</strong> in your browser — you'll see <strong>"Hello World!"</strong>. That's your Nest app already serving an HTTP response. 🎉</p>
+<hr />
+<h2 id="5-tour-of-the-generated-files">5. Tour of the Generated Files</h2>
+<p>The CLI creates a lot, but you only care about a handful inside <code>src/</code>. Here's what each does.</p>
+<h3 id="packagejson-the-projects-manifest"><code>package.json</code> — the project's manifest</h3>
+<p>Lists your <strong>dependencies</strong> and <strong>scripts</strong>. The scripts are how you run things:</p>
+<pre><code class="language-json">&quot;scripts&quot;: {
+  &quot;start:dev&quot;: &quot;nest start --watch&quot;,   // dev mode, auto-reload
+  &quot;start:prod&quot;: &quot;node dist/main&quot;,      // production
+  &quot;build&quot;: &quot;nest build&quot;,
+  &quot;test&quot;: &quot;jest&quot;
+}
+</code></pre>
+<p>You run any of these with <code>npm run &lt;name&gt;</code> (e.g. <code>npm run start:dev</code>).</p>
+<h3 id="srcmaints-the-entry-point"><code>src/main.ts</code> — the entry point</h3>
+<p>This is where the app <strong>boots up</strong>. Every Nest app starts here:</p>
+<pre><code class="language-typescript">import { NestFactory } from '@nestjs/core';
+import { AppModule } from './app.module';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);  // build the app from the root module
+  await app.listen(3000);                           // start the HTTP server on port 3000
+}
+bootstrap();
+</code></pre>
+<p>It does two things: create the app from your <strong>root module</strong>, and start listening for requests.</p>
+<h4 id="deep-dive-the-bootstrap-process-step-by-step">🔬 Deep dive — the bootstrap process, step by step</h4>
+<p><code>NestFactory.create(AppModule)</code> is doing a lot in that one line. In order:</p>
+<ol>
+<li><strong>Reads <code>AppModule</code>'s metadata</strong> — sees its <code>controllers</code>, <code>providers</code>, and <code>imports</code>.</li>
+<li><strong>Recursively loads imported modules</strong> — builds the full tree of every module in the app.</li>
+<li><strong>Creates the DI container and instantiates providers</strong> — Nest creates <em>one</em> instance of each service (a <strong>singleton</strong>) and figures out the order based on what depends on what. (This is dependency injection happening — Lesson 3.)</li>
+<li><strong>Registers routes</strong> — for every controller, it reads each method's route decorators (<code>@Get('ping')</code>) and maps them onto the underlying Express router.</li>
+<li>Returns the ready <code>app</code> object.</li>
+</ol>
+<p>Then <code>await app.listen(3000)</code> starts the HTTP server. Notice <code>bootstrap</code> is <code>async</code> and uses <code>await</code> — creating the app and binding the port are asynchronous operations (the <code>async/await</code> you know from TypeScript, now on the server). Nothing serves requests until <code>listen</code> resolves.</p>
+<blockquote>
+<p><strong>Takeaway:</strong> by the time a single request arrives, Nest has <em>already</em> built the entire object graph and route table at startup. Requests are then fast because everything is pre-wired.</p>
+</blockquote>
+<h3 id="srcappmodulets-the-root-module"><code>src/app.module.ts</code> — the root module</h3>
+<p>The container that registers your controllers and services:</p>
+<pre><code class="language-typescript">import { Module } from '@nestjs/common';
+import { AppController } from './app.controller';
+import { AppService } from './app.service';
+
+@Module({
+  imports: [],                 // other modules this one needs
+  controllers: [AppController], // controllers in this module
+  providers: [AppService],      // services in this module
+})
+export class AppModule {}
+</code></pre>
+<p>The <code>@Module()</code> decorator is just metadata telling Nest "here's what belongs together."</p>
+<h4 id="deep-dive-the-four-properties-of-module">🔬 Deep dive — the four properties of <code>@Module()</code></h4>
+<p>Every module decorator can have four keys, and understanding them now saves confusion later:</p>
+<ul>
+<li><strong><code>controllers</code></strong> — the controllers Nest should instantiate and route to <em>for this module</em>.</li>
+<li><strong><code>providers</code></strong> — the services (and other injectables) available to be injected <em>within this module</em>.</li>
+<li><strong><code>imports</code></strong> — other modules whose <strong>exported</strong> providers this module needs. (e.g. later, <code>TasksModule</code> will <code>import</code> a <code>PrismaModule</code> to use the database.)</li>
+<li><strong><code>exports</code></strong> — which of <em>this</em> module's providers are made available to modules that import it. A provider is <strong>private to its module</strong> unless you export it.</li>
+</ul>
+<p>This scoping is deliberate: it keeps features isolated. A service isn't globally available just because it exists — it must be provided in a module, and shared across modules only via explicit <code>exports</code>/<code>imports</code>. That's what keeps large Nest apps from turning into spaghetti.</p>
+<h3 id="srcappcontrollerts-a-controller-the-routes"><code>src/app.controller.ts</code> — a controller (the routes)</h3>
+<pre><code class="language-typescript">import { Controller, Get } from '@nestjs/common';
+import { AppService } from './app.service';
+
+@Controller()                       // marks this class as a controller
+export class AppController {
+  constructor(private readonly appService: AppService) {}  // service injected here (Lesson 3!)
+
+  @Get()                            // handles GET requests to '/'
+  getHello(): string {
+    return this.appService.getHello();   // delegate to the service
+  }
+}
+</code></pre>
+<p>Notice the controller doesn't contain the logic — it <strong>calls the service</strong>. That separation is core to Nest.</p>
+<h4 id="deep-dive-the-constructor-line-is-dependency-injection">🔬 Deep dive — the constructor line is dependency injection</h4>
+<p>Look closely at this:</p>
+<pre><code class="language-typescript">constructor(private readonly appService: AppService) {}
+</code></pre>
+<p>You never write <code>new AppService()</code> anywhere. Yet <code>this.appService</code> works. <strong>How?</strong> This one line does three things at once:</p>
+<ol>
+<li><strong>Declares a dependency</strong> — "I need an <code>AppService</code>." Nest reads the <em>type</em> (<code>AppService</code>) from the constructor's metadata.</li>
+<li><strong>Nest provides it</strong> — at startup, Nest's DI container already created the single <code>AppService</code> instance and <strong>passes it in</strong> automatically when it constructs the controller.</li>
+<li><strong><code>private readonly</code> creates the field</strong> — a TypeScript shorthand that declares and assigns <code>this.appService</code> in one go (no separate property declaration needed).</li>
+</ol>
+<p>Why this matters: the controller doesn't know <em>how</em> <code>AppService</code> is built or <em>where</em> it comes from — it just asks for the type. This makes code <strong>testable</strong> (in a test you can inject a fake service) and <strong>loosely coupled</strong>. This is <em>the</em> concept that defines NestJS, and Lesson 3 is dedicated entirely to it. For now, just recognize: <strong>constructor parameter = "please inject this."</strong></p>
+<h3 id="srcappservicets-a-service-the-logic"><code>src/app.service.ts</code> — a service (the logic)</h3>
+<pre><code class="language-typescript">import { Injectable } from '@nestjs/common';
+
+@Injectable()                       // marks this class as injectable
+export class AppService {
+  getHello(): string {
+    return 'Hello World!';
+  }
+}
+</code></pre>
+<h3 id="the-rest-dont-worry-about-these-yet">The rest (don't worry about these yet)</h3>
+<ul>
+<li><code>app.controller.spec.ts</code> — a test file (Lesson 13).</li>
+<li><code>dist/</code> — compiled output (auto-generated; never edit).</li>
+<li><code>node_modules/</code> — installed packages (auto-managed; never edit).</li>
+<li><code>tsconfig.json</code>, <code>nest-cli.json</code>, <code>eslint</code>/<code>prettier</code> configs — tooling defaults that are fine as-is.</li>
+</ul>
+<hr />
+<h2 id="6-make-your-first-change">6. Make Your First Change</h2>
+<p>Let's prove the loop works. With <code>npm run start:dev</code> running, edit <code>src/app.service.ts</code>:</p>
+<pre><code class="language-typescript">getHello(): string {
+  return 'Hello NestJS! My first backend.';
+}
+</code></pre>
+<p>Save the file. The server <strong>auto-reloads</strong>, refresh the browser — your new message appears. This save → reload → refresh cycle is how you'll work all sprint.</p>
+<hr />
+<h2 id="7-your-exercise-do-this-before-lesson-2">7. Your Exercise (do this before Lesson 2)</h2>
+<ol>
+<li>Create the <code>task-manager</code> project and get it running (you'll keep using it the whole sprint).</li>
+<li>Change the hello message to something of your own.</li>
+<li><strong>Add a second route.</strong> In <code>app.controller.ts</code>, add a method below <code>getHello</code>:</li>
+</ol>
+<p><code>typescript
+   @Get('ping')
+   ping(): string {
+     return 'pong';
+   }</code></p>
+<p>Save, then visit <strong>http://localhost:3000/ping</strong> — you should see <code>pong</code>.
+4. <em>Bonus:</em> make <code>ping</code> return an object instead of a string (<code>return { status: 'ok' };</code>) and notice Nest automatically sends it as <strong>JSON</strong>.</p>
+<hr />
+<h2 id="7b-deep-dive-what-happens-on-a-single-request">7b. 🔬 Deep dive — what happens on a single request</h2>
+<p>When you visit <code>http://localhost:3000/ping</code>, here's the real sequence:</p>
+<ol>
+<li><strong>Browser</strong> sends <code>GET /ping</code> to your Node server.</li>
+<li><strong>Express</strong> (inside Nest) parses the method + path and finds the matching route Nest registered at startup.</li>
+<li><strong>Nest's request pipeline</strong> runs in a fixed order (you'll meet each piece in later lessons):
+   <code>Middleware → Guards → Interceptors → Pipes → your Controller method → Interceptors (on the way out) → Exception filters (if anything threw)</code>.
+   In this empty starter app most of those are no-ops, but the pipeline is always there — it's how auth (guards, Lesson 11), validation (pipes, Lesson 5), and error handling (filters, Lesson 9) plug in cleanly.</li>
+<li>Your <strong>controller method</strong> runs (<code>ping()</code>), calling the <strong>service</strong> if needed.</li>
+<li>Whatever you <strong>return</strong> becomes the response body. Return a string → plain text. Return an object/array → Nest <strong>serializes it to JSON automatically</strong> and sets <code>Content-Type: application/json</code>. (That's why the bonus exercise "just works.")</li>
+<li>Nest sets a status code (200 for <code>GET</code>, 201 for <code>POST</code> by default) and Express sends the response back.</li>
+</ol>
+<blockquote>
+<p><strong>Key insight:</strong> you write <em>only step 4</em> — the method. Everything around it (routing, parsing, serialization, the pipeline) is handled for you. The art of NestJS is learning to plug behavior into that pipeline rather than writing it by hand.</p>
+</blockquote>
+<hr />
+<h2 id="8-recap">8. Recap</h2>
+<ul>
+<li>NestJS is a <strong>structured, TypeScript-first backend framework</strong> built on top of Express.</li>
+<li>The three building blocks are <strong>Controllers</strong> (routes), <strong>Services</strong> (logic), and <strong>Modules</strong> (containers that wire them together).</li>
+<li>The CLI (<code>nest new</code>) scaffolds everything; <code>npm run start:dev</code> runs it with auto-reload.</li>
+<li>A request flows <strong>Client → Controller → Service → back to Client</strong>.</li>
+<li>You already saw <strong>dependency injection</strong> in action (the service injected into the controller's constructor) — that's the star of <strong>Lesson 2 → Controllers &amp; Routing</strong>, then <strong>Lesson 3 → DI</strong> where it all clicks.</li>
+</ul>
+<blockquote>
+<p><strong>Next:</strong> Lesson 2 — Controllers &amp; Routing. Ask me <em>"explain Lesson 2"</em> when you're ready.</p>
+</blockquote>
+</body></html>

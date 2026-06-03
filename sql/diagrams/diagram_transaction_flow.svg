@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 230" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .b{stroke-width:2;rx:8;}
+    .t{font-size:12px;text-anchor:middle;fill:#202124;font-weight:600;}
+    .ln{stroke:#5f6368;stroke-width:2;fill:none;marker-end:url(#a);}
+    .lbl{font-size:11px;fill:#5f6368;}
+  </style>
+  <defs><marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker></defs>
+
+  <rect class="b" x="20" y="90" width="110" height="44" rx="8" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text class="t" x="75" y="117">BEGIN</text>
+
+  <rect class="b" x="180" y="90" width="160" height="44" rx="8" fill="#fff" stroke="#9aa0a6"/>
+  <text class="t" x="260" y="111">DML statements</text>
+  <text class="t" x="260" y="126" font-size="10" font-weight="400">INSERT / UPDATE / DELETE</text>
+
+  <path class="ln" d="M130,112 H178"/>
+  <path class="ln" d="M340,112 H388"/>
+
+  <!-- decision -->
+  <polygon points="390,112 430,82 470,112 430,142" fill="#fef7e0" stroke="#f9ab00" stroke-width="2"/>
+  <text class="t" x="430" y="116" font-size="11">success?</text>
+
+  <!-- commit -->
+  <path class="ln" d="M470,112 H520"/>
+  <text class="lbl" x="478" y="105">yes</text>
+  <rect class="b" x="520" y="55" width="160" height="44" rx="8" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="600" y="76">COMMIT</text>
+  <text class="t" x="600" y="91" font-size="10" font-weight="400">changes made permanent</text>
+  <path class="ln" d="M470,108 C500,108 500,77 518,77"/>
+
+  <!-- rollback -->
+  <rect class="b" x="520" y="135" width="160" height="44" rx="8" fill="#fce8e6" stroke="#d93025"/>
+  <text class="t" x="600" y="156">ROLLBACK</text>
+  <text class="t" x="600" y="171" font-size="10" font-weight="400">all changes undone</text>
+  <path class="ln" d="M470,116 C500,116 500,157 518,157"/>
+  <text class="lbl" x="478" y="135">no</text>
+</svg>

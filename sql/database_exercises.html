@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Database Practice — 12 Use Cases</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+</style></head><body>
+<h1 id="database-practice-10-use-case-exercises">Database Practice — 10 Use-Case Exercises</h1>
+<p>A set of 10 real-world scenarios to practice <strong>everything</strong> you've studied: ER design, keys, mapping, normalization, constraints, joins, subqueries, aggregates &amp; grouping, set operators, window functions, CTEs, transactions, triggers, and indexing.</p>
+<blockquote>
+<p><strong>How to use this:</strong> for each use case, first <strong>design</strong> (sketch the ERD and write the <code>CREATE TABLE</code>s yourself), then <strong>answer the query tasks</strong> in SQL. When done, check your design against the companion file <strong><code>database_erds.html</code></strong>, which has the ERD diagram and reference SQL schema for every use case.</p>
+</blockquote>
+<h2 id="topic-coverage-map">Topic Coverage Map</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Use Case</th>
+<th>Headline topics it drills</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Library</td>
+<td>1:N &amp; M:N, junction table, basic joins, constraints</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Online Store</td>
+<td>M:N with attributes, aggregates, grouping, subqueries</td>
+</tr>
+<tr>
+<td>3</td>
+<td>University</td>
+<td>Participation (total/partial), candidate keys, normalization</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Hospital</td>
+<td>Weak entity, composite key, ternary thinking, cascade</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Banking</td>
+<td>CHECK constraints, transactions, triggers, running totals</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Hotel</td>
+<td>Date constraints, overlap checks, LEFT JOIN, availability</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Social Media</td>
+<td>Self-referencing M:N, recursive CTE, set operators</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Company HR</td>
+<td>Self-join, 1:1, window functions (RANK), org-chart CTE</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Streaming/Movies</td>
+<td>M:N cast &amp; ratings, HAVING, top-N per group</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Airline</td>
+<td>Two FKs to one table, composite PK, UNION, indexing</td>
+</tr>
+<tr>
+<td>11</td>
+<td>E-Learning (complex)</td>
+<td>Deep hierarchy, many M:N, prerequisites (recursive), progress analytics</td>
+</tr>
+<tr>
+<td>12</td>
+<td>Ride-Sharing (complex)</td>
+<td>Role modeling, bidirectional ratings, promos, multi-step transactions</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="use-case-1-library-management">Use Case 1 — Library Management</h2>
+<p><strong>Scenario:</strong> A library lends books to members. A member can borrow many books over time; each loan records when a book was borrowed and when it's due. The same book title can be borrowed by many members (across different loans).</p>
+<p><strong>Entities:</strong> <code>MEMBER</code>, <code>BOOK</code>, <code>LOAN</code>.</p>
+<p><strong>Design tasks</strong>
+1. Draw the ERD. Identify the cardinality between MEMBER–LOAN and BOOK–LOAN.
+2. Why is <code>LOAN</code> needed as a separate table to model the M:N between members and books?
+3. Choose a primary key for each table and identify all foreign keys.
+4. Add a constraint so <code>due_date</code> can't be before <code>loan_date</code>.</p>
+<p><strong>Query tasks</strong>
+5. List every loan with the member's name and the book's title (INNER JOIN).
+6. List <strong>all members and their loans, including members who never borrowed</strong> (LEFT JOIN).
+7. Count how many books each member has currently borrowed (GROUP BY + COUNT).
+8. Find members who have borrowed <strong>more than 3</strong> books (HAVING).
+9. Find books that have <strong>never</strong> been loaned (subquery / NOT EXISTS).</p>
+<hr />
+<h2 id="use-case-2-online-store">Use Case 2 — Online Store</h2>
+<p><strong>Scenario:</strong> Customers place orders; each order contains one or more products with a quantity and the price at purchase time. A product appears in many orders.</p>
+<p><strong>Entities:</strong> <code>CUSTOMER</code>, <code>ORDERS</code>, <code>ORDER_ITEM</code>, <code>PRODUCT</code>.</p>
+<p><strong>Design tasks</strong>
+1. Draw the ERD. Note the M:N between ORDERS and PRODUCT resolved by <code>ORDER_ITEM</code>.
+2. Why store <code>unit_price</code> on <code>ORDER_ITEM</code> rather than reading it from <code>PRODUCT</code>?
+3. Define the primary key of <code>ORDER_ITEM</code> (composite).</p>
+<p><strong>Query tasks</strong>
+4. Total revenue per order (SUM over order items, GROUP BY order).
+5. Top 5 best-selling products by total quantity sold (GROUP BY + ORDER BY + LIMIT).
+6. Each customer's lifetime spend, highest first (join + aggregate).
+7. Customers who spent <strong>more than the average customer</strong> (subquery in HAVING/WHERE).
+8. Products that have <strong>never been ordered</strong> (LEFT JOIN ... IS NULL).
+9. Average order value per city (multi-table join + GROUP BY).</p>
+<hr />
+<h2 id="use-case-3-university-enrollment">Use Case 3 — University Enrollment</h2>
+<p><strong>Scenario:</strong> Students belong to a department and enroll in many courses; a course is offered by a department and taken by many students. Every student <strong>must</strong> belong to a department, but a course <strong>may</strong> have zero enrolled students.</p>
+<p><strong>Entities:</strong> <code>DEPARTMENT</code>, <code>STUDENT</code>, <code>COURSE</code>, <code>ENROLLMENT</code>.</p>
+<p><strong>Design tasks</strong>
+1. Draw the ERD and mark <strong>total vs partial participation</strong> for STUDENT–DEPARTMENT and COURSE–ENROLLMENT.
+2. <code>STUDENT</code> has columns <code>(student_id, national_id, email)</code>. List the candidate keys and pick a primary key; explain super key vs candidate key here.
+3. A friend stores enrollments as a comma-separated <code>courses</code> column on STUDENT. Which normal form does that violate, and how do you fix it?</p>
+<p><strong>Query tasks</strong>
+4. All courses a given student is enrolled in this semester (join).
+5. Number of students enrolled per course (GROUP BY); include courses with <strong>zero</strong> students (LEFT JOIN).
+6. Average grade per department (multi-join + AVG + GROUP BY).
+7. Students enrolled in <strong>every</strong> course offered by their department (advanced — division/<code>NOT EXISTS</code>).</p>
+<hr />
+<h2 id="use-case-4-hospital-appointments">Use Case 4 — Hospital Appointments</h2>
+<p><strong>Scenario:</strong> Doctors see patients via appointments. Each patient may register dependents (a dependent has no identity outside its patient). An appointment links one doctor and one patient at a time.</p>
+<p><strong>Entities:</strong> <code>DOCTOR</code>, <code>PATIENT</code>, <code>APPOINTMENT</code>, <code>DEPENDENT</code> (weak entity).</p>
+<p><strong>Design tasks</strong>
+1. Draw the ERD. Mark <code>DEPENDENT</code> as a <strong>weak entity</strong> and show its identifying relationship to <code>PATIENT</code>.
+2. What is the primary key of <code>DEPENDENT</code>? (partial key + owner key).
+3. Set up <code>ON DELETE CASCADE</code> so deleting a patient removes their dependents — and explain why that's appropriate here.</p>
+<p><strong>Query tasks</strong>
+4. All appointments for a given doctor on a given day (join + date filter).
+5. Patients with <strong>no appointments yet</strong> (NOT EXISTS).
+6. Busiest doctor by number of appointments (GROUP BY + ORDER BY + LIMIT).
+7. Count of dependents per patient (GROUP BY) including patients with none.</p>
+<hr />
+<h2 id="use-case-5-banking">Use Case 5 — Banking</h2>
+<p><strong>Scenario:</strong> Customers own accounts; accounts have transactions (deposits/withdrawals). Money transfers must be atomic, balances can't go negative, and salary/balance changes should be auditable.</p>
+<p><strong>Entities:</strong> <code>CUSTOMER</code>, <code>ACCOUNT</code>, <code>TXN</code>.</p>
+<p><strong>Design tasks</strong>
+1. Draw the ERD.
+2. Add a <code>CHECK</code> constraint so <code>balance &gt;= 0</code> and <code>amount &lt;&gt; 0</code>.
+3. Describe a trigger that writes an audit row whenever <code>balance</code> changes.</p>
+<p><strong>Query tasks</strong>
+4. Write a <strong>transaction</strong> that transfers $100 from account 1 to account 2 (BEGIN/COMMIT/ROLLBACK) — explain what happens on failure.
+5. Current balance per customer across all their accounts (join + SUM).
+6. <strong>Running balance</strong> of a single account ordered by date (window function <code>SUM() OVER (ORDER BY ...)</code>).
+7. The single largest transaction per account (window <code>ROW_NUMBER</code>/<code>RANK</code> or correlated subquery).
+8. Accounts whose balance is below the average balance (subquery).</p>
+<hr />
+<h2 id="use-case-6-hotel-reservations">Use Case 6 — Hotel Reservations</h2>
+<p><strong>Scenario:</strong> Guests reserve rooms for a date range. Each room is of a room type with a nightly rate. A room can't be double-booked for overlapping dates.</p>
+<p><strong>Entities:</strong> <code>GUEST</code>, <code>ROOM_TYPE</code>, <code>ROOM</code>, <code>RESERVATION</code>.</p>
+<p><strong>Design tasks</strong>
+1. Draw the ERD.
+2. Add a <code>CHECK</code> so <code>check_out &gt; check_in</code>.
+3. Explain (in words/SQL) how you'd detect an <strong>overlapping</strong> booking for the same room.</p>
+<p><strong>Query tasks</strong>
+4. All reservations with guest name, room number, and room type (3-table join).
+5. Rooms that are <strong>free</strong> for a given date range (LEFT JOIN / NOT EXISTS against reservations).
+6. Revenue per room type (rate × nights), highest first (aggregate + date math).
+7. Guests with more than one active reservation (GROUP BY + HAVING).</p>
+<hr />
+<h2 id="use-case-7-social-media">Use Case 7 — Social Media</h2>
+<p><strong>Scenario:</strong> Users follow other users (a user follows many, and is followed by many), post content, comment on posts, and like posts.</p>
+<p><strong>Entities:</strong> <code>USERS</code>, <code>FOLLOWS</code> (self-referencing M:N), <code>POST</code>, <code>COMMENT</code>, <code>LIKES</code> (M:N).</p>
+<p><strong>Design tasks</strong>
+1. Draw the ERD. Model <code>FOLLOWS</code> as a <strong>self-referencing M:N</strong> on <code>USERS</code>.
+2. What's the primary key of <code>FOLLOWS</code> and of <code>LIKES</code>?
+3. How would you prevent a user from following themselves? (CHECK constraint).</p>
+<p><strong>Query tasks</strong>
+4. All followers of a given user, and separately everyone they follow (self-join twice).
+5. <strong>Recursive CTE:</strong> the "follow chain" — everyone reachable from user X within 3 hops.
+6. Users who follow X <strong>and also</strong> are followed by X (mutual follows) using <code>INTERSECT</code>.
+7. Users X follows <strong>but who don't follow back</strong> using <code>EXCEPT</code>.
+8. Most-liked post per user (GROUP BY + window or subquery).</p>
+<hr />
+<h2 id="use-case-8-company-hr">Use Case 8 — Company HR</h2>
+<p><strong>Scenario:</strong> Employees belong to a department and report to a manager (who is also an employee). Each department has exactly one managing employee.</p>
+<p><strong>Entities:</strong> <code>DEPARTMENT</code>, <code>EMPLOYEE</code> (self-referencing manager; 1:1 manages department).</p>
+<p><strong>Design tasks</strong>
+1. Draw the ERD. Show the <strong>self-referencing</strong> <code>manager_id</code> on EMPLOYEE and the <strong>1:1</strong> DEPARTMENT.manager.
+2. Why might <code>mgr_id</code> on DEPARTMENT be nullable (partial participation)?</p>
+<p><strong>Query tasks</strong>
+3. Each employee with their manager's name (<strong>self-join</strong>).
+4. Employees who earn more than the average <strong>in their own department</strong> (correlated subquery or window <code>AVG() OVER (PARTITION BY dept)</code>).
+5. <strong>Rank</strong> employees by salary within each department (<code>RANK() OVER (PARTITION BY dept_id ORDER BY salary DESC)</code>); return the <strong>top 3 per department</strong>.
+6. Each employee's salary vs the previous-ranked salary in their dept (<code>LAG</code>).
+7. <strong>Recursive CTE:</strong> the full reporting chain under a given manager (org chart).</p>
+<hr />
+<h2 id="use-case-9-streaming-movies">Use Case 9 — Streaming / Movies</h2>
+<p><strong>Scenario:</strong> Movies belong to a genre, feature many actors, and are rated by many users. An actor appears in many movies.</p>
+<p><strong>Entities:</strong> <code>GENRE</code>, <code>MOVIE</code>, <code>ACTOR</code>, <code>MOVIE_CAST</code> (M:N), <code>RATING</code> (M:N user↔movie).</p>
+<p><strong>Design tasks</strong>
+1. Draw the ERD with both M:N relationships resolved by junction tables.
+2. Define the composite primary key of <code>MOVIE_CAST</code> and <code>RATING</code>.</p>
+<p><strong>Query tasks</strong>
+3. Average rating per movie, only movies with <strong>≥ 10 ratings</strong> (GROUP BY + HAVING).
+4. Top-rated movie <strong>per genre</strong> (window <code>RANK</code> per partition, or correlated subquery).
+5. Actors who have appeared in <strong>more than 5</strong> movies (join + GROUP BY + HAVING).
+6. Movies an actor and a given co-actor <strong>both</strong> appear in (self-join on MOVIE_CAST / INTERSECT).
+7. Highest-rated genre overall (multi-join + aggregate).</p>
+<hr />
+<h2 id="use-case-10-airline-bookings">Use Case 10 — Airline Bookings</h2>
+<p><strong>Scenario:</strong> Flights go from an origin airport to a destination airport (both reference the same airport table). Passengers book seats on flights.</p>
+<p><strong>Entities:</strong> <code>AIRPORT</code>, <code>FLIGHT</code> (two FKs to AIRPORT), <code>PASSENGER</code>, <code>BOOKING</code> (M:N).</p>
+<p><strong>Design tasks</strong>
+1. Draw the ERD. Show <strong>two foreign keys</strong> (<code>origin</code>, <code>destination</code>) from FLIGHT to the same <code>AIRPORT</code> table.
+2. Define the composite primary key of <code>BOOKING</code>.
+3. Which columns would you <strong>index</strong> to speed up "find all flights from Cairo," and why?</p>
+<p><strong>Query tasks</strong>
+4. All flights with origin and destination <strong>city names</strong> (join AIRPORT <strong>twice</strong> with aliases).
+5. Passengers on a given flight (join).
+6. All airports that are used as an origin <strong>or</strong> a destination, no duplicates (<code>UNION</code>).
+7. Number of bookings per flight, busiest first (GROUP BY + ORDER BY).
+8. Flights that are <strong>fully booked</strong> vs have free seats (aggregate vs capacity — subquery).</p>
+<hr />
+<h2 id="use-case-11-e-learning-platform-complex">Use Case 11 — E-Learning Platform (Complex)</h2>
+<p><strong>Scenario:</strong> Instructors create courses. A course is split into <strong>modules</strong>, and each module into <strong>lessons</strong> (a 3-level content hierarchy). Students enroll in courses (paying for them), track their <strong>progress</strong>, leave <strong>reviews</strong>, and earn certificates. A course can have <strong>prerequisite</strong> courses (a course requires others first). This one combines almost everything.</p>
+<p><strong>Entities:</strong> <code>INSTRUCTOR</code>, <code>COURSE</code>, <code>MODULE</code>, <code>LESSON</code>, <code>STUDENT</code>, <code>ENROLLMENT</code>, <code>PAYMENT</code>, <code>REVIEW</code>, <code>COURSE_PREREQ</code> (self-referencing M:N on COURSE).</p>
+<p><strong>Design tasks</strong>
+1. Draw the ERD. Identify the <strong>3-level hierarchy</strong> COURSE → MODULE → LESSON and the cascade behavior you'd choose for each level.
+2. <code>ENROLLMENT</code>, <code>REVIEW</code>, and <code>PAYMENT</code> all link STUDENT and COURSE. Why are they <strong>separate tables</strong> rather than one? (Think: different facts, different lifecycles — and normalization.)
+3. Model <code>COURSE_PREREQ</code> as a self-referencing M:N. What's its primary key, and what <code>CHECK</code> stops a course being its own prerequisite?
+4. Is this schema in 3NF? Justify briefly for <code>ENROLLMENT</code>.</p>
+<p><strong>Query tasks</strong>
+5. Full course outline: every lesson under a course, ordered by module position then lesson (multi-level join + ORDER BY).
+6. Each student's <strong>completion %</strong> per enrolled course (aggregate completed vs total lessons; CASE + GROUP BY).
+7. Top 3 highest-grossing courses by total payments (join + SUM + ORDER BY + LIMIT).
+8. Average review rating per instructor, only instructors with <strong>≥ 20 reviews</strong> (multi-join + HAVING).
+9. <strong>Recursive CTE:</strong> for a given course, list the <em>full prerequisite chain</em> (prereqs of prereqs).
+10. <strong>Window function:</strong> rank courses by revenue <strong>within each instructor</strong> (<code>RANK() OVER (PARTITION BY instructor_id ORDER BY revenue DESC)</code>).
+11. Students enrolled in a course but who have <strong>made no payment</strong> (anti-join / NOT EXISTS) — i.e. free/comp access.
+12. Month-over-month enrollment growth (GROUP BY month + <code>LAG</code>).</p>
+<hr />
+<h2 id="use-case-12-ride-sharing-platform-complex">Use Case 12 — Ride-Sharing Platform (Complex)</h2>
+<p><strong>Scenario:</strong> Users sign up; some users are also <strong>drivers</strong> (a driver <em>is</em> a user). Drivers own vehicles. A <strong>trip</strong> has a rider (user) and a driver, a fare, and a status. Each trip has a payment and <strong>two ratings</strong> — the rider rates the driver and the driver rates the rider (bidirectional, both reference the trip and two users). Promo codes can be applied to trips.</p>
+<p><strong>Entities:</strong> <code>USERS</code>, <code>DRIVER</code> (1:1 with USERS), <code>VEHICLE</code>, <code>TRIP</code>, <code>PAYMENT</code>, <code>RATING</code> (references trip + rater + ratee), <code>PROMO</code>, <code>TRIP_PROMO</code>.</p>
+<p><strong>Design tasks</strong>
+1. Draw the ERD. Model <code>DRIVER</code> as a <strong>1:1 specialization</strong> of <code>USERS</code> (a driver has extra attributes like <code>license_no</code>).
+2. <code>TRIP</code> has <strong>two foreign keys to people</strong>: <code>rider_id</code> → USERS and <code>driver_id</code> → DRIVER. Explain why ratings need <strong>rater_id and ratee_id</strong> both pointing at USERS.
+3. What's the primary key of <code>RATING</code> and of <code>TRIP_PROMO</code>?
+4. Add <code>CHECK</code>s: <code>fare &gt;= 0</code>, <code>score BETWEEN 1 AND 5</code>, and a rule that a rater can't rate themselves.</p>
+<p><strong>Query tasks</strong>
+5. A driver's average rating (only ratings where they were the <strong>ratee</strong>), and separately a rider's average (join RATING with role logic).
+6. Each driver's total earnings and trip count, highest earners first (join + SUM + COUNT + GROUP BY).
+7. <strong>Transaction:</strong> completing a trip should, atomically, set the trip to <code>completed</code>, insert a <code>PAYMENT</code>, and apply any promo discount — describe the BEGIN/COMMIT/ROLLBACK steps and what must roll back together.
+8. Busiest hour of day by trip count (date-part extraction + GROUP BY).
+9. Riders who used a promo code <strong>and</strong> rated their driver 5 (INTERSECT or join of two conditions).
+10. <strong>Window function:</strong> each driver's trips with a <strong>running total</strong> of earnings ordered by date (<code>SUM(fare) OVER (PARTITION BY driver_id ORDER BY trip_date)</code>).
+11. Drivers with <strong>no trips</strong> in the last 30 days (anti-join / NOT EXISTS) — churn candidates.
+12. Top-rated driver <strong>per city</strong> (join + window <code>RANK</code> per partition).</p>
+<hr />
+<h2 id="suggested-order-tips">Suggested Order &amp; Tips</h2>
+<p>Work them roughly in number order — they ramp from basic joins (1–2) to participation/normalization (3–4), constraints/transactions (5–6), the advanced query features (7–10: recursion, window functions, set operators), and finally the two <strong>complex capstones (11–12)</strong> that combine many entities and every technique at once. Don't attempt 11–12 until the earlier ones feel comfortable.</p>
+<p>For each: <strong>(1)</strong> design the schema from scratch, <strong>(2)</strong> write the SQL queries, <strong>(3)</strong> compare with <code>database_erds.html</code>. Try to write each query before peeking — struggling a little is where the learning sticks.</p>
+</body></html>

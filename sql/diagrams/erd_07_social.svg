@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 390" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="196" x2="105" y2="336"/>
+<text class="card" x="105" y="221">1</text>
+<text class="card" x="105" y="311">N</text>
+<line class="rel" x1="105" y1="196" x2="375" y2="115"/>
+<text class="card" x="154" y="181">1</text>
+<text class="card" x="326" y="129">N</text>
+<line class="rel" x1="375" y1="115" x2="375" y2="295"/>
+<text class="card" x="375" y="147">1</text>
+<text class="card" x="375" y="263">N</text>
+<line class="rel" x1="105" y1="196" x2="375" y2="295"/>
+<text class="card" x="154" y="213">1</text>
+<text class="card" x="326" y="277">N</text>
+<line class="rel" x1="105" y1="196" x2="615" y2="186"/>
+<text class="card" x="197" y="194">1</text>
+<text class="card" x="523" y="188">N</text>
+<line class="rel" x1="375" y1="115" x2="615" y2="186"/>
+<text class="card" x="418" y="128">1</text>
+<text class="card" x="572" y="173">N</text>
+<rect class="en" x="30" y="150" width="150" height="91" rx="6"/>
+<rect class="hd" x="30" y="150" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="168" width="150" height="8"/>
+<text class="ht" x="105.0" y="168">USERS</text>
+<text class="at pk" x="40" y="190">PK user_id</text>
+<text class="at" x="40" y="209">username</text>
+<text class="at" x="40" y="228">email</text>
+<rect class="en" x="30" y="300" width="150" height="72" rx="6"/>
+<rect class="hd" x="30" y="300" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="318" width="150" height="8"/>
+<text class="ht" x="105.0" y="318">FOLLOWS</text>
+<text class="at fk" x="40" y="340">FK follower_id</text>
+<text class="at fk" x="40" y="359">FK followee_id</text>
+<rect class="en" x="300" y="60" width="150" height="110" rx="6"/>
+<rect class="hd" x="300" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="300" y="78" width="150" height="8"/>
+<text class="ht" x="375.0" y="78">POST</text>
+<text class="at pk" x="310" y="100">PK post_id</text>
+<text class="at fk" x="310" y="119">FK user_id</text>
+<text class="at" x="310" y="138">content</text>
+<text class="at" x="310" y="157">created_at</text>
+<rect class="en" x="300" y="240" width="150" height="110" rx="6"/>
+<rect class="hd" x="300" y="240" width="150" height="26" rx="6"/>
+<rect class="hd" x="300" y="258" width="150" height="8"/>
+<text class="ht" x="375.0" y="258">COMMENT</text>
+<text class="at pk" x="310" y="280">PK comment_id</text>
+<text class="at fk" x="310" y="299">FK post_id</text>
+<text class="at fk" x="310" y="318">FK user_id</text>
+<text class="at" x="310" y="337">text</text>
+<rect class="en" x="540" y="150" width="150" height="72" rx="6"/>
+<rect class="hd" x="540" y="150" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="168" width="150" height="8"/>
+<text class="ht" x="615.0" y="168">LIKES</text>
+<text class="at fk" x="550" y="190">FK user_id</text>
+<text class="at fk" x="550" y="209">FK post_id</text>
+</svg>

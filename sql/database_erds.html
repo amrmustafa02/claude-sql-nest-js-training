@@ -1,0 +1,1149 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ERDs & SQL Schemas</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+</style></head><body>
+<h1 id="erds-sql-schemas-reference-for-the-10-use-cases">ERDs &amp; SQL Schemas — Reference for the 10 Use Cases</h1>
+<p>The reference solution for the design portion of <strong><code>database_exercises.html</code></strong>. Each section has the <strong>ERD diagram</strong> and the <strong>SQL <code>CREATE TABLE</code> statements</strong> (PostgreSQL syntax) to build that schema.</p>
+<blockquote>
+<p><strong>ERD legend:</strong> <strong>PK</strong> = primary key (green), <strong>FK</strong> = foreign key (red). Lines show relationships; <code>1</code> / <code>N</code> mark cardinality. Junction tables resolve M:N relationships.</p>
+</blockquote>
+<hr />
+<h2 id="1-library-management">1. Library Management</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 337" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="115" x2="310" y2="254"/>
+<text class="card" x="142" y="140">1</text>
+<text class="card" x="273" y="229">N</text>
+<line class="rel" x1="515" y1="115" x2="310" y2="254"/>
+<text class="card" x="478" y="140">1</text>
+<text class="card" x="347" y="229">N</text>
+<rect class="en" x="30" y="60" width="150" height="110" rx="6"/>
+<rect class="hd" x="30" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="78" width="150" height="8"/>
+<text class="ht" x="105.0" y="78">MEMBER</text>
+<text class="at pk" x="40" y="100">PK member_id</text>
+<text class="at" x="40" y="119">name</text>
+<text class="at" x="40" y="138">email</text>
+<text class="at" x="40" y="157">join_date</text>
+<rect class="en" x="440" y="60" width="150" height="110" rx="6"/>
+<rect class="hd" x="440" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="440" y="78" width="150" height="8"/>
+<text class="ht" x="515.0" y="78">BOOK</text>
+<text class="at pk" x="450" y="100">PK book_id</text>
+<text class="at" x="450" y="119">title</text>
+<text class="at" x="450" y="138">author</text>
+<text class="at" x="450" y="157">isbn</text>
+<rect class="en" x="235" y="190" width="150" height="129" rx="6"/>
+<rect class="hd" x="235" y="190" width="150" height="26" rx="6"/>
+<rect class="hd" x="235" y="208" width="150" height="8"/>
+<text class="ht" x="310.0" y="208">LOAN</text>
+<text class="at pk" x="245" y="230">PK loan_id</text>
+<text class="at fk" x="245" y="249">FK member_id</text>
+<text class="at fk" x="245" y="268">FK book_id</text>
+<text class="at" x="245" y="287">loan_date</text>
+<text class="at" x="245" y="306">due_date</text>
+</svg></div>
+
+<pre><code class="language-sql">CREATE TABLE MEMBER (
+    member_id  SERIAL PRIMARY KEY,
+    name       VARCHAR(100) NOT NULL,
+    email      VARCHAR(255) UNIQUE NOT NULL,
+    join_date  DATE DEFAULT CURRENT_DATE
+);
+
+CREATE TABLE BOOK (
+    book_id    SERIAL PRIMARY KEY,
+    title      VARCHAR(200) NOT NULL,
+    author     VARCHAR(100),
+    isbn       VARCHAR(20) UNIQUE
+);
+
+CREATE TABLE LOAN (
+    loan_id    SERIAL PRIMARY KEY,
+    member_id  INT NOT NULL REFERENCES MEMBER(member_id) ON DELETE CASCADE,
+    book_id    INT NOT NULL REFERENCES BOOK(book_id),
+    loan_date  DATE NOT NULL DEFAULT CURRENT_DATE,
+    due_date   DATE NOT NULL,
+    CHECK (due_date &gt;= loan_date)
+);
+</code></pre>
+<hr />
+<h2 id="2-online-store">2. Online Store</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="115" x2="365" y2="115"/>
+<text class="card" x="152" y="115">1</text>
+<text class="card" x="318" y="115">N</text>
+<line class="rel" x1="365" y1="115" x2="365" y2="265"/>
+<text class="card" x="365" y="142">1</text>
+<text class="card" x="365" y="238">N</text>
+<line class="rel" x1="615" y1="265" x2="365" y2="265"/>
+<text class="card" x="570" y="265">1</text>
+<text class="card" x="410" y="265">N</text>
+<rect class="en" x="30" y="60" width="150" height="110" rx="6"/>
+<rect class="hd" x="30" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="78" width="150" height="8"/>
+<text class="ht" x="105.0" y="78">CUSTOMER</text>
+<text class="at pk" x="40" y="100">PK customer_id</text>
+<text class="at" x="40" y="119">name</text>
+<text class="at" x="40" y="138">email</text>
+<text class="at" x="40" y="157">city</text>
+<rect class="en" x="290" y="60" width="150" height="110" rx="6"/>
+<rect class="hd" x="290" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="290" y="78" width="150" height="8"/>
+<text class="ht" x="365.0" y="78">ORDERS</text>
+<text class="at pk" x="300" y="100">PK order_id</text>
+<text class="at fk" x="300" y="119">FK customer_id</text>
+<text class="at" x="300" y="138">order_date</text>
+<text class="at" x="300" y="157">status</text>
+<rect class="en" x="290" y="210" width="150" height="110" rx="6"/>
+<rect class="hd" x="290" y="210" width="150" height="26" rx="6"/>
+<rect class="hd" x="290" y="228" width="150" height="8"/>
+<text class="ht" x="365.0" y="228">ORDER_ITEM</text>
+<text class="at fk" x="300" y="250">FK order_id</text>
+<text class="at fk" x="300" y="269">FK product_id</text>
+<text class="at" x="300" y="288">quantity</text>
+<text class="at" x="300" y="307">unit_price</text>
+<rect class="en" x="540" y="210" width="150" height="110" rx="6"/>
+<rect class="hd" x="540" y="210" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="228" width="150" height="8"/>
+<text class="ht" x="615.0" y="228">PRODUCT</text>
+<text class="at pk" x="550" y="250">PK product_id</text>
+<text class="at" x="550" y="269">name</text>
+<text class="at" x="550" y="288">price</text>
+<text class="at" x="550" y="307">stock</text>
+</svg></div>
+
+<pre><code class="language-sql">CREATE TABLE CUSTOMER (
+    customer_id SERIAL PRIMARY KEY,
+    name        VARCHAR(100) NOT NULL,
+    email       VARCHAR(255) UNIQUE NOT NULL,
+    city        VARCHAR(50)
+);
+
+CREATE TABLE PRODUCT (
+    product_id  SERIAL PRIMARY KEY,
+    name        VARCHAR(150) NOT NULL,
+    price       DECIMAL(10,2) NOT NULL CHECK (price &gt;= 0),
+    stock       INT NOT NULL DEFAULT 0 CHECK (stock &gt;= 0)
+);
+
+CREATE TABLE ORDERS (
+    order_id    SERIAL PRIMARY KEY,
+    customer_id INT NOT NULL REFERENCES CUSTOMER(customer_id),
+    order_date  TIMESTAMP NOT NULL DEFAULT NOW(),
+    status      VARCHAR(20) DEFAULT 'pending'
+);
+
+CREATE TABLE ORDER_ITEM (
+    order_id    INT NOT NULL REFERENCES ORDERS(order_id) ON DELETE CASCADE,
+    product_id  INT NOT NULL REFERENCES PRODUCT(product_id),
+    quantity    INT NOT NULL CHECK (quantity &gt; 0),
+    unit_price  DECIMAL(10,2) NOT NULL,    -- price captured at purchase time
+    PRIMARY KEY (order_id, product_id)
+);
+</code></pre>
+<hr />
+<h2 id="3-university-enrollment">3. University Enrollment</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="186" x2="355" y2="86"/>
+<text class="card" x="150" y="168">1</text>
+<text class="card" x="310" y="104">N</text>
+<line class="rel" x1="105" y1="186" x2="355" y2="285"/>
+<text class="card" x="150" y="204">1</text>
+<text class="card" x="310" y="267">N</text>
+<line class="rel" x1="355" y1="86" x2="615" y2="185"/>
+<text class="card" x="402" y="103">1</text>
+<text class="card" x="568" y="167">N</text>
+<line class="rel" x1="355" y1="285" x2="615" y2="185"/>
+<text class="card" x="402" y="267">1</text>
+<text class="card" x="568" y="203">N</text>
+<rect class="en" x="30" y="150" width="150" height="72" rx="6"/>
+<rect class="hd" x="30" y="150" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="168" width="150" height="8"/>
+<text class="ht" x="105.0" y="168">DEPARTMENT</text>
+<text class="at pk" x="40" y="190">PK dept_id</text>
+<text class="at" x="40" y="209">dept_name</text>
+<rect class="en" x="280" y="40" width="150" height="91" rx="6"/>
+<rect class="hd" x="280" y="40" width="150" height="26" rx="6"/>
+<rect class="hd" x="280" y="58" width="150" height="8"/>
+<text class="ht" x="355.0" y="58">STUDENT</text>
+<text class="at pk" x="290" y="80">PK student_id</text>
+<text class="at" x="290" y="99">name</text>
+<text class="at fk" x="290" y="118">FK dept_id</text>
+<rect class="en" x="280" y="230" width="150" height="110" rx="6"/>
+<rect class="hd" x="280" y="230" width="150" height="26" rx="6"/>
+<rect class="hd" x="280" y="248" width="150" height="8"/>
+<text class="ht" x="355.0" y="248">COURSE</text>
+<text class="at pk" x="290" y="270">PK course_id</text>
+<text class="at" x="290" y="289">title</text>
+<text class="at" x="290" y="308">credits</text>
+<text class="at fk" x="290" y="327">FK dept_id</text>
+<rect class="en" x="540" y="130" width="150" height="110" rx="6"/>
+<rect class="hd" x="540" y="130" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="148" width="150" height="8"/>
+<text class="ht" x="615.0" y="148">ENROLLMENT</text>
+<text class="at fk" x="550" y="170">FK student_id</text>
+<text class="at fk" x="550" y="189">FK course_id</text>
+<text class="at" x="550" y="208">semester</text>
+<text class="at" x="550" y="227">grade</text>
+</svg></div>
+
+<pre><code class="language-sql">CREATE TABLE DEPARTMENT (
+    dept_id    SERIAL PRIMARY KEY,
+    dept_name  VARCHAR(100) NOT NULL UNIQUE
+);
+
+CREATE TABLE STUDENT (
+    student_id  SERIAL PRIMARY KEY,
+    national_id VARCHAR(20) UNIQUE NOT NULL,   -- candidate key
+    email       VARCHAR(255) UNIQUE NOT NULL,  -- candidate key
+    name        VARCHAR(100) NOT NULL,
+    dept_id     INT NOT NULL REFERENCES DEPARTMENT(dept_id)  -- total participation
+);
+
+CREATE TABLE COURSE (
+    course_id  SERIAL PRIMARY KEY,
+    title      VARCHAR(150) NOT NULL,
+    credits    INT NOT NULL CHECK (credits BETWEEN 1 AND 6),
+    dept_id    INT NOT NULL REFERENCES DEPARTMENT(dept_id)
+);
+
+CREATE TABLE ENROLLMENT (
+    student_id INT NOT NULL REFERENCES STUDENT(student_id) ON DELETE CASCADE,
+    course_id  INT NOT NULL REFERENCES COURSE(course_id),
+    semester   VARCHAR(20) NOT NULL,
+    grade      VARCHAR(2),
+    PRIMARY KEY (student_id, course_id, semester)
+);
+</code></pre>
+<hr />
+<h2 id="4-hospital-appointments">4. Hospital Appointments</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="106" x2="340" y2="115"/>
+<text class="card" x="147" y="107">1</text>
+<text class="card" x="298" y="113">N</text>
+<line class="rel" x1="575" y1="106" x2="340" y2="115"/>
+<text class="card" x="533" y="107">1</text>
+<text class="card" x="382" y="113">N</text>
+<line class="rel" x1="575" y1="106" x2="575" y2="266"/>
+<text class="card" x="575" y="134">1</text>
+<text class="card" x="575" y="237">N</text>
+<rect class="en" x="30" y="60" width="150" height="91" rx="6"/>
+<rect class="hd" x="30" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="78" width="150" height="8"/>
+<text class="ht" x="105.0" y="78">DOCTOR</text>
+<text class="at pk" x="40" y="100">PK doctor_id</text>
+<text class="at" x="40" y="119">name</text>
+<text class="at" x="40" y="138">specialty</text>
+<rect class="en" x="500" y="60" width="150" height="91" rx="6"/>
+<rect class="hd" x="500" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="500" y="78" width="150" height="8"/>
+<text class="ht" x="575.0" y="78">PATIENT</text>
+<text class="at pk" x="510" y="100">PK patient_id</text>
+<text class="at" x="510" y="119">name</text>
+<text class="at" x="510" y="138">birth_date</text>
+<rect class="en" x="265" y="60" width="150" height="110" rx="6"/>
+<rect class="hd" x="265" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="265" y="78" width="150" height="8"/>
+<text class="ht" x="340.0" y="78">APPOINTMENT</text>
+<text class="at pk" x="275" y="100">PK appt_id</text>
+<text class="at fk" x="275" y="119">FK doctor_id</text>
+<text class="at fk" x="275" y="138">FK patient_id</text>
+<text class="at" x="275" y="157">appt_time</text>
+<rect class="en" x="500" y="220" width="150" height="91" rx="6"/>
+<rect class="hd" x="500" y="220" width="150" height="26" rx="6"/>
+<rect class="hd" x="500" y="238" width="150" height="8"/>
+<text class="ht" x="575.0" y="238">DEPENDENT</text>
+<text class="at fk" x="510" y="260">FK patient_id</text>
+<text class="at pk" x="510" y="279">PK dep_name</text>
+<text class="at" x="510" y="298">relationship</text>
+</svg></div>
+
+<pre><code class="language-sql">CREATE TABLE DOCTOR (
+    doctor_id  SERIAL PRIMARY KEY,
+    name       VARCHAR(100) NOT NULL,
+    specialty  VARCHAR(80)
+);
+
+CREATE TABLE PATIENT (
+    patient_id SERIAL PRIMARY KEY,
+    name       VARCHAR(100) NOT NULL,
+    birth_date DATE
+);
+
+CREATE TABLE APPOINTMENT (
+    appt_id    SERIAL PRIMARY KEY,
+    doctor_id  INT NOT NULL REFERENCES DOCTOR(doctor_id),
+    patient_id INT NOT NULL REFERENCES PATIENT(patient_id),
+    appt_time  TIMESTAMP NOT NULL,
+    UNIQUE (doctor_id, appt_time)            -- a doctor can't be double-booked
+);
+
+-- Weak entity: identified by its owner (patient_id) + partial key (dep_name)
+CREATE TABLE DEPENDENT (
+    patient_id   INT NOT NULL REFERENCES PATIENT(patient_id) ON DELETE CASCADE,
+    dep_name     VARCHAR(100) NOT NULL,
+    relationship VARCHAR(40),
+    PRIMARY KEY (patient_id, dep_name)
+);
+</code></pre>
+<hr />
+<h2 id="5-banking">5. Banking</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 710 300" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="136" x2="375" y2="145"/>
+<text class="card" x="154" y="137">1</text>
+<text class="card" x="326" y="143">N</text>
+<line class="rel" x1="375" y1="145" x2="615" y2="145"/>
+<text class="card" x="418" y="145">1</text>
+<text class="card" x="572" y="145">N</text>
+<rect class="en" x="30" y="90" width="150" height="91" rx="6"/>
+<rect class="hd" x="30" y="90" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="108" width="150" height="8"/>
+<text class="ht" x="105.0" y="108">CUSTOMER</text>
+<text class="at pk" x="40" y="130">PK customer_id</text>
+<text class="at" x="40" y="149">name</text>
+<text class="at" x="40" y="168">ssn</text>
+<rect class="en" x="300" y="90" width="150" height="110" rx="6"/>
+<rect class="hd" x="300" y="90" width="150" height="26" rx="6"/>
+<rect class="hd" x="300" y="108" width="150" height="8"/>
+<text class="ht" x="375.0" y="108">ACCOUNT</text>
+<text class="at pk" x="310" y="130">PK account_id</text>
+<text class="at fk" x="310" y="149">FK customer_id</text>
+<text class="at" x="310" y="168">balance</text>
+<text class="at" x="310" y="187">type</text>
+<rect class="en" x="540" y="90" width="150" height="110" rx="6"/>
+<rect class="hd" x="540" y="90" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="108" width="150" height="8"/>
+<text class="ht" x="615.0" y="108">TXN</text>
+<text class="at pk" x="550" y="130">PK txn_id</text>
+<text class="at fk" x="550" y="149">FK account_id</text>
+<text class="at" x="550" y="168">amount</text>
+<text class="at" x="550" y="187">txn_date</text>
+</svg></div>
+
+<pre><code class="language-sql">CREATE TABLE CUSTOMER (
+    customer_id SERIAL PRIMARY KEY,
+    name        VARCHAR(100) NOT NULL,
+    ssn         VARCHAR(20) UNIQUE NOT NULL
+);
+
+CREATE TABLE ACCOUNT (
+    account_id  SERIAL PRIMARY KEY,
+    customer_id INT NOT NULL REFERENCES CUSTOMER(customer_id),
+    balance     DECIMAL(14,2) NOT NULL DEFAULT 0 CHECK (balance &gt;= 0),
+    type        VARCHAR(20) DEFAULT 'checking'
+);
+
+CREATE TABLE TXN (
+    txn_id     SERIAL PRIMARY KEY,
+    account_id INT NOT NULL REFERENCES ACCOUNT(account_id) ON DELETE CASCADE,
+    amount     DECIMAL(14,2) NOT NULL CHECK (amount &lt;&gt; 0),
+    txn_date   TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+-- Atomic transfer (Query task 4)
+-- BEGIN;
+--   UPDATE ACCOUNT SET balance = balance - 100 WHERE account_id = 1;
+--   UPDATE ACCOUNT SET balance = balance + 100 WHERE account_id = 2;
+-- COMMIT;   -- ROLLBACK on any failure
+
+-- Audit trigger sketch (Query task 3)
+-- CREATE TRIGGER log_balance AFTER UPDATE OF balance ON ACCOUNT
+-- FOR EACH ROW WHEN (OLD.balance &lt;&gt; NEW.balance) EXECUTE FUNCTION audit_balance();
+</code></pre>
+<hr />
+<h2 id="6-hotel-reservations">6. Hotel Reservations</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="166" x2="355" y2="184"/>
+<text class="card" x="150" y="169">1</text>
+<text class="card" x="310" y="181">N</text>
+<line class="rel" x1="615" y1="86" x2="355" y2="184"/>
+<text class="card" x="568" y="103">1</text>
+<text class="card" x="402" y="167">N</text>
+<line class="rel" x1="615" y1="256" x2="615" y2="86"/>
+<text class="card" x="615" y="225">1</text>
+<text class="card" x="615" y="116">N</text>
+<rect class="en" x="30" y="120" width="150" height="91" rx="6"/>
+<rect class="hd" x="30" y="120" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="138" width="150" height="8"/>
+<text class="ht" x="105.0" y="138">GUEST</text>
+<text class="at pk" x="40" y="160">PK guest_id</text>
+<text class="at" x="40" y="179">name</text>
+<text class="at" x="40" y="198">phone</text>
+<rect class="en" x="280" y="120" width="150" height="129" rx="6"/>
+<rect class="hd" x="280" y="120" width="150" height="26" rx="6"/>
+<rect class="hd" x="280" y="138" width="150" height="8"/>
+<text class="ht" x="355.0" y="138">RESERVATION</text>
+<text class="at pk" x="290" y="160">PK res_id</text>
+<text class="at fk" x="290" y="179">FK guest_id</text>
+<text class="at fk" x="290" y="198">FK room_id</text>
+<text class="at" x="290" y="217">check_in</text>
+<text class="at" x="290" y="236">check_out</text>
+<rect class="en" x="540" y="40" width="150" height="91" rx="6"/>
+<rect class="hd" x="540" y="40" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="58" width="150" height="8"/>
+<text class="ht" x="615.0" y="58">ROOM</text>
+<text class="at pk" x="550" y="80">PK room_id</text>
+<text class="at" x="550" y="99">room_no</text>
+<text class="at fk" x="550" y="118">FK type_id</text>
+<rect class="en" x="540" y="210" width="150" height="91" rx="6"/>
+<rect class="hd" x="540" y="210" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="228" width="150" height="8"/>
+<text class="ht" x="615.0" y="228">ROOM_TYPE</text>
+<text class="at pk" x="550" y="250">PK type_id</text>
+<text class="at" x="550" y="269">type_name</text>
+<text class="at" x="550" y="288">rate</text>
+</svg></div>
+
+<pre><code class="language-sql">CREATE TABLE ROOM_TYPE (
+    type_id    SERIAL PRIMARY KEY,
+    type_name  VARCHAR(50) NOT NULL,
+    rate       DECIMAL(10,2) NOT NULL CHECK (rate &gt;= 0)
+);
+
+CREATE TABLE ROOM (
+    room_id    SERIAL PRIMARY KEY,
+    room_no    VARCHAR(10) NOT NULL UNIQUE,
+    type_id    INT NOT NULL REFERENCES ROOM_TYPE(type_id)
+);
+
+CREATE TABLE GUEST (
+    guest_id   SERIAL PRIMARY KEY,
+    name       VARCHAR(100) NOT NULL,
+    phone      VARCHAR(30)
+);
+
+CREATE TABLE RESERVATION (
+    res_id     SERIAL PRIMARY KEY,
+    guest_id   INT NOT NULL REFERENCES GUEST(guest_id),
+    room_id    INT NOT NULL REFERENCES ROOM(room_id),
+    check_in   DATE NOT NULL,
+    check_out  DATE NOT NULL,
+    CHECK (check_out &gt; check_in)
+);
+-- Overlap check (Query task 3): two reservations on the same room overlap when
+--   r1.check_in &lt; r2.check_out AND r1.check_out &gt; r2.check_in
+</code></pre>
+<hr />
+<h2 id="7-social-media">7. Social Media</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 390" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="196" x2="105" y2="336"/>
+<text class="card" x="105" y="221">1</text>
+<text class="card" x="105" y="311">N</text>
+<line class="rel" x1="105" y1="196" x2="375" y2="115"/>
+<text class="card" x="154" y="181">1</text>
+<text class="card" x="326" y="129">N</text>
+<line class="rel" x1="375" y1="115" x2="375" y2="295"/>
+<text class="card" x="375" y="147">1</text>
+<text class="card" x="375" y="263">N</text>
+<line class="rel" x1="105" y1="196" x2="375" y2="295"/>
+<text class="card" x="154" y="213">1</text>
+<text class="card" x="326" y="277">N</text>
+<line class="rel" x1="105" y1="196" x2="615" y2="186"/>
+<text class="card" x="197" y="194">1</text>
+<text class="card" x="523" y="188">N</text>
+<line class="rel" x1="375" y1="115" x2="615" y2="186"/>
+<text class="card" x="418" y="128">1</text>
+<text class="card" x="572" y="173">N</text>
+<rect class="en" x="30" y="150" width="150" height="91" rx="6"/>
+<rect class="hd" x="30" y="150" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="168" width="150" height="8"/>
+<text class="ht" x="105.0" y="168">USERS</text>
+<text class="at pk" x="40" y="190">PK user_id</text>
+<text class="at" x="40" y="209">username</text>
+<text class="at" x="40" y="228">email</text>
+<rect class="en" x="30" y="300" width="150" height="72" rx="6"/>
+<rect class="hd" x="30" y="300" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="318" width="150" height="8"/>
+<text class="ht" x="105.0" y="318">FOLLOWS</text>
+<text class="at fk" x="40" y="340">FK follower_id</text>
+<text class="at fk" x="40" y="359">FK followee_id</text>
+<rect class="en" x="300" y="60" width="150" height="110" rx="6"/>
+<rect class="hd" x="300" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="300" y="78" width="150" height="8"/>
+<text class="ht" x="375.0" y="78">POST</text>
+<text class="at pk" x="310" y="100">PK post_id</text>
+<text class="at fk" x="310" y="119">FK user_id</text>
+<text class="at" x="310" y="138">content</text>
+<text class="at" x="310" y="157">created_at</text>
+<rect class="en" x="300" y="240" width="150" height="110" rx="6"/>
+<rect class="hd" x="300" y="240" width="150" height="26" rx="6"/>
+<rect class="hd" x="300" y="258" width="150" height="8"/>
+<text class="ht" x="375.0" y="258">COMMENT</text>
+<text class="at pk" x="310" y="280">PK comment_id</text>
+<text class="at fk" x="310" y="299">FK post_id</text>
+<text class="at fk" x="310" y="318">FK user_id</text>
+<text class="at" x="310" y="337">text</text>
+<rect class="en" x="540" y="150" width="150" height="72" rx="6"/>
+<rect class="hd" x="540" y="150" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="168" width="150" height="8"/>
+<text class="ht" x="615.0" y="168">LIKES</text>
+<text class="at fk" x="550" y="190">FK user_id</text>
+<text class="at fk" x="550" y="209">FK post_id</text>
+</svg></div>
+
+<pre><code class="language-sql">CREATE TABLE USERS (
+    user_id    SERIAL PRIMARY KEY,
+    username   VARCHAR(50) UNIQUE NOT NULL,
+    email      VARCHAR(255) UNIQUE NOT NULL
+);
+
+-- Self-referencing M:N
+CREATE TABLE FOLLOWS (
+    follower_id INT NOT NULL REFERENCES USERS(user_id) ON DELETE CASCADE,
+    followee_id INT NOT NULL REFERENCES USERS(user_id) ON DELETE CASCADE,
+    PRIMARY KEY (follower_id, followee_id),
+    CHECK (follower_id &lt;&gt; followee_id)        -- can't follow yourself
+);
+
+CREATE TABLE POST (
+    post_id    SERIAL PRIMARY KEY,
+    user_id    INT NOT NULL REFERENCES USERS(user_id) ON DELETE CASCADE,
+    content    TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE COMMENT (
+    comment_id SERIAL PRIMARY KEY,
+    post_id    INT NOT NULL REFERENCES POST(post_id) ON DELETE CASCADE,
+    user_id    INT NOT NULL REFERENCES USERS(user_id),
+    text       TEXT NOT NULL
+);
+
+CREATE TABLE LIKES (
+    user_id    INT NOT NULL REFERENCES USERS(user_id) ON DELETE CASCADE,
+    post_id    INT NOT NULL REFERENCES POST(post_id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, post_id)            -- one like per user per post
+);
+</code></pre>
+<hr />
+<h2 id="8-company-hr">8. Company HR</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 320" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="156" x2="415" y2="124"/>
+<text class="card" x="161" y="150">1</text>
+<text class="card" x="359" y="130">N</text>
+<line class="rel" x1="415" y1="124" x2="105" y2="156"/>
+<text class="card" x="359" y="130">1</text>
+<text class="card" x="161" y="150">1</text>
+<rect class="en" x="30" y="110" width="150" height="91" rx="6"/>
+<rect class="hd" x="30" y="110" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="128" width="150" height="8"/>
+<text class="ht" x="105.0" y="128">DEPARTMENT</text>
+<text class="at pk" x="40" y="150">PK dept_id</text>
+<text class="at" x="40" y="169">dept_name</text>
+<text class="at fk" x="40" y="188">FK mgr_id</text>
+<rect class="en" x="340" y="60" width="150" height="129" rx="6"/>
+<rect class="hd" x="340" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="340" y="78" width="150" height="8"/>
+<text class="ht" x="415.0" y="78">EMPLOYEE</text>
+<text class="at pk" x="350" y="100">PK emp_id</text>
+<text class="at" x="350" y="119">name</text>
+<text class="at" x="350" y="138">salary</text>
+<text class="at fk" x="350" y="157">FK dept_id</text>
+<text class="at fk" x="350" y="176">FK manager_id</text>
+</svg></div>
+
+<pre><code class="language-sql">CREATE TABLE DEPARTMENT (
+    dept_id    SERIAL PRIMARY KEY,
+    dept_name  VARCHAR(100) NOT NULL,
+    mgr_id     INT            -- FK added after EMPLOYEE exists (see below); nullable = partial
+);
+
+CREATE TABLE EMPLOYEE (
+    emp_id     SERIAL PRIMARY KEY,
+    name       VARCHAR(100) NOT NULL,
+    salary     DECIMAL(12,2) NOT NULL CHECK (salary &gt; 0),
+    dept_id    INT REFERENCES DEPARTMENT(dept_id),
+    manager_id INT REFERENCES EMPLOYEE(emp_id)   -- self-reference; NULL for the top boss
+);
+
+-- Add the 1:1 department-manager FK now that EMPLOYEE exists
+ALTER TABLE DEPARTMENT
+  ADD CONSTRAINT fk_dept_mgr FOREIGN KEY (mgr_id) REFERENCES EMPLOYEE(emp_id);
+</code></pre>
+<hr />
+<h2 id="9-streaming-movies">9. Streaming / Movies</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="186" x2="345" y2="95"/>
+<text class="card" x="148" y="170">1</text>
+<text class="card" x="302" y="111">N</text>
+<line class="rel" x1="345" y1="95" x2="615" y2="246"/>
+<text class="card" x="394" y="122">1</text>
+<text class="card" x="566" y="218">N</text>
+<line class="rel" x1="615" y1="76" x2="615" y2="246"/>
+<text class="card" x="615" y="107">1</text>
+<text class="card" x="615" y="215">N</text>
+<line class="rel" x1="345" y1="95" x2="345" y2="256"/>
+<text class="card" x="345" y="124">1</text>
+<text class="card" x="345" y="227">N</text>
+<rect class="en" x="30" y="150" width="150" height="72" rx="6"/>
+<rect class="hd" x="30" y="150" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="168" width="150" height="8"/>
+<text class="ht" x="105.0" y="168">GENRE</text>
+<text class="at pk" x="40" y="190">PK genre_id</text>
+<text class="at" x="40" y="209">name</text>
+<rect class="en" x="270" y="40" width="150" height="110" rx="6"/>
+<rect class="hd" x="270" y="40" width="150" height="26" rx="6"/>
+<rect class="hd" x="270" y="58" width="150" height="8"/>
+<text class="ht" x="345.0" y="58">MOVIE</text>
+<text class="at pk" x="280" y="80">PK movie_id</text>
+<text class="at" x="280" y="99">title</text>
+<text class="at" x="280" y="118">year</text>
+<text class="at fk" x="280" y="137">FK genre_id</text>
+<rect class="en" x="540" y="40" width="150" height="72" rx="6"/>
+<rect class="hd" x="540" y="40" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="58" width="150" height="8"/>
+<text class="ht" x="615.0" y="58">ACTOR</text>
+<text class="at pk" x="550" y="80">PK actor_id</text>
+<text class="at" x="550" y="99">name</text>
+<rect class="en" x="540" y="200" width="150" height="91" rx="6"/>
+<rect class="hd" x="540" y="200" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="218" width="150" height="8"/>
+<text class="ht" x="615.0" y="218">MOVIE_CAST</text>
+<text class="at fk" x="550" y="240">FK movie_id</text>
+<text class="at fk" x="550" y="259">FK actor_id</text>
+<text class="at" x="550" y="278">role</text>
+<rect class="en" x="270" y="210" width="150" height="91" rx="6"/>
+<rect class="hd" x="270" y="210" width="150" height="26" rx="6"/>
+<rect class="hd" x="270" y="228" width="150" height="8"/>
+<text class="ht" x="345.0" y="228">RATING</text>
+<text class="at fk" x="280" y="250">FK user_id</text>
+<text class="at fk" x="280" y="269">FK movie_id</text>
+<text class="at" x="280" y="288">score</text>
+</svg></div>
+
+<pre><code class="language-sql">CREATE TABLE GENRE (
+    genre_id   SERIAL PRIMARY KEY,
+    name       VARCHAR(50) NOT NULL UNIQUE
+);
+
+CREATE TABLE MOVIE (
+    movie_id   SERIAL PRIMARY KEY,
+    title      VARCHAR(200) NOT NULL,
+    year       INT CHECK (year &gt;= 1888),
+    genre_id   INT REFERENCES GENRE(genre_id)
+);
+
+CREATE TABLE ACTOR (
+    actor_id   SERIAL PRIMARY KEY,
+    name       VARCHAR(100) NOT NULL
+);
+
+CREATE TABLE MOVIE_CAST (
+    movie_id   INT NOT NULL REFERENCES MOVIE(movie_id) ON DELETE CASCADE,
+    actor_id   INT NOT NULL REFERENCES ACTOR(actor_id),
+    role       VARCHAR(100),
+    PRIMARY KEY (movie_id, actor_id)
+);
+
+CREATE TABLE RATING (
+    user_id    INT NOT NULL,                 -- references a USERS table in a full app
+    movie_id   INT NOT NULL REFERENCES MOVIE(movie_id) ON DELETE CASCADE,
+    score      INT NOT NULL CHECK (score BETWEEN 1 AND 10),
+    PRIMARY KEY (user_id, movie_id)
+);
+</code></pre>
+<hr />
+<h2 id="10-airline-bookings">10. Airline Bookings</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="186" x2="365" y2="195"/>
+<text class="card" x="152" y="187">1</text>
+<text class="card" x="318" y="193">N</text>
+<line class="rel" x1="365" y1="195" x2="615" y2="265"/>
+<text class="card" x="410" y="208">1</text>
+<text class="card" x="570" y="252">N</text>
+<line class="rel" x1="615" y1="86" x2="615" y2="265"/>
+<text class="card" x="615" y="118">1</text>
+<text class="card" x="615" y="233">N</text>
+<rect class="en" x="30" y="140" width="150" height="91" rx="6"/>
+<rect class="hd" x="30" y="140" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="158" width="150" height="8"/>
+<text class="ht" x="105.0" y="158">AIRPORT</text>
+<text class="at pk" x="40" y="180">PK airport_code</text>
+<text class="at" x="40" y="199">name</text>
+<text class="at" x="40" y="218">city</text>
+<rect class="en" x="290" y="140" width="150" height="110" rx="6"/>
+<rect class="hd" x="290" y="140" width="150" height="26" rx="6"/>
+<rect class="hd" x="290" y="158" width="150" height="8"/>
+<text class="ht" x="365.0" y="158">FLIGHT</text>
+<text class="at pk" x="300" y="180">PK flight_id</text>
+<text class="at fk" x="300" y="199">FK origin</text>
+<text class="at fk" x="300" y="218">FK destination</text>
+<text class="at" x="300" y="237">depart_time</text>
+<rect class="en" x="540" y="40" width="150" height="91" rx="6"/>
+<rect class="hd" x="540" y="40" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="58" width="150" height="8"/>
+<text class="ht" x="615.0" y="58">PASSENGER</text>
+<text class="at pk" x="550" y="80">PK passenger_id</text>
+<text class="at" x="550" y="99">name</text>
+<text class="at" x="550" y="118">passport</text>
+<rect class="en" x="540" y="210" width="150" height="110" rx="6"/>
+<rect class="hd" x="540" y="210" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="228" width="150" height="8"/>
+<text class="ht" x="615.0" y="228">BOOKING</text>
+<text class="at fk" x="550" y="250">FK flight_id</text>
+<text class="at fk" x="550" y="269">FK passenger_id</text>
+<text class="at" x="550" y="288">seat</text>
+<text class="at" x="550" y="307">price</text>
+</svg></div>
+
+<pre><code class="language-sql">CREATE TABLE AIRPORT (
+    airport_code CHAR(3) PRIMARY KEY,         -- natural key (e.g. 'CAI')
+    name         VARCHAR(120) NOT NULL,
+    city         VARCHAR(80) NOT NULL
+);
+
+CREATE TABLE FLIGHT (
+    flight_id    SERIAL PRIMARY KEY,
+    origin       CHAR(3) NOT NULL REFERENCES AIRPORT(airport_code),
+    destination  CHAR(3) NOT NULL REFERENCES AIRPORT(airport_code),
+    depart_time  TIMESTAMP NOT NULL,
+    CHECK (origin &lt;&gt; destination)
+);
+
+CREATE TABLE PASSENGER (
+    passenger_id SERIAL PRIMARY KEY,
+    name         VARCHAR(100) NOT NULL,
+    passport     VARCHAR(20) UNIQUE NOT NULL
+);
+
+CREATE TABLE BOOKING (
+    flight_id    INT NOT NULL REFERENCES FLIGHT(flight_id) ON DELETE CASCADE,
+    passenger_id INT NOT NULL REFERENCES PASSENGER(passenger_id),
+    seat         VARCHAR(5) NOT NULL,
+    price        DECIMAL(10,2) NOT NULL CHECK (price &gt;= 0),
+    PRIMARY KEY (flight_id, passenger_id)
+);
+
+-- Index to speed up &quot;find all flights from Cairo&quot; (Design task 3)
+CREATE INDEX idx_flight_origin ON FLIGHT(origin);
+</code></pre>
+<hr />
+<h2 id="11-e-learning-platform-complex">11. E-Learning Platform (Complex)</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 548" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="106" y1="96" x2="406" y2="105"/>
+<text class="card" x="160" y="97">1</text>
+<text class="card" x="352" y="103">N</text>
+<line class="rel" x1="406" y1="105" x2="725" y2="105"/>
+<text class="card" x="464" y="105">1</text>
+<text class="card" x="668" y="105">N</text>
+<line class="rel" x1="725" y1="105" x2="725" y2="295"/>
+<text class="card" x="725" y="139">1</text>
+<text class="card" x="725" y="261">N</text>
+<line class="rel" x1="105" y1="306" x2="405" y2="295"/>
+<text class="card" x="159" y="304">1</text>
+<text class="card" x="351" y="297">N</text>
+<line class="rel" x1="406" y1="105" x2="405" y2="295"/>
+<text class="card" x="406" y="139">1</text>
+<text class="card" x="405" y="261">N</text>
+<line class="rel" x1="105" y1="306" x2="195" y2="475"/>
+<text class="card" x="121" y="336">1</text>
+<text class="card" x="179" y="444">N</text>
+<line class="rel" x1="406" y1="105" x2="195" y2="475"/>
+<text class="card" x="368" y="172">1</text>
+<text class="card" x="233" y="408">N</text>
+<line class="rel" x1="105" y1="306" x2="505" y2="475"/>
+<text class="card" x="177" y="336">1</text>
+<text class="card" x="433" y="444">N</text>
+<line class="rel" x1="406" y1="105" x2="505" y2="475"/>
+<text class="card" x="424" y="172">1</text>
+<text class="card" x="487" y="408">N</text>
+<line class="rel" x1="406" y1="105" x2="755" y2="456"/>
+<text class="card" x="469" y="168">1</text>
+<text class="card" x="692" y="393">N</text>
+<rect class="en" x="30" y="50" width="153" height="91" rx="6"/>
+<rect class="hd" x="30" y="50" width="153" height="26" rx="6"/>
+<rect class="hd" x="30" y="68" width="153" height="8"/>
+<text class="ht" x="106.5" y="68">INSTRUCTOR</text>
+<text class="at pk" x="40" y="90">PK instructor_id</text>
+<text class="at" x="40" y="109">name</text>
+<text class="at" x="40" y="128">email</text>
+<rect class="en" x="330" y="50" width="153" height="110" rx="6"/>
+<rect class="hd" x="330" y="50" width="153" height="26" rx="6"/>
+<rect class="hd" x="330" y="68" width="153" height="8"/>
+<text class="ht" x="406.5" y="68">COURSE</text>
+<text class="at pk" x="340" y="90">PK course_id</text>
+<text class="at fk" x="340" y="109">FK instructor_id</text>
+<text class="at" x="340" y="128">title</text>
+<text class="at" x="340" y="147">price</text>
+<rect class="en" x="650" y="50" width="150" height="110" rx="6"/>
+<rect class="hd" x="650" y="50" width="150" height="26" rx="6"/>
+<rect class="hd" x="650" y="68" width="150" height="8"/>
+<text class="ht" x="725.0" y="68">MODULE</text>
+<text class="at pk" x="660" y="90">PK module_id</text>
+<text class="at fk" x="660" y="109">FK course_id</text>
+<text class="at" x="660" y="128">title</text>
+<text class="at" x="660" y="147">position</text>
+<rect class="en" x="650" y="240" width="150" height="110" rx="6"/>
+<rect class="hd" x="650" y="240" width="150" height="26" rx="6"/>
+<rect class="hd" x="650" y="258" width="150" height="8"/>
+<text class="ht" x="725.0" y="258">LESSON</text>
+<text class="at pk" x="660" y="280">PK lesson_id</text>
+<text class="at fk" x="660" y="299">FK module_id</text>
+<text class="at" x="660" y="318">title</text>
+<text class="at" x="660" y="337">video_url</text>
+<rect class="en" x="30" y="260" width="150" height="91" rx="6"/>
+<rect class="hd" x="30" y="260" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="278" width="150" height="8"/>
+<text class="ht" x="105.0" y="278">STUDENT</text>
+<text class="at pk" x="40" y="300">PK student_id</text>
+<text class="at" x="40" y="319">name</text>
+<text class="at" x="40" y="338">email</text>
+<rect class="en" x="330" y="240" width="150" height="110" rx="6"/>
+<rect class="hd" x="330" y="240" width="150" height="26" rx="6"/>
+<rect class="hd" x="330" y="258" width="150" height="8"/>
+<text class="ht" x="405.0" y="258">ENROLLMENT</text>
+<text class="at fk" x="340" y="280">FK student_id</text>
+<text class="at fk" x="340" y="299">FK course_id</text>
+<text class="at" x="340" y="318">enrolled_at</text>
+<text class="at" x="340" y="337">progress</text>
+<rect class="en" x="120" y="420" width="150" height="110" rx="6"/>
+<rect class="hd" x="120" y="420" width="150" height="26" rx="6"/>
+<rect class="hd" x="120" y="438" width="150" height="8"/>
+<text class="ht" x="195.0" y="438">PAYMENT</text>
+<text class="at pk" x="130" y="460">PK payment_id</text>
+<text class="at fk" x="130" y="479">FK student_id</text>
+<text class="at fk" x="130" y="498">FK course_id</text>
+<text class="at" x="130" y="517">amount</text>
+<rect class="en" x="430" y="420" width="150" height="110" rx="6"/>
+<rect class="hd" x="430" y="420" width="150" height="26" rx="6"/>
+<rect class="hd" x="430" y="438" width="150" height="8"/>
+<text class="ht" x="505.0" y="438">REVIEW</text>
+<text class="at fk" x="440" y="460">FK student_id</text>
+<text class="at fk" x="440" y="479">FK course_id</text>
+<text class="at" x="440" y="498">rating</text>
+<text class="at" x="440" y="517">comment</text>
+<rect class="en" x="680" y="420" width="150" height="72" rx="6"/>
+<rect class="hd" x="680" y="420" width="150" height="26" rx="6"/>
+<rect class="hd" x="680" y="438" width="150" height="8"/>
+<text class="ht" x="755.0" y="438">COURSE_PREREQ</text>
+<text class="at fk" x="690" y="460">FK course_id</text>
+<text class="at fk" x="690" y="479">FK prereq_id</text>
+</svg></div>
+
+<pre><code class="language-sql">CREATE TABLE INSTRUCTOR (
+    instructor_id SERIAL PRIMARY KEY,
+    name          VARCHAR(100) NOT NULL,
+    email         VARCHAR(255) UNIQUE NOT NULL
+);
+
+CREATE TABLE STUDENT (
+    student_id    SERIAL PRIMARY KEY,
+    name          VARCHAR(100) NOT NULL,
+    email         VARCHAR(255) UNIQUE NOT NULL
+);
+
+CREATE TABLE COURSE (
+    course_id     SERIAL PRIMARY KEY,
+    instructor_id INT NOT NULL REFERENCES INSTRUCTOR(instructor_id),
+    title         VARCHAR(200) NOT NULL,
+    price         DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (price &gt;= 0)
+);
+
+-- 3-level content hierarchy: COURSE -&gt; MODULE -&gt; LESSON
+CREATE TABLE MODULE (
+    module_id     SERIAL PRIMARY KEY,
+    course_id     INT NOT NULL REFERENCES COURSE(course_id) ON DELETE CASCADE,
+    title         VARCHAR(150) NOT NULL,
+    position      INT NOT NULL,
+    UNIQUE (course_id, position)
+);
+
+CREATE TABLE LESSON (
+    lesson_id     SERIAL PRIMARY KEY,
+    module_id     INT NOT NULL REFERENCES MODULE(module_id) ON DELETE CASCADE,
+    title         VARCHAR(150) NOT NULL,
+    video_url     VARCHAR(255)
+);
+
+CREATE TABLE ENROLLMENT (
+    student_id    INT NOT NULL REFERENCES STUDENT(student_id) ON DELETE CASCADE,
+    course_id     INT NOT NULL REFERENCES COURSE(course_id) ON DELETE CASCADE,
+    enrolled_at   TIMESTAMP NOT NULL DEFAULT NOW(),
+    progress      INT NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
+    PRIMARY KEY (student_id, course_id)
+);
+
+CREATE TABLE PAYMENT (
+    payment_id    SERIAL PRIMARY KEY,
+    student_id    INT NOT NULL REFERENCES STUDENT(student_id),
+    course_id     INT NOT NULL REFERENCES COURSE(course_id),
+    amount        DECIMAL(10,2) NOT NULL CHECK (amount &gt;= 0),
+    paid_at       TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE REVIEW (
+    student_id    INT NOT NULL REFERENCES STUDENT(student_id) ON DELETE CASCADE,
+    course_id     INT NOT NULL REFERENCES COURSE(course_id) ON DELETE CASCADE,
+    rating        INT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment       TEXT,
+    PRIMARY KEY (student_id, course_id)        -- one review per student per course
+);
+
+-- Self-referencing M:N: a course requires other courses first
+CREATE TABLE COURSE_PREREQ (
+    course_id     INT NOT NULL REFERENCES COURSE(course_id) ON DELETE CASCADE,
+    prereq_id     INT NOT NULL REFERENCES COURSE(course_id),
+    PRIMARY KEY (course_id, prereq_id),
+    CHECK (course_id &lt;&gt; prereq_id)             -- a course can't require itself
+);
+</code></pre>
+<hr />
+<h2 id="12-ride-sharing-platform-complex">12. Ride-Sharing Platform (Complex)</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 548" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="115" x2="105" y2="306"/>
+<text class="card" x="105" y="149">1</text>
+<text class="card" x="105" y="271">1</text>
+<line class="rel" x1="105" y1="306" x2="105" y2="475"/>
+<text class="card" x="105" y="336">1</text>
+<text class="card" x="105" y="444">N</text>
+<line class="rel" x1="105" y1="115" x2="435" y2="214"/>
+<text class="card" x="164" y="133">1</text>
+<text class="card" x="376" y="197">N</text>
+<line class="rel" x1="105" y1="306" x2="435" y2="214"/>
+<text class="card" x="164" y="289">1</text>
+<text class="card" x="376" y="231">N</text>
+<line class="rel" x1="435" y1="214" x2="735" y2="105"/>
+<text class="card" x="489" y="195">1</text>
+<text class="card" x="681" y="125">N</text>
+<line class="rel" x1="435" y1="214" x2="735" y2="275"/>
+<text class="card" x="489" y="225">1</text>
+<text class="card" x="681" y="264">N</text>
+<line class="rel" x1="435" y1="214" x2="435" y2="436"/>
+<text class="card" x="435" y="254">1</text>
+<text class="card" x="435" y="396">N</text>
+<line class="rel" x1="735" y1="446" x2="435" y2="436"/>
+<text class="card" x="681" y="444">1</text>
+<text class="card" x="489" y="438">N</text>
+<rect class="en" x="30" y="60" width="150" height="110" rx="6"/>
+<rect class="hd" x="30" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="78" width="150" height="8"/>
+<text class="ht" x="105.0" y="78">USERS</text>
+<text class="at pk" x="40" y="100">PK user_id</text>
+<text class="at" x="40" y="119">name</text>
+<text class="at" x="40" y="138">email</text>
+<text class="at" x="40" y="157">role</text>
+<rect class="en" x="30" y="260" width="150" height="91" rx="6"/>
+<rect class="hd" x="30" y="260" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="278" width="150" height="8"/>
+<text class="ht" x="105.0" y="278">DRIVER</text>
+<text class="at pk" x="40" y="300">PK driver_id</text>
+<text class="at fk" x="40" y="319">FK user_id</text>
+<text class="at" x="40" y="338">license_no</text>
+<rect class="en" x="30" y="420" width="150" height="110" rx="6"/>
+<rect class="hd" x="30" y="420" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="438" width="150" height="8"/>
+<text class="ht" x="105.0" y="438">VEHICLE</text>
+<text class="at pk" x="40" y="460">PK vehicle_id</text>
+<text class="at fk" x="40" y="479">FK driver_id</text>
+<text class="at" x="40" y="498">plate</text>
+<text class="at" x="40" y="517">model</text>
+<rect class="en" x="360" y="150" width="150" height="129" rx="6"/>
+<rect class="hd" x="360" y="150" width="150" height="26" rx="6"/>
+<rect class="hd" x="360" y="168" width="150" height="8"/>
+<text class="ht" x="435.0" y="168">TRIP</text>
+<text class="at pk" x="370" y="190">PK trip_id</text>
+<text class="at fk" x="370" y="209">FK rider_id</text>
+<text class="at fk" x="370" y="228">FK driver_id</text>
+<text class="at" x="370" y="247">fare</text>
+<text class="at" x="370" y="266">status</text>
+<rect class="en" x="660" y="50" width="150" height="110" rx="6"/>
+<rect class="hd" x="660" y="50" width="150" height="26" rx="6"/>
+<rect class="hd" x="660" y="68" width="150" height="8"/>
+<text class="ht" x="735.0" y="68">PAYMENT</text>
+<text class="at pk" x="670" y="90">PK payment_id</text>
+<text class="at fk" x="670" y="109">FK trip_id</text>
+<text class="at" x="670" y="128">amount</text>
+<text class="at" x="670" y="147">method</text>
+<rect class="en" x="660" y="220" width="150" height="110" rx="6"/>
+<rect class="hd" x="660" y="220" width="150" height="26" rx="6"/>
+<rect class="hd" x="660" y="238" width="150" height="8"/>
+<text class="ht" x="735.0" y="238">RATING</text>
+<text class="at fk" x="670" y="260">FK trip_id</text>
+<text class="at fk" x="670" y="279">FK rater_id</text>
+<text class="at fk" x="670" y="298">FK ratee_id</text>
+<text class="at" x="670" y="317">score</text>
+<rect class="en" x="360" y="400" width="150" height="72" rx="6"/>
+<rect class="hd" x="360" y="400" width="150" height="26" rx="6"/>
+<rect class="hd" x="360" y="418" width="150" height="8"/>
+<text class="ht" x="435.0" y="418">TRIP_PROMO</text>
+<text class="at fk" x="370" y="440">FK trip_id</text>
+<text class="at fk" x="370" y="459">FK promo_id</text>
+<rect class="en" x="660" y="400" width="150" height="91" rx="6"/>
+<rect class="hd" x="660" y="400" width="150" height="26" rx="6"/>
+<rect class="hd" x="660" y="418" width="150" height="8"/>
+<text class="ht" x="735.0" y="418">PROMO</text>
+<text class="at pk" x="670" y="440">PK promo_id</text>
+<text class="at" x="670" y="459">code</text>
+<text class="at" x="670" y="478">discount</text>
+</svg></div>
+
+<pre><code class="language-sql">CREATE TABLE USERS (
+    user_id     SERIAL PRIMARY KEY,
+    name        VARCHAR(100) NOT NULL,
+    email       VARCHAR(255) UNIQUE NOT NULL,
+    role        VARCHAR(20) NOT NULL DEFAULT 'rider'   -- 'rider' | 'driver' | 'both'
+);
+
+-- 1:1 specialization of USERS
+CREATE TABLE DRIVER (
+    driver_id   SERIAL PRIMARY KEY,
+    user_id     INT NOT NULL UNIQUE REFERENCES USERS(user_id) ON DELETE CASCADE,
+    license_no  VARCHAR(40) UNIQUE NOT NULL
+);
+
+CREATE TABLE VEHICLE (
+    vehicle_id  SERIAL PRIMARY KEY,
+    driver_id   INT NOT NULL REFERENCES DRIVER(driver_id) ON DELETE CASCADE,
+    plate       VARCHAR(15) UNIQUE NOT NULL,
+    model       VARCHAR(80)
+);
+
+CREATE TABLE TRIP (
+    trip_id     SERIAL PRIMARY KEY,
+    rider_id    INT NOT NULL REFERENCES USERS(user_id),    -- the passenger
+    driver_id   INT NOT NULL REFERENCES DRIVER(driver_id),
+    fare        DECIMAL(10,2) NOT NULL CHECK (fare &gt;= 0),
+    status      VARCHAR(20) NOT NULL DEFAULT 'requested',
+    trip_date   TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE PAYMENT (
+    payment_id  SERIAL PRIMARY KEY,
+    trip_id     INT NOT NULL REFERENCES TRIP(trip_id) ON DELETE CASCADE,
+    amount      DECIMAL(10,2) NOT NULL CHECK (amount &gt;= 0),
+    method      VARCHAR(20) NOT NULL DEFAULT 'card'
+);
+
+-- Bidirectional rating: both rater and ratee are USERS
+CREATE TABLE RATING (
+    trip_id     INT NOT NULL REFERENCES TRIP(trip_id) ON DELETE CASCADE,
+    rater_id    INT NOT NULL REFERENCES USERS(user_id),
+    ratee_id    INT NOT NULL REFERENCES USERS(user_id),
+    score       INT NOT NULL CHECK (score BETWEEN 1 AND 5),
+    PRIMARY KEY (trip_id, rater_id),
+    CHECK (rater_id &lt;&gt; ratee_id)               -- can't rate yourself
+);
+
+CREATE TABLE PROMO (
+    promo_id    SERIAL PRIMARY KEY,
+    code        VARCHAR(30) UNIQUE NOT NULL,
+    discount    DECIMAL(5,2) NOT NULL CHECK (discount &gt;= 0)
+);
+
+CREATE TABLE TRIP_PROMO (
+    trip_id     INT NOT NULL REFERENCES TRIP(trip_id) ON DELETE CASCADE,
+    promo_id    INT NOT NULL REFERENCES PROMO(promo_id),
+    PRIMARY KEY (trip_id, promo_id)
+);
+</code></pre>
+<hr />
+<h2 id="cross-reference">Cross-Reference</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Schema</th>
+<th>Key teaching points in the SQL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Library</td>
+<td>M:N via <code>LOAN</code>, <code>CHECK</code> on dates, cascade</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Store</td>
+<td>Composite PK on <code>ORDER_ITEM</code>, captured <code>unit_price</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>University</td>
+<td>Candidate keys, total-participation FK <code>NOT NULL</code>, composite enrollment PK</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Hospital</td>
+<td>Weak-entity composite PK, cascade, <code>UNIQUE</code> to prevent double-booking</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Banking</td>
+<td><code>CHECK (balance &gt;= 0)</code>, transaction &amp; trigger sketches</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Hotel</td>
+<td>Date <code>CHECK</code>, overlap logic</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Social</td>
+<td>Self-referencing M:N, <code>CHECK</code> against self-follow</td>
+</tr>
+<tr>
+<td>8</td>
+<td>HR</td>
+<td>Self-reference + deferred 1:1 FK via <code>ALTER TABLE</code></td>
+</tr>
+<tr>
+<td>9</td>
+<td>Movies</td>
+<td>Two junction tables, ranged <code>CHECK</code> on score</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Airline</td>
+<td>Two FKs to one table, natural key, index</td>
+</tr>
+<tr>
+<td>11</td>
+<td>E-Learning</td>
+<td>3-level hierarchy, multiple M:N, self-ref prerequisites, progress</td>
+</tr>
+<tr>
+<td>12</td>
+<td>Ride-Sharing</td>
+<td>1:1 specialization, bidirectional ratings, promos, multi-FK to USERS</td>
+</tr>
+</tbody>
+</table>
+</body></html>

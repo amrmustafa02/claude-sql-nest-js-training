@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 548" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="115" x2="105" y2="306"/>
+<text class="card" x="105" y="149">1</text>
+<text class="card" x="105" y="271">1</text>
+<line class="rel" x1="105" y1="306" x2="105" y2="475"/>
+<text class="card" x="105" y="336">1</text>
+<text class="card" x="105" y="444">N</text>
+<line class="rel" x1="105" y1="115" x2="435" y2="214"/>
+<text class="card" x="164" y="133">1</text>
+<text class="card" x="376" y="197">N</text>
+<line class="rel" x1="105" y1="306" x2="435" y2="214"/>
+<text class="card" x="164" y="289">1</text>
+<text class="card" x="376" y="231">N</text>
+<line class="rel" x1="435" y1="214" x2="735" y2="105"/>
+<text class="card" x="489" y="195">1</text>
+<text class="card" x="681" y="125">N</text>
+<line class="rel" x1="435" y1="214" x2="735" y2="275"/>
+<text class="card" x="489" y="225">1</text>
+<text class="card" x="681" y="264">N</text>
+<line class="rel" x1="435" y1="214" x2="435" y2="436"/>
+<text class="card" x="435" y="254">1</text>
+<text class="card" x="435" y="396">N</text>
+<line class="rel" x1="735" y1="446" x2="435" y2="436"/>
+<text class="card" x="681" y="444">1</text>
+<text class="card" x="489" y="438">N</text>
+<rect class="en" x="30" y="60" width="150" height="110" rx="6"/>
+<rect class="hd" x="30" y="60" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="78" width="150" height="8"/>
+<text class="ht" x="105.0" y="78">USERS</text>
+<text class="at pk" x="40" y="100">PK user_id</text>
+<text class="at" x="40" y="119">name</text>
+<text class="at" x="40" y="138">email</text>
+<text class="at" x="40" y="157">role</text>
+<rect class="en" x="30" y="260" width="150" height="91" rx="6"/>
+<rect class="hd" x="30" y="260" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="278" width="150" height="8"/>
+<text class="ht" x="105.0" y="278">DRIVER</text>
+<text class="at pk" x="40" y="300">PK driver_id</text>
+<text class="at fk" x="40" y="319">FK user_id</text>
+<text class="at" x="40" y="338">license_no</text>
+<rect class="en" x="30" y="420" width="150" height="110" rx="6"/>
+<rect class="hd" x="30" y="420" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="438" width="150" height="8"/>
+<text class="ht" x="105.0" y="438">VEHICLE</text>
+<text class="at pk" x="40" y="460">PK vehicle_id</text>
+<text class="at fk" x="40" y="479">FK driver_id</text>
+<text class="at" x="40" y="498">plate</text>
+<text class="at" x="40" y="517">model</text>
+<rect class="en" x="360" y="150" width="150" height="129" rx="6"/>
+<rect class="hd" x="360" y="150" width="150" height="26" rx="6"/>
+<rect class="hd" x="360" y="168" width="150" height="8"/>
+<text class="ht" x="435.0" y="168">TRIP</text>
+<text class="at pk" x="370" y="190">PK trip_id</text>
+<text class="at fk" x="370" y="209">FK rider_id</text>
+<text class="at fk" x="370" y="228">FK driver_id</text>
+<text class="at" x="370" y="247">fare</text>
+<text class="at" x="370" y="266">status</text>
+<rect class="en" x="660" y="50" width="150" height="110" rx="6"/>
+<rect class="hd" x="660" y="50" width="150" height="26" rx="6"/>
+<rect class="hd" x="660" y="68" width="150" height="8"/>
+<text class="ht" x="735.0" y="68">PAYMENT</text>
+<text class="at pk" x="670" y="90">PK payment_id</text>
+<text class="at fk" x="670" y="109">FK trip_id</text>
+<text class="at" x="670" y="128">amount</text>
+<text class="at" x="670" y="147">method</text>
+<rect class="en" x="660" y="220" width="150" height="110" rx="6"/>
+<rect class="hd" x="660" y="220" width="150" height="26" rx="6"/>
+<rect class="hd" x="660" y="238" width="150" height="8"/>
+<text class="ht" x="735.0" y="238">RATING</text>
+<text class="at fk" x="670" y="260">FK trip_id</text>
+<text class="at fk" x="670" y="279">FK rater_id</text>
+<text class="at fk" x="670" y="298">FK ratee_id</text>
+<text class="at" x="670" y="317">score</text>
+<rect class="en" x="360" y="400" width="150" height="72" rx="6"/>
+<rect class="hd" x="360" y="400" width="150" height="26" rx="6"/>
+<rect class="hd" x="360" y="418" width="150" height="8"/>
+<text class="ht" x="435.0" y="418">TRIP_PROMO</text>
+<text class="at fk" x="370" y="440">FK trip_id</text>
+<text class="at fk" x="370" y="459">FK promo_id</text>
+<rect class="en" x="660" y="400" width="150" height="91" rx="6"/>
+<rect class="hd" x="660" y="400" width="150" height="26" rx="6"/>
+<rect class="hd" x="660" y="418" width="150" height="8"/>
+<text class="ht" x="735.0" y="418">PROMO</text>
+<text class="at pk" x="670" y="440">PK promo_id</text>
+<text class="at" x="670" y="459">code</text>
+<text class="at" x="670" y="478">discount</text>
+</svg>

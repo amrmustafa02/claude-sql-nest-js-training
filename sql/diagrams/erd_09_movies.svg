@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="186" x2="345" y2="95"/>
+<text class="card" x="148" y="170">1</text>
+<text class="card" x="302" y="111">N</text>
+<line class="rel" x1="345" y1="95" x2="615" y2="246"/>
+<text class="card" x="394" y="122">1</text>
+<text class="card" x="566" y="218">N</text>
+<line class="rel" x1="615" y1="76" x2="615" y2="246"/>
+<text class="card" x="615" y="107">1</text>
+<text class="card" x="615" y="215">N</text>
+<line class="rel" x1="345" y1="95" x2="345" y2="256"/>
+<text class="card" x="345" y="124">1</text>
+<text class="card" x="345" y="227">N</text>
+<rect class="en" x="30" y="150" width="150" height="72" rx="6"/>
+<rect class="hd" x="30" y="150" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="168" width="150" height="8"/>
+<text class="ht" x="105.0" y="168">GENRE</text>
+<text class="at pk" x="40" y="190">PK genre_id</text>
+<text class="at" x="40" y="209">name</text>
+<rect class="en" x="270" y="40" width="150" height="110" rx="6"/>
+<rect class="hd" x="270" y="40" width="150" height="26" rx="6"/>
+<rect class="hd" x="270" y="58" width="150" height="8"/>
+<text class="ht" x="345.0" y="58">MOVIE</text>
+<text class="at pk" x="280" y="80">PK movie_id</text>
+<text class="at" x="280" y="99">title</text>
+<text class="at" x="280" y="118">year</text>
+<text class="at fk" x="280" y="137">FK genre_id</text>
+<rect class="en" x="540" y="40" width="150" height="72" rx="6"/>
+<rect class="hd" x="540" y="40" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="58" width="150" height="8"/>
+<text class="ht" x="615.0" y="58">ACTOR</text>
+<text class="at pk" x="550" y="80">PK actor_id</text>
+<text class="at" x="550" y="99">name</text>
+<rect class="en" x="540" y="200" width="150" height="91" rx="6"/>
+<rect class="hd" x="540" y="200" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="218" width="150" height="8"/>
+<text class="ht" x="615.0" y="218">MOVIE_CAST</text>
+<text class="at fk" x="550" y="240">FK movie_id</text>
+<text class="at fk" x="550" y="259">FK actor_id</text>
+<text class="at" x="550" y="278">role</text>
+<rect class="en" x="270" y="210" width="150" height="91" rx="6"/>
+<rect class="hd" x="270" y="210" width="150" height="26" rx="6"/>
+<rect class="hd" x="270" y="228" width="150" height="8"/>
+<text class="ht" x="345.0" y="228">RATING</text>
+<text class="at fk" x="280" y="250">FK user_id</text>
+<text class="at fk" x="280" y="269">FK movie_id</text>
+<text class="at" x="280" y="288">score</text>
+</svg>

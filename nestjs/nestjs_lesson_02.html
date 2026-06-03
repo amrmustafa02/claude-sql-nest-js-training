@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 2 — Controllers & Routing</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+</style></head><body>
+<h1 id="lesson-2-controllers-routing">Lesson 2 — Controllers &amp; Routing</h1>
+<p><em>Module 1 · Day 1 · ~1.5–2 hrs · Verified against NestJS v11 (June 2026)</em></p>
+<blockquote>
+<p><strong>Goal:</strong> make controllers do real work — define routes for every HTTP method, read data from the URL path, query string, and request body, and control status codes. By the end you'll have a full set of CRUD routes for <code>tasks</code> (still in-memory; the real database arrives in Module 3).</p>
+</blockquote>
+<hr />
+<h2 id="1-what-a-controller-is-recap-depth">1. What a Controller Is (recap + depth)</h2>
+<p>A <strong>controller</strong> is a class whose job is to <strong>receive HTTP requests and return responses</strong>. It's the entry point for the outside world. Each <em>method</em> in the controller handles one <em>route</em> (a combination of an HTTP method + a path).</p>
+<p>The controller's only responsibilities are: read the incoming request, call a service to do the work, and return the result. It should stay <strong>thin</strong> — no business logic, no database code. (That lives in services, Lesson 3.)</p>
+<pre><code class="language-typescript">import { Controller, Get } from '@nestjs/common';
+
+@Controller('tasks')          // every route here is prefixed with /tasks
+export class TasksController {
+  @Get()                      // GET /tasks
+  findAll() {
+    return 'all tasks';
+  }
+}
+</code></pre>
+<blockquote>
+<p>Generate one instantly with the CLI: <code>nest generate controller tasks</code> (or short: <code>nest g co tasks</code>). It creates the file <strong>and</strong> registers it in the module for you.</p>
+</blockquote>
+<hr />
+<h2 id="2-how-a-route-is-built">2. How a Route Is Built</h2>
+<p>A route's full path = <strong>controller prefix + method path</strong>. This two-level system keeps related routes grouped under one prefix.</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 250" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .mono{font-family:SFMono-Regular,Consolas,monospace;}
+    .ln{stroke:#9aa0a6;stroke-width:1.5;fill:none;}
+    .note{font-size:11px;fill:#5f6368;text-anchor:middle;}
+    .tag{font-size:11px;text-anchor:middle;font-weight:700;}
+  </style>
+  <text x="20" y="40" class="tag" fill="#1a73e8" text-anchor="start">@Controller('tasks')</text>
+  <text x="20" y="80" class="tag" fill="#188038" text-anchor="start">  @Get(':id')</text>
+  <text x="20" y="120" class="mono" font-size="15" text-anchor="start">  findOne(@Param('id') id: string) { ... }</text>
+
+  <!-- resulting route -->
+  <rect x="190" y="160" width="340" height="44" rx="8" fill="#f6f8fa" stroke="#dadce0"/>
+  <text x="360" y="178" class="note" font-weight="700">resulting endpoint</text>
+  <text x="360" y="196" class="mono" font-size="15" text-anchor="middle" fill="#202124">GET /tasks/:id</text>
+
+  <!-- connectors -->
+  <path class="ln" d="M70,46 C70,120 270,150 290,158"/>
+  <text x="150" y="135" class="note">controller prefix → /tasks</text>
+  <path class="ln" d="M70,86 C70,140 420,150 430,158"/>
+  <text x="470" y="135" class="note">method path → /:id  (GET)</text>
+</svg>
+</div>
+
+<pre><code class="language-typescript">@Controller('tasks')   // prefix: /tasks
+export class TasksController {
+
+  @Get()               // GET    /tasks
+  @Post()              // POST   /tasks   (on a different method)
+  @Get(':id')          // GET    /tasks/:id
+  @Patch(':id')        // PATCH  /tasks/:id
+  @Delete(':id')       // DELETE /tasks/:id
+}
+</code></pre>
+<h3 id="the-http-method-decorators">The HTTP method decorators</h3>
+<table>
+<thead>
+<tr>
+<th>Decorator</th>
+<th>HTTP verb</th>
+<th>Typical use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>@Get()</code></td>
+<td>GET</td>
+<td>Read data</td>
+</tr>
+<tr>
+<td><code>@Post()</code></td>
+<td>POST</td>
+<td>Create something</td>
+</tr>
+<tr>
+<td><code>@Put()</code></td>
+<td>PUT</td>
+<td>Replace an entire resource</td>
+</tr>
+<tr>
+<td><code>@Patch()</code></td>
+<td>PATCH</td>
+<td>Update part of a resource</td>
+</tr>
+<tr>
+<td><code>@Delete()</code></td>
+<td>DELETE</td>
+<td>Remove a resource</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>REST convention:</strong> the <em>same path</em> (<code>/tasks/:id</code>) means different things depending on the verb — <code>GET</code> reads it, <code>PATCH</code> updates it, <code>DELETE</code> removes it. The verb is half the meaning.</p>
+</blockquote>
+<hr />
+<h2 id="3-reading-data-from-the-request">3. Reading Data From the Request</h2>
+<p>A request carries data in <strong>three</strong> places, and each has its own decorator to pull it into your method.</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 230" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .mono{font-family:SFMono-Regular,Consolas,monospace;font-size:14px;}
+    .box{stroke-width:2;rx:6;}
+    .t{font-size:11px;text-anchor:middle;font-weight:700;}
+    .s{font-size:10px;text-anchor:middle;fill:#5f6368;}
+    .ln{stroke:#9aa0a6;stroke-width:1.4;fill:none;}
+  </style>
+  <text x="360" y="30" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Where data comes from in a request — and the decorator that reads it</text>
+
+  <text x="80" y="80" class="mono" fill="#202124">POST  /tasks/<tspan fill="#d93025">42</tspan>?<tspan fill="#f9ab00">sort=asc</tspan></text>
+  <text x="80" y="105" class="mono" fill="#188038">body: { "title": "Buy milk" }</text>
+
+  <!-- param -->
+  <rect class="box" x="60" y="140" width="180" height="60" fill="#fce8e6" stroke="#d93025"/>
+  <text class="t" x="150" y="162" fill="#d93025">Route param</text>
+  <text class="s" x="150" y="178">the :id in the path</text>
+  <text class="mono" x="150" y="195" font-size="11" text-anchor="middle">@Param('id')</text>
+
+  <!-- query -->
+  <rect class="box" x="270" y="140" width="180" height="60" fill="#fef7e0" stroke="#f9ab00"/>
+  <text class="t" x="360" y="162" fill="#c08401">Query string</text>
+  <text class="s" x="360" y="178">after the ? mark</text>
+  <text class="mono" x="360" y="195" font-size="11" text-anchor="middle">@Query('sort')</text>
+
+  <!-- body -->
+  <rect class="box" x="480" y="140" width="180" height="60" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="570" y="162" fill="#188038">Request body</text>
+  <text class="s" x="570" y="178">JSON payload</text>
+  <text class="mono" x="570" y="195" font-size="11" text-anchor="middle">@Body()</text>
+
+  <path class="ln" d="M205,84 C205,110 150,118 150,138"/>
+  <path class="ln" d="M270,84 C300,110 360,118 360,138"/>
+  <path class="ln" d="M250,100 C400,118 570,118 570,138"/>
+</svg>
+</div>
+
+<h3 id="route-parameters-param">Route parameters — <code>@Param()</code></h3>
+<p>Dynamic segments of the <strong>path</strong>, marked with <code>:name</code>.</p>
+<pre><code class="language-typescript">@Get(':id')                              // GET /tasks/42
+findOne(@Param('id') id: string) {
+  return `task ${id}`;                   // id === '42'
+}
+</code></pre>
+<blockquote>
+<p>Route params are <strong>always strings</strong> — <code>/tasks/42</code> gives you <code>'42'</code>, not the number <code>42</code>. Converting/validating them is a job for <strong>Pipes</strong> (Lesson 5).</p>
+</blockquote>
+<h3 id="query-string-query">Query string — <code>@Query()</code></h3>
+<p>Optional key-value pairs after the <code>?</code>, used for filtering/sorting/pagination.</p>
+<pre><code class="language-typescript">@Get()                                   // GET /tasks?status=open&amp;sort=asc
+findAll(@Query('status') status: string,
+        @Query('sort') sort: string) {
+  return `tasks where status=${status}, sorted ${sort}`;
+}
+</code></pre>
+<h3 id="request-body-body">Request body — <code>@Body()</code></h3>
+<p>The JSON payload sent with <code>POST</code>/<code>PUT</code>/<code>PATCH</code>.</p>
+<pre><code class="language-typescript">@Post()                                  // POST /tasks  with JSON body
+create(@Body() body: { title: string }) {
+  return `created: ${body.title}`;
+}
+</code></pre>
+<blockquote>
+<p>Nest automatically parses incoming JSON into a JS object — no manual parsing needed. You can grab one field (<code>@Body('title')</code>) or the whole object (<code>@Body()</code>).</p>
+</blockquote>
+<hr />
+<h2 id="4-returning-responses-status-codes">4. Returning Responses &amp; Status Codes</h2>
+<p>Whatever you <strong>return</strong> becomes the response body. Return an object or array and Nest serializes it to <strong>JSON</strong> automatically.</p>
+<pre><code class="language-typescript">@Get()
+findAll() {
+  return [{ id: 1, title: 'Buy milk' }];   // sent as JSON
+}
+</code></pre>
+<h3 id="default-status-codes">Default status codes</h3>
+<ul>
+<li><code>GET</code>, <code>PATCH</code>, <code>DELETE</code>, <code>PUT</code> → <strong>200 OK</strong></li>
+<li><code>POST</code> → <strong>201 Created</strong></li>
+</ul>
+<p>Override when needed with <code>@HttpCode()</code>:</p>
+<pre><code class="language-typescript">import { HttpCode } from '@nestjs/common';
+
+@Post()
+@HttpCode(200)        // force 200 instead of the default 201
+create() { ... }
+</code></pre>
+<blockquote>
+<p><strong>Architect's note:</strong> prefer returning plain values and letting Nest handle the response. Only reach for the raw response object (<code>@Res()</code>) when you truly need low-level control — using it disables Nest's automatic serialization, so avoid it as a beginner.</p>
+</blockquote>
+<hr />
+<h2 id="5-deep-dive-how-nest-turns-decorators-into-routes">5. 🔬 Deep dive — how Nest turns decorators into routes</h2>
+<p>You write declarative decorators; here's what Nest actually does with them at <strong>startup</strong> (not per request):</p>
+<ol>
+<li>It finds every class marked <code>@Controller()</code> (registered in a module's <code>controllers</code> array).</li>
+<li>It reads the <strong>prefix</strong> from <code>@Controller('tasks')</code>.</li>
+<li>For each method, it reads the <strong>HTTP verb + path</strong> from <code>@Get(':id')</code> etc.</li>
+<li>It combines them (<code>/tasks/:id</code>) and <strong>registers that route on the underlying Express router</strong>, pointing it at your method.</li>
+<li>It records which <strong>parameter decorators</strong> (<code>@Param</code>, <code>@Query</code>, <code>@Body</code>) each method uses, so at request time it knows <em>what to extract and in what order</em> to pass into your function.</li>
+</ol>
+<p>So by the time the server is listening, there's a complete route table in memory. At request time Nest just: matches the route → extracts the declared params → calls your method → serializes the return value. <strong>You declare; Nest dispatches.</strong></p>
+<hr />
+<h2 id="6-putting-it-together-full-crud-controller">6. Putting It Together — full CRUD controller</h2>
+<p>This is the shape you'll build (logic still inline for now; it moves to a service in Lesson 3):</p>
+<pre><code class="language-typescript">import { Controller, Get, Post, Patch, Delete, Param, Query, Body } from '@nestjs/common';
+
+@Controller('tasks')
+export class TasksController {
+  @Get()                                          // GET /tasks?status=open
+  findAll(@Query('status') status?: string) {
+    return `all tasks${status ? ` with status ${status}` : ''}`;
+  }
+
+  @Get(':id')                                     // GET /tasks/1
+  findOne(@Param('id') id: string) {
+    return `task ${id}`;
+  }
+
+  @Post()                                         // POST /tasks
+  create(@Body() body: { title: string }) {
+    return { message: 'created', title: body.title };
+  }
+
+  @Patch(':id')                                   // PATCH /tasks/1
+  update(@Param('id') id: string, @Body() body: { title?: string }) {
+    return { message: `updated ${id}`, changes: body };
+  }
+
+  @Delete(':id')                                  // DELETE /tasks/1
+  remove(@Param('id') id: string) {
+    return { message: `deleted ${id}` };
+  }
+}
+</code></pre>
+<hr />
+<h2 id="7-your-exercise-before-lesson-3">7. Your Exercise (before Lesson 3)</h2>
+<p>In your <code>task-manager</code> project:</p>
+<ol>
+<li>Generate the controller: <code>nest g co tasks</code>.</li>
+<li>Add all five CRUD routes above.</li>
+<li>Test them. <code>GET</code> routes work in the browser; for <code>POST</code>/<code>PATCH</code>/<code>DELETE</code> use <strong>curl</strong> or a tool like <strong>Postman / Thunder Client (VS Code)</strong>:</li>
+</ol>
+<p><code>bash
+   curl -X POST http://localhost:3000/tasks \
+     -H "Content-Type: application/json" \
+     -d '{"title":"Buy milk"}'</code>
+4. Confirm: <code>GET /tasks?status=open</code> echoes the status, <code>GET /tasks/5</code> echoes the id, and <code>POST</code> returns your title.
+5. <em>Bonus:</em> add a <code>@Query('page')</code> param to <code>findAll</code> and return it too — you've just built the start of pagination.</p>
+<hr />
+<h2 id="8-recap">8. Recap</h2>
+<ul>
+<li>A <strong>controller</strong> receives requests and returns responses; keep it thin.</li>
+<li>A route = <strong>controller prefix + method path + HTTP verb</strong> (<code>@Controller('tasks')</code> + <code>@Get(':id')</code> = <code>GET /tasks/:id</code>).</li>
+<li>Read request data with <strong><code>@Param()</code></strong> (path), <strong><code>@Query()</code></strong> (query string), <strong><code>@Body()</code></strong> (JSON body).</li>
+<li><strong>Return values become JSON automatically</strong>; defaults are 200 (most verbs) / 201 (POST), overridable with <code>@HttpCode()</code>.</li>
+<li>Nest builds the entire <strong>route table at startup</strong>, then dispatches each request to the right method.</li>
+</ul>
+<blockquote>
+<p><strong>Next:</strong> Lesson 3 — Providers, Services &amp; Dependency Injection ⭐ (the keystone). We'll move all this inline logic into a <code>TasksService</code> and make the magic constructor injection finally click. Ask me <em>"explain Lesson 3"</em> when ready.</p>
+</blockquote>
+</body></html>

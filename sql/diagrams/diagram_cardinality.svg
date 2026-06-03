@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 460" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .ent{fill:#e8f0fe;stroke:#1a73e8;stroke-width:2;}
+    .rel{fill:#fef7e0;stroke:#f9ab00;stroke-width:2;}
+    .lbl{font-size:15px;fill:#202124;text-anchor:middle;font-weight:600;}
+    .card{font-size:14px;fill:#5f6368;text-anchor:middle;}
+    .ln{stroke:#5f6368;stroke-width:1.5;}
+    .title{font-size:15px;fill:#1a73e8;font-weight:700;}
+  </style>
+
+  <!-- 1:1 -->
+  <text x="20" y="40" class="title">One-to-One (1:1)</text>
+  <rect class="ent" x="20" y="55" width="120" height="48" rx="6"/>
+  <text class="lbl" x="80" y="84">PERSON</text>
+  <line class="ln" x1="140" y1="79" x2="240" y2="79"/>
+  <text class="card" x="155" y="70">1</text>
+  <polygon class="rel" points="240,79 290,55 340,79 290,103"/>
+  <text class="lbl" x="290" y="84" font-size="12">has</text>
+  <line class="ln" x1="340" y1="79" x2="440" y2="79"/>
+  <text class="card" x="425" y="70">1</text>
+  <rect class="ent" x="440" y="55" width="130" height="48" rx="6"/>
+  <text class="lbl" x="505" y="84">PASSPORT</text>
+
+  <!-- 1:N -->
+  <text x="20" y="180" class="title">One-to-Many (1:N)</text>
+  <rect class="ent" x="20" y="195" width="140" height="48" rx="6"/>
+  <text class="lbl" x="90" y="224">DEPARTMENT</text>
+  <line class="ln" x1="160" y1="219" x2="250" y2="219"/>
+  <text class="card" x="175" y="210">1</text>
+  <polygon class="rel" points="250,219 300,195 350,219 300,243"/>
+  <text class="lbl" x="300" y="223" font-size="12">has</text>
+  <line class="ln" x1="350" y1="219" x2="440" y2="219"/>
+  <text class="card" x="425" y="210">N</text>
+  <rect class="ent" x="440" y="195" width="140" height="48" rx="6"/>
+  <text class="lbl" x="510" y="224">EMPLOYEE</text>
+
+  <!-- M:N -->
+  <text x="20" y="320" class="title">Many-to-Many (M:N)</text>
+  <rect class="ent" x="20" y="335" width="120" height="48" rx="6"/>
+  <text class="lbl" x="80" y="364">STUDENT</text>
+  <line class="ln" x1="140" y1="359" x2="240" y2="359"/>
+  <text class="card" x="155" y="350">M</text>
+  <polygon class="rel" points="240,359 295,335 350,359 295,383"/>
+  <text class="lbl" x="295" y="363" font-size="12">enrolls</text>
+  <line class="ln" x1="350" y1="359" x2="450" y2="359"/>
+  <text class="card" x="435" y="350">N</text>
+  <rect class="ent" x="450" y="335" width="120" height="48" rx="6"/>
+  <text class="lbl" x="510" y="364">COURSE</text>
+</svg>

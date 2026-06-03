@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .ent{fill:#e8f0fe;stroke:#1a73e8;stroke-width:2;}
+    .rel{fill:#fef7e0;stroke:#f9ab00;stroke-width:2;}
+    .lbl{font-size:14px;fill:#202124;text-anchor:middle;font-weight:600;}
+    .ln{stroke:#5f6368;stroke-width:1.5;}
+    .title{font-size:15px;fill:#1a73e8;font-weight:700;}
+    .note{font-size:12px;fill:#5f6368;text-anchor:middle;}
+  </style>
+
+  <!-- TOTAL -->
+  <text x="20" y="40" class="title">Total Participation — double line (mandatory)</text>
+  <rect class="ent" x="30" y="60" width="130" height="48" rx="6"/>
+  <text class="lbl" x="95" y="89">EMPLOYEE</text>
+  <!-- double line -->
+  <line class="ln" x1="160" y1="80" x2="270" y2="80"/>
+  <line class="ln" x1="160" y1="88" x2="270" y2="88"/>
+  <polygon class="rel" points="270,84 325,60 380,84 325,108"/>
+  <text class="lbl" x="325" y="88" font-size="11">works in</text>
+  <line class="ln" x1="380" y1="84" x2="490" y2="84"/>
+  <rect class="ent" x="490" y="60" width="150" height="48" rx="6"/>
+  <text class="lbl" x="565" y="89">DEPARTMENT</text>
+  <text class="note" x="95" y="130">every employee MUST have a dept</text>
+
+  <!-- PARTIAL -->
+  <text x="20" y="220" class="title">Partial Participation — single line (optional)</text>
+  <rect class="ent" x="30" y="240" width="150" height="48" rx="6"/>
+  <text class="lbl" x="105" y="269">DEPARTMENT</text>
+  <line class="ln" x1="180" y1="264" x2="290" y2="264"/>
+  <polygon class="rel" points="290,264 345,240 400,264 345,288"/>
+  <text class="lbl" x="345" y="268" font-size="11">manages</text>
+  <line class="ln" x1="400" y1="264" x2="510" y2="264"/>
+  <rect class="ent" x="510" y="240" width="130" height="48" rx="6"/>
+  <text class="lbl" x="575" y="269">EMPLOYEE</text>
+  <text class="note" x="105" y="310">a dept MAY have no manager</text>
+</svg>

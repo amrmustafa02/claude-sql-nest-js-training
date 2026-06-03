@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="186" x2="355" y2="86"/>
+<text class="card" x="150" y="168">1</text>
+<text class="card" x="310" y="104">N</text>
+<line class="rel" x1="105" y1="186" x2="355" y2="285"/>
+<text class="card" x="150" y="204">1</text>
+<text class="card" x="310" y="267">N</text>
+<line class="rel" x1="355" y1="86" x2="615" y2="185"/>
+<text class="card" x="402" y="103">1</text>
+<text class="card" x="568" y="167">N</text>
+<line class="rel" x1="355" y1="285" x2="615" y2="185"/>
+<text class="card" x="402" y="267">1</text>
+<text class="card" x="568" y="203">N</text>
+<rect class="en" x="30" y="150" width="150" height="72" rx="6"/>
+<rect class="hd" x="30" y="150" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="168" width="150" height="8"/>
+<text class="ht" x="105.0" y="168">DEPARTMENT</text>
+<text class="at pk" x="40" y="190">PK dept_id</text>
+<text class="at" x="40" y="209">dept_name</text>
+<rect class="en" x="280" y="40" width="150" height="91" rx="6"/>
+<rect class="hd" x="280" y="40" width="150" height="26" rx="6"/>
+<rect class="hd" x="280" y="58" width="150" height="8"/>
+<text class="ht" x="355.0" y="58">STUDENT</text>
+<text class="at pk" x="290" y="80">PK student_id</text>
+<text class="at" x="290" y="99">name</text>
+<text class="at fk" x="290" y="118">FK dept_id</text>
+<rect class="en" x="280" y="230" width="150" height="110" rx="6"/>
+<rect class="hd" x="280" y="230" width="150" height="26" rx="6"/>
+<rect class="hd" x="280" y="248" width="150" height="8"/>
+<text class="ht" x="355.0" y="248">COURSE</text>
+<text class="at pk" x="290" y="270">PK course_id</text>
+<text class="at" x="290" y="289">title</text>
+<text class="at" x="290" y="308">credits</text>
+<text class="at fk" x="290" y="327">FK dept_id</text>
+<rect class="en" x="540" y="130" width="150" height="110" rx="6"/>
+<rect class="hd" x="540" y="130" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="148" width="150" height="8"/>
+<text class="ht" x="615.0" y="148">ENROLLMENT</text>
+<text class="at fk" x="550" y="170">FK student_id</text>
+<text class="at fk" x="550" y="189">FK course_id</text>
+<text class="at" x="550" y="208">semester</text>
+<text class="at" x="550" y="227">grade</text>
+</svg>

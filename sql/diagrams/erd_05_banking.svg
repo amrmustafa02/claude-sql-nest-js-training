@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 710 300" font-family="Segoe UI, Arial, sans-serif">
+<style>.en{fill:#fff;stroke:#1a73e8;stroke-width:2;}.hd{fill:#1a73e8;}.ht{fill:#fff;font-size:13px;font-weight:700;text-anchor:middle;}.at{font-size:11.5px;fill:#202124;font-family:SFMono-Regular,Consolas,monospace;}.pk{font-weight:700;fill:#188038;}.fk{fill:#d93025;}.rel{stroke:#5f6368;stroke-width:1.6;fill:none;}.card{font-size:12px;fill:#5f6368;font-weight:700;}.tt{font-size:14px;font-weight:700;fill:#1a73e8;text-anchor:middle;}</style>
+<line class="rel" x1="105" y1="136" x2="375" y2="145"/>
+<text class="card" x="154" y="137">1</text>
+<text class="card" x="326" y="143">N</text>
+<line class="rel" x1="375" y1="145" x2="615" y2="145"/>
+<text class="card" x="418" y="145">1</text>
+<text class="card" x="572" y="145">N</text>
+<rect class="en" x="30" y="90" width="150" height="91" rx="6"/>
+<rect class="hd" x="30" y="90" width="150" height="26" rx="6"/>
+<rect class="hd" x="30" y="108" width="150" height="8"/>
+<text class="ht" x="105.0" y="108">CUSTOMER</text>
+<text class="at pk" x="40" y="130">PK customer_id</text>
+<text class="at" x="40" y="149">name</text>
+<text class="at" x="40" y="168">ssn</text>
+<rect class="en" x="300" y="90" width="150" height="110" rx="6"/>
+<rect class="hd" x="300" y="90" width="150" height="26" rx="6"/>
+<rect class="hd" x="300" y="108" width="150" height="8"/>
+<text class="ht" x="375.0" y="108">ACCOUNT</text>
+<text class="at pk" x="310" y="130">PK account_id</text>
+<text class="at fk" x="310" y="149">FK customer_id</text>
+<text class="at" x="310" y="168">balance</text>
+<text class="at" x="310" y="187">type</text>
+<rect class="en" x="540" y="90" width="150" height="110" rx="6"/>
+<rect class="hd" x="540" y="90" width="150" height="26" rx="6"/>
+<rect class="hd" x="540" y="108" width="150" height="8"/>
+<text class="ht" x="615.0" y="108">TXN</text>
+<text class="at pk" x="550" y="130">PK txn_id</text>
+<text class="at fk" x="550" y="149">FK account_id</text>
+<text class="at" x="550" y="168">amount</text>
+<text class="at" x="550" y="187">txn_date</text>
+</svg>

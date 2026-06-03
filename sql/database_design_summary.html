@@ -1,0 +1,1351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Database Design — Summary</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+</style>
+</head>
+<body>
+<h1 id="database-design-relationships-participation">Database Design — Relationships &amp; Participation</h1>
+<h2 id="1-relationships">1. Relationships</h2>
+<p>A <strong>relationship</strong> is an association between two or more entities (tables). In an ER diagram it's drawn as a diamond connecting entities.</p>
+<p>Example: <code>STUDENT</code> <em>enrolls in</em> <code>COURSE</code>.</p>
+<h3 id="cardinality-relationship-types">Cardinality (relationship types)</h3>
+<p>Cardinality describes <strong>how many</strong> instances of one entity relate to another.</p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Meaning</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>One-to-One (1:1)</strong></td>
+<td>One row in A relates to at most one row in B</td>
+<td>One <code>PERSON</code> has one <code>PASSPORT</code></td>
+</tr>
+<tr>
+<td><strong>One-to-Many (1:N)</strong></td>
+<td>One row in A relates to many rows in B</td>
+<td>One <code>DEPARTMENT</code> has many <code>EMPLOYEES</code></td>
+</tr>
+<tr>
+<td><strong>Many-to-Many (M:N)</strong></td>
+<td>Many rows in A relate to many rows in B</td>
+<td>Many <code>STUDENTS</code> take many <code>COURSES</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>M:N relationships are implemented with a <strong>junction (bridge) table</strong> holding the two foreign keys.</p>
+</blockquote>
+<h3 id="diagram-cardinality-types">Diagram — Cardinality types</h3>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 460" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .ent{fill:#e8f0fe;stroke:#1a73e8;stroke-width:2;}
+    .rel{fill:#fef7e0;stroke:#f9ab00;stroke-width:2;}
+    .lbl{font-size:15px;fill:#202124;text-anchor:middle;font-weight:600;}
+    .card{font-size:14px;fill:#5f6368;text-anchor:middle;}
+    .ln{stroke:#5f6368;stroke-width:1.5;}
+    .title{font-size:15px;fill:#1a73e8;font-weight:700;}
+  </style>
+
+  <!-- 1:1 -->
+  <text x="20" y="40" class="title">One-to-One (1:1)</text>
+  <rect class="ent" x="20" y="55" width="120" height="48" rx="6"/>
+  <text class="lbl" x="80" y="84">PERSON</text>
+  <line class="ln" x1="140" y1="79" x2="240" y2="79"/>
+  <text class="card" x="155" y="70">1</text>
+  <polygon class="rel" points="240,79 290,55 340,79 290,103"/>
+  <text class="lbl" x="290" y="84" font-size="12">has</text>
+  <line class="ln" x1="340" y1="79" x2="440" y2="79"/>
+  <text class="card" x="425" y="70">1</text>
+  <rect class="ent" x="440" y="55" width="130" height="48" rx="6"/>
+  <text class="lbl" x="505" y="84">PASSPORT</text>
+
+  <!-- 1:N -->
+  <text x="20" y="180" class="title">One-to-Many (1:N)</text>
+  <rect class="ent" x="20" y="195" width="140" height="48" rx="6"/>
+  <text class="lbl" x="90" y="224">DEPARTMENT</text>
+  <line class="ln" x1="160" y1="219" x2="250" y2="219"/>
+  <text class="card" x="175" y="210">1</text>
+  <polygon class="rel" points="250,219 300,195 350,219 300,243"/>
+  <text class="lbl" x="300" y="223" font-size="12">has</text>
+  <line class="ln" x1="350" y1="219" x2="440" y2="219"/>
+  <text class="card" x="425" y="210">N</text>
+  <rect class="ent" x="440" y="195" width="140" height="48" rx="6"/>
+  <text class="lbl" x="510" y="224">EMPLOYEE</text>
+
+  <!-- M:N -->
+  <text x="20" y="320" class="title">Many-to-Many (M:N)</text>
+  <rect class="ent" x="20" y="335" width="120" height="48" rx="6"/>
+  <text class="lbl" x="80" y="364">STUDENT</text>
+  <line class="ln" x1="140" y1="359" x2="240" y2="359"/>
+  <text class="card" x="155" y="350">M</text>
+  <polygon class="rel" points="240,359 295,335 350,359 295,383"/>
+  <text class="lbl" x="295" y="363" font-size="12">enrolls</text>
+  <line class="ln" x1="350" y1="359" x2="450" y2="359"/>
+  <text class="card" x="435" y="350">N</text>
+  <rect class="ent" x="450" y="335" width="120" height="48" rx="6"/>
+  <text class="lbl" x="510" y="364">COURSE</text>
+</svg>
+</div>
+
+<hr />
+<h2 id="2-participation-constraints">2. Participation Constraints</h2>
+<p>Participation answers: <strong>must every instance of an entity take part in the relationship, or is it optional?</strong></p>
+<h3 id="total-participation-mandatory">Total Participation (mandatory)</h3>
+<p>Every instance of the entity <strong>must</strong> participate in the relationship. There can be no row without a matching relationship.</p>
+<ul>
+<li>Drawn as a <strong>double line</strong> between the entity and the relationship.</li>
+<li>"At least one" is required.</li>
+</ul>
+<p><strong>Example:</strong> Every <code>EMPLOYEE</code> must work in a <code>DEPARTMENT</code>. An employee cannot exist without a department → <code>EMPLOYEE</code> has total participation.</p>
+<h3 id="partial-participation-optional">Partial Participation (optional)</h3>
+<p>Some instances <strong>may or may not</strong> participate in the relationship.</p>
+<ul>
+<li>Drawn as a <strong>single line</strong>.</li>
+<li>Participation is optional ("zero or more").</li>
+</ul>
+<p><strong>Example:</strong> Not every <code>DEPARTMENT</code> is managed by an employee at all times → <code>DEPARTMENT</code> has partial participation in the <em>manages</em> relationship.</p>
+<h3 id="diagram-total-vs-partial-notation">Diagram — Total vs Partial notation</h3>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .ent{fill:#e8f0fe;stroke:#1a73e8;stroke-width:2;}
+    .rel{fill:#fef7e0;stroke:#f9ab00;stroke-width:2;}
+    .lbl{font-size:14px;fill:#202124;text-anchor:middle;font-weight:600;}
+    .ln{stroke:#5f6368;stroke-width:1.5;}
+    .title{font-size:15px;fill:#1a73e8;font-weight:700;}
+    .note{font-size:12px;fill:#5f6368;text-anchor:middle;}
+  </style>
+
+  <!-- TOTAL -->
+  <text x="20" y="40" class="title">Total Participation — double line (mandatory)</text>
+  <rect class="ent" x="30" y="60" width="130" height="48" rx="6"/>
+  <text class="lbl" x="95" y="89">EMPLOYEE</text>
+  <!-- double line -->
+  <line class="ln" x1="160" y1="80" x2="270" y2="80"/>
+  <line class="ln" x1="160" y1="88" x2="270" y2="88"/>
+  <polygon class="rel" points="270,84 325,60 380,84 325,108"/>
+  <text class="lbl" x="325" y="88" font-size="11">works in</text>
+  <line class="ln" x1="380" y1="84" x2="490" y2="84"/>
+  <rect class="ent" x="490" y="60" width="150" height="48" rx="6"/>
+  <text class="lbl" x="565" y="89">DEPARTMENT</text>
+  <text class="note" x="95" y="130">every employee MUST have a dept</text>
+
+  <!-- PARTIAL -->
+  <text x="20" y="220" class="title">Partial Participation — single line (optional)</text>
+  <rect class="ent" x="30" y="240" width="150" height="48" rx="6"/>
+  <text class="lbl" x="105" y="269">DEPARTMENT</text>
+  <line class="ln" x1="180" y1="264" x2="290" y2="264"/>
+  <polygon class="rel" points="290,264 345,240 400,264 345,288"/>
+  <text class="lbl" x="345" y="268" font-size="11">manages</text>
+  <line class="ln" x1="400" y1="264" x2="510" y2="264"/>
+  <rect class="ent" x="510" y="240" width="130" height="48" rx="6"/>
+  <text class="lbl" x="575" y="269">EMPLOYEE</text>
+  <text class="note" x="105" y="310">a dept MAY have no manager</text>
+</svg>
+</div>
+
+<hr />
+<h2 id="3-total-vs-partial-side-by-side">3. Total vs Partial — Side by Side</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Total Participation</th>
+<th>Partial Participation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Meaning</strong></td>
+<td>Every instance must participate</td>
+<td>Participation is optional</td>
+</tr>
+<tr>
+<td><strong>Minimum</strong></td>
+<td>At least one (1)</td>
+<td>Zero (0) allowed</td>
+</tr>
+<tr>
+<td><strong>Notation</strong></td>
+<td>Double line <code>=</code></td>
+<td>Single line <code>—</code></td>
+</tr>
+<tr>
+<td><strong>Keyword</strong></td>
+<td>Mandatory</td>
+<td>Optional</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="4-keys">4. Keys</h2>
+<p>A <strong>key</strong> is an attribute (or set of attributes) used to uniquely identify a row in a table.</p>
+<h3 id="super-key">Super Key</h3>
+<p>Any attribute or <strong>set of attributes that uniquely identifies a row</strong> — even if it contains extra, unnecessary attributes.</p>
+<ul>
+<li>Example: in <code>STUDENT(id, email, name)</code>, these are all super keys: <code>{id}</code>, <code>{id, name}</code>, <code>{email, name}</code>, <code>{id, email, name}</code>.</li>
+<li>A super key is <strong>not necessarily minimal</strong> — it may include redundant attributes (e.g. <code>{id, name}</code> still identifies the row, but <code>name</code> is not needed).</li>
+</ul>
+<h3 id="candidate-key">Candidate Key</h3>
+<p>A super key that is <strong>minimal</strong> — no attribute can be removed without losing uniqueness.</p>
+<ul>
+<li>Example: <code>{id}</code> and <code>{email}</code> are candidate keys (each alone is enough).</li>
+<li><code>{id, name}</code> is <strong>not</strong> a candidate key, because <code>name</code> is redundant → it's only a super key.</li>
+<li>A table can have <strong>several</strong> candidate keys. One is chosen as the <strong>primary key</strong>; the rest are <em>alternate keys</em>.</li>
+</ul>
+<blockquote>
+<p><strong>Super key vs candidate key:</strong> every candidate key is a super key, but not every super key is a candidate key. Candidate keys are the <em>minimal</em> super keys.</p>
+</blockquote>
+<h3 id="natural-key">Natural Key</h3>
+<p>A key formed from <strong>real-world, meaningful data</strong> that already exists in the entity.</p>
+<ul>
+<li>Examples: email address, national ID number, ISBN, country code.</li>
+<li>Pros: meaningful, no extra column needed.</li>
+<li>Cons: can change (people change email/name), may be large, or not always unique/available.</li>
+</ul>
+<h3 id="surrogate-key">Surrogate Key</h3>
+<p>An <strong>artificial, system-generated</strong> key with no business meaning, created just to identify rows.</p>
+<ul>
+<li>Examples: auto-increment <code>id</code>, UUID/GUID.</li>
+<li>Pros: never changes, always unique, compact, independent of business data.</li>
+<li>Cons: meaningless to humans, requires an extra column.</li>
+</ul>
+<blockquote>
+<p>Many designs use a <strong>surrogate key as the primary key</strong> while keeping a natural key (like email) as a <em>unique</em> constraint.</p>
+</blockquote>
+<h3 id="foreign-key">Foreign Key</h3>
+<p>An attribute (or set) in one table that <strong>refers to the primary key of another table</strong>. It links the two tables and enforces <strong>referential integrity</strong> — you can't reference a row that doesn't exist.</p>
+<ul>
+<li>Example: <code>ORDER(id, customer_id, ...)</code> where <code>customer_id</code> is a foreign key pointing to <code>CUSTOMER(id)</code>.</li>
+<li>The value must either match an existing primary key in the referenced table, or be <code>NULL</code> (if optional).</li>
+<li>This is how relationships (1:N, M:N) are physically implemented in tables.</li>
+<li>Actions like <code>ON DELETE CASCADE</code> / <code>ON DELETE SET NULL</code> control what happens to child rows when the parent is deleted.</li>
+</ul>
+<p><strong>CASCADE</strong> makes the database <em>automatically propagate</em> a parent change to its children, so no orphaned references remain:</p>
+<ul>
+<li><code>ON DELETE CASCADE</code> — delete the parent → its children are deleted too (delete a <code>CUSTOMER</code> → delete their <code>ORDERS</code>).</li>
+<li><code>ON UPDATE CASCADE</code> — change the parent's PK → the children's FK is updated to match.</li>
+</ul>
+<pre><code class="language-sql">FOREIGN KEY (customer_id) REFERENCES CUSTOMER(id)
+    ON DELETE CASCADE
+    ON UPDATE CASCADE;
+</code></pre>
+<blockquote>
+<p>Use <code>CASCADE</code> only where children can't exist without the parent; otherwise prefer <code>SET NULL</code> (orphan safely) or <code>RESTRICT</code> (block the delete). See Section 10 for the full list of referential actions.</p>
+<p><strong>Primary key vs foreign key:</strong> the primary key identifies rows <em>within</em> its own table; the foreign key <em>links</em> to the primary key of another table.</p>
+</blockquote>
+<h3 id="keys-at-a-glance">Keys at a Glance</h3>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Minimal?</th>
+<th>From real data?</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Super key</strong></td>
+<td>No (may have extras)</td>
+<td>Either</td>
+<td>Uniquely identifies, possibly with redundant attributes</td>
+</tr>
+<tr>
+<td><strong>Candidate key</strong></td>
+<td>Yes</td>
+<td>Either</td>
+<td>Minimal super key; PK is chosen from these</td>
+</tr>
+<tr>
+<td><strong>Natural key</strong></td>
+<td>Usually</td>
+<td>Yes</td>
+<td>Meaningful but can change</td>
+</tr>
+<tr>
+<td><strong>Surrogate key</strong></td>
+<td>Yes</td>
+<td>No</td>
+<td>Generated (e.g. auto-id, UUID); stable</td>
+</tr>
+<tr>
+<td><strong>Foreign key</strong></td>
+<td>—</td>
+<td>—</td>
+<td>Points to another table's PK; enforces referential integrity</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="5-mapping-an-er-diagram-into-tables">5. Mapping an ER Diagram into Tables</h2>
+<p>Mapping (logical design) is the process of converting an ER diagram into relational <strong>tables</strong> with primary keys (PK) and foreign keys (FK). The standard algorithm has <strong>7 steps</strong>, each handling a specific ER construct.</p>
+<blockquote>
+<p><strong>Notation used below:</strong> <code>TABLE(PK, attr, _FK→OTHER_)</code>. Underlined-style <code>_FK_</code> marks a foreign key, <strong>bold</strong> marks the primary key.</p>
+</blockquote>
+<h3 id="deep-dive-how-mapping-actually-works">Deep Dive — How Mapping Actually Works</h3>
+<p>Before the worked example, understand the <strong>principles</strong> behind every rule. The relational model only has tables, columns, primary keys, and foreign keys — so every ER concept must be expressed using just those building blocks.</p>
+<p><strong>1. Entities become tables, attributes become columns.</strong>
+An entity is a "thing" with properties; a table is rows of those things. So each entity type → one table, and each of its attributes → one column. Each row = one instance of the entity.</p>
+<p><strong>2. Every table needs a primary key.</strong>
+A relational table must be able to identify each row uniquely. So mapping always assigns a PK — either a key that already exists in the entity (natural/candidate key) or a generated surrogate key.</p>
+<p><strong>3. The relational model is "flat" — no nesting allowed.</strong>
+A table cell holds <strong>one atomic value</strong>. That single rule explains two mappings:
+- A <strong>composite</strong> attribute (address = street+city+zip) can't be stored as one nested cell, so it is <em>flattened</em> into separate columns.
+- A <strong>multivalued</strong> attribute (an employee with several phones) can't put many values in one cell, so it is <em>pulled out</em> into its own table with one row per value.</p>
+<p><strong>4. Relationships are expressed only through matching key values (foreign keys).</strong>
+Tables have no "links" or pointers — the only way to connect two tables is to <strong>repeat one table's primary key as a column in another</strong> (a foreign key). To decide <em>where</em> the FK goes, ask <strong>"how many?"</strong> (cardinality):
+- <strong>1:N</strong> — the "one" side's PK is copied into the "many" side, because each "many" row points to exactly one parent. (You can't go the other way: a single cell can't hold many parent keys.)
+- <strong>1:1</strong> — same idea, but the FK can live on either side; you choose the side with <strong>total participation</strong> so the column is never NULL, and add <code>UNIQUE</code> to stop it becoming 1:N.
+- <strong>M:N</strong> — neither side can hold the other's key in a single cell (both sides have "many"), so you <strong>must create a third table</strong> (a junction/bridge) whose rows pair the two keys. This is also where relationship attributes (like <code>hours</code>) live, because they belong to the <em>pairing</em>, not to either entity.</p>
+<p><strong>5. Participation decides NULL vs NOT NULL.</strong>
+- <strong>Total</strong> participation = the entity <em>must</em> be in the relationship → the FK is <code>NOT NULL</code>.
+- <strong>Partial</strong> participation = optional → the FK <em>may</em> be NULL.</p>
+<p><strong>6. Weak entities borrow their identity.</strong>
+A weak entity can't be identified on its own, so its PK = <strong>its own partial key + the owner's primary key</strong>, and the owner's PK is added as a FK (usually with <code>ON DELETE CASCADE</code>).</p>
+<p><strong>In short:</strong> count the relationship (1:1 / 1:N / M:N) to decide FK placement or a new table; check participation to decide NULL/NOT NULL; flatten composites; break out multivalued attributes and M:N relationships into their own tables. The 7 steps below are just these principles applied construct-by-construct.</p>
+<hr />
+<h3 id="the-running-use-case">The Running Use Case</h3>
+<p>We map a small <strong>Company</strong> schema that touches every rule:</p>
+<ul>
+<li><code>EMPLOYEE</code> (strong entity): ssn, name, salary, birthdate</li>
+<li><code>DEPARTMENT</code> (strong entity): dnumber, dname</li>
+<li><code>PROJECT</code> (strong entity): pnumber, pname</li>
+<li><code>DEPENDENT</code> (weak entity of EMPLOYEE): name, relationship</li>
+<li>Relationships:</li>
+<li><code>WORKS_FOR</code> — EMPLOYEE <strong>N:1</strong> DEPARTMENT, employee total participation</li>
+<li><code>MANAGES</code> — EMPLOYEE <strong>1:1</strong> DEPARTMENT (each dept has one manager)</li>
+<li><code>WORKS_ON</code> — EMPLOYEE <strong>M:N</strong> PROJECT, with attribute <code>hours</code></li>
+<li><code>DEPENDENTS_OF</code> — EMPLOYEE <strong>1:N</strong> DEPENDENT (identifying)</li>
+<li><code>EMPLOYEE</code> has a <strong>multivalued</strong> attribute <code>phone</code> and a <strong>composite</strong> attribute <code>address(street, city, zip)</code>.</li>
+</ul>
+<hr />
+<h3 id="step-1-strong-regular-entities">Step 1 — Strong (Regular) Entities</h3>
+<p>For each strong entity, create a table. Include all <strong>simple</strong> attributes. Choose a primary key.</p>
+<ul>
+<li><strong>Composite attribute</strong> → flatten into its simple parts (store the leaves, not the parent).</li>
+<li><strong>Multivalued attribute</strong> → do <strong>not</strong> put it here; it gets its own table in Step 6.</li>
+</ul>
+<pre><code>EMPLOYEE(**ssn**, name, salary, birthdate, street, city, zip)
+DEPARTMENT(**dnumber**, dname)
+PROJECT(**pnumber**, pname)
+</code></pre>
+<p><code>address</code> became <code>street, city, zip</code>. <code>phone</code> (multivalued) is deferred.</p>
+<h3 id="step-2-weak-entities">Step 2 — Weak Entities</h3>
+<p>For each weak entity, create a table including its attributes <strong>plus the primary key of its owner (identifying) entity as a foreign key</strong>. The PK of the weak entity = its <strong>partial key + the owner's PK</strong> (a composite key).</p>
+<pre><code>DEPENDENT(**_essn→EMPLOYEE_**, **name**, relationship)
+</code></pre>
+<p>Here the PK is <code>(essn, name)</code>. <code>ON DELETE CASCADE</code> is typical — delete the employee, delete their dependents.</p>
+<h3 id="step-3-11-relationships">Step 3 — 1:1 Relationships</h3>
+<p>Three options; the <strong>foreign-key approach</strong> is usual. Put the FK on the side with <strong>total participation</strong> (so it's never NULL).</p>
+<ul>
+<li><code>MANAGES</code> is 1:1; the department always has a manager (total on DEPARTMENT side), so put the FK in <code>DEPARTMENT</code>:</li>
+</ul>
+<pre><code>DEPARTMENT(**dnumber**, dname, _mgr_ssn→EMPLOYEE_)
+</code></pre>
+<p>Add <code>UNIQUE</code> on <code>mgr_ssn</code> to enforce the 1:1.</p>
+<h3 id="step-4-1n-relationships">Step 4 — 1:N Relationships</h3>
+<p>Put the <strong>primary key of the "1" side</strong> as a foreign key in the table on the <strong>"N" side</strong>. Any relationship attributes also go on the N side.</p>
+<ul>
+<li><code>WORKS_FOR</code> is N:1 (many employees, one dept), so add the dept FK to <code>EMPLOYEE</code>:</li>
+</ul>
+<pre><code>EMPLOYEE(**ssn**, name, salary, birthdate, street, city, zip, _dno→DEPARTMENT_)
+</code></pre>
+<p>Because employee participation is <strong>total</strong>, <code>dno</code> is declared <code>NOT NULL</code>. (Partial participation → the FK is allowed to be NULL.)</p>
+<h3 id="step-5-mn-relationships">Step 5 — M:N Relationships</h3>
+<p>Create a <strong>new junction (bridge) table</strong>. Its primary key is the <strong>combination of both entities' primary keys</strong>, and it stores any <strong>relationship attributes</strong>.</p>
+<ul>
+<li><code>WORKS_ON</code> (employee M:N project, with <code>hours</code>):</li>
+</ul>
+<pre><code>WORKS_ON(**_essn→EMPLOYEE_**, **_pno→PROJECT_**, hours)
+</code></pre>
+<p>PK = <code>(essn, pno)</code>. This is the only way to represent M:N in relational tables — you cannot use a single FK column.</p>
+<h3 id="step-6-multivalued-attributes">Step 6 — Multivalued Attributes</h3>
+<p>Create a <strong>separate table</strong> for each multivalued attribute. It contains the attribute plus the owner's PK as a FK; the PK is the <strong>combination of both</strong>.</p>
+<pre><code>EMP_PHONE(**_essn→EMPLOYEE_**, **phone**)
+</code></pre>
+<p>PK = <code>(essn, phone)</code>, so one employee can have many phones.</p>
+<h3 id="step-7-n-ary-relationships-degree-2">Step 7 — N-ary Relationships (degree &gt; 2)</h3>
+<p>For a relationship connecting <strong>three or more</strong> entities, create a table containing the <strong>PK of each participating entity</strong> (as FKs) plus any relationship attributes. The PK is normally the combination of all participating FKs.</p>
+<pre><code>SUPPLY(**_supplier_id→SUPPLIER_**, **_part_id→PART_**, **_project_id→PROJECT_**, quantity)
+</code></pre>
+<hr />
+<h3 id="bonus-mapping-specialization-generalization-isa">(Bonus) Mapping Specialization / Generalization (ISA)</h3>
+<p>When an entity has subclasses (e.g. <code>EMPLOYEE</code> → <code>SECRETARY</code>, <code>ENGINEER</code>), common options:</p>
+<ol>
+<li><strong>One table per subclass + superclass table</strong> — each subclass table holds subclass attributes + FK to the superclass PK. Most flexible.</li>
+<li><strong>Single table (one big table)</strong> — all attributes in one table with a <code>type</code> discriminator column; unused columns are NULL. Fast, but sparse.</li>
+<li><strong>Subclass tables only</strong> — superclass attributes copied into each subclass table. Works only for total, disjoint specialization.</li>
+</ol>
+<hr />
+<h3 id="final-mapped-schema-the-full-use-case">Final Mapped Schema (the full use case)</h3>
+<pre><code>EMPLOYEE(**ssn**, name, salary, birthdate, street, city, zip, _dno→DEPARTMENT_ NOT NULL)
+DEPARTMENT(**dnumber**, dname, _mgr_ssn→EMPLOYEE_ UNIQUE)
+PROJECT(**pnumber**, pname)
+DEPENDENT(**_essn→EMPLOYEE_**, **name**, relationship)
+WORKS_ON(**_essn→EMPLOYEE_**, **_pno→PROJECT_**, hours)
+EMP_PHONE(**_essn→EMPLOYEE_**, **phone**)
+</code></pre>
+<h3 id="mapping-rules-cheat-sheet">Mapping Rules — Cheat Sheet</h3>
+<table>
+<thead>
+<tr>
+<th>ER construct</th>
+<th>What to do</th>
+<th>Where the FK / PK goes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Strong entity</td>
+<td>New table</td>
+<td>Choose a PK; flatten composite attrs</td>
+</tr>
+<tr>
+<td>Weak entity</td>
+<td>New table + owner's PK</td>
+<td>PK = partial key + owner PK</td>
+</tr>
+<tr>
+<td>1:1</td>
+<td>FK on one side</td>
+<td>Side with <strong>total</strong> participation; add <code>UNIQUE</code></td>
+</tr>
+<tr>
+<td>1:N</td>
+<td>FK on the <strong>N</strong> side</td>
+<td>"1" side PK becomes FK on "N" side</td>
+</tr>
+<tr>
+<td>M:N</td>
+<td>New junction table</td>
+<td>PK = both PKs + relationship attrs</td>
+</tr>
+<tr>
+<td>Multivalued attr</td>
+<td>New table</td>
+<td>PK = owner PK + the attribute</td>
+</tr>
+<tr>
+<td>N-ary (≥3)</td>
+<td>New table</td>
+<td>PK = all participating PKs + attrs</td>
+</tr>
+<tr>
+<td>Composite attr</td>
+<td>No new table</td>
+<td>Store the simple sub-parts as columns</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="6-joins">6. Joins</h2>
+<p>Mapping splits data across many tables (Section 5), so a <strong>join</strong> recombines them by matching a <strong>foreign key</strong> to a <strong>primary key</strong>. The join condition is usually <code>ON child.fk = parent.pk</code>.</p>
+<h3 id="sample-data">Sample Data</h3>
+<p><code>EMPLOYEE</code></p>
+<table>
+<thead>
+<tr>
+<th>ssn</th>
+<th>name</th>
+<th>dno</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Sara</td>
+<td>10</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Omar</td>
+<td>20</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Lina</td>
+<td>NULL</td>
+</tr>
+</tbody>
+</table>
+<p><code>DEPARTMENT</code></p>
+<table>
+<thead>
+<tr>
+<th>dnumber</th>
+<th>dname</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>10</td>
+<td>Sales</td>
+</tr>
+<tr>
+<td>20</td>
+<td>IT</td>
+</tr>
+<tr>
+<td>30</td>
+<td>HR</td>
+</tr>
+</tbody>
+</table>
+<p>Note: Lina has no department (<code>dno = NULL</code>); HR (30) has no employees. These edge rows reveal how each join behaves.</p>
+<h3 id="diagram-join-types">Diagram — Join Types</h3>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .ring{fill:none;stroke:#5f6368;stroke-width:2;}
+    .fillA{fill:#1a73e8;fill-opacity:0.35;}
+    .fillB{fill:#1a73e8;fill-opacity:0.35;}
+    .name{font-size:13px;fill:#5f6368;text-anchor:middle;}
+    .title{font-size:15px;fill:#1a73e8;font-weight:700;text-anchor:middle;}
+  </style>
+  <defs>
+    <clipPath id="cL"><circle cx="0" cy="0" r="42"/></clipPath>
+  </defs>
+
+  <!-- INNER JOIN -->
+  <g transform="translate(120,70)">
+    <text class="title" x="0" y="-50">INNER JOIN</text>
+    <!-- intersection fill: right side of A circle clipped by B -->
+    <circle class="fillA" cx="20" cy="0" r="42" clip-path="url(#cInnerB)"/>
+    <clipPath id="cInnerB"><circle cx="-20" cy="0" r="42"/></clipPath>
+    <circle class="ring" cx="-20" cy="0" r="42"/>
+    <circle class="ring" cx="20" cy="0" r="42"/>
+    <text class="name" x="-45" y="60">A</text>
+    <text class="name" x="45" y="60">B</text>
+  </g>
+
+  <!-- LEFT JOIN -->
+  <g transform="translate(360,70)">
+    <text class="title" x="0" y="-50">LEFT JOIN</text>
+    <circle class="fillA" cx="-20" cy="0" r="42"/>
+    <circle class="ring" cx="-20" cy="0" r="42"/>
+    <circle class="ring" cx="20" cy="0" r="42"/>
+    <text class="name" x="-45" y="60">A</text>
+    <text class="name" x="45" y="60">B</text>
+  </g>
+
+  <!-- RIGHT JOIN -->
+  <g transform="translate(600,70)">
+    <text class="title" x="0" y="-50">RIGHT JOIN</text>
+    <circle class="fillB" cx="20" cy="0" r="42"/>
+    <circle class="ring" cx="-20" cy="0" r="42"/>
+    <circle class="ring" cx="20" cy="0" r="42"/>
+    <text class="name" x="-45" y="60">A</text>
+    <text class="name" x="45" y="60">B</text>
+  </g>
+
+  <!-- FULL OUTER JOIN -->
+  <g transform="translate(120,280)">
+    <text class="title" x="0" y="-50">FULL OUTER JOIN</text>
+    <circle class="fillA" cx="-20" cy="0" r="42"/>
+    <circle class="fillB" cx="20" cy="0" r="42"/>
+    <circle class="ring" cx="-20" cy="0" r="42"/>
+    <circle class="ring" cx="20" cy="0" r="42"/>
+    <text class="name" x="-45" y="60">A</text>
+    <text class="name" x="45" y="60">B</text>
+  </g>
+
+  <!-- LEFT ONLY -->
+  <g transform="translate(360,280)">
+    <text class="title" x="0" y="-50">LEFT ONLY</text>
+    <clipPath id="cRightB"><circle cx="20" cy="0" r="42"/></clipPath>
+    <circle class="fillA" cx="-20" cy="0" r="42"/>
+    <circle cx="-20" cy="0" r="42" fill="white" clip-path="url(#cRightB)"/>
+    <circle class="ring" cx="-20" cy="0" r="42"/>
+    <circle class="ring" cx="20" cy="0" r="42"/>
+    <text class="name" x="-45" y="60">A</text>
+    <text class="name" x="45" y="60">B</text>
+  </g>
+
+  <!-- CROSS JOIN -->
+  <g transform="translate(600,280)">
+    <text class="title" x="0" y="-50">CROSS JOIN</text>
+    <text x="0" y="-5" font-size="12" fill="#5f6368" text-anchor="middle">every row of A</text>
+    <text x="0" y="14" font-size="12" fill="#5f6368" text-anchor="middle">× every row of B</text>
+    <text x="0" y="40" font-size="12" fill="#5f6368" text-anchor="middle">(Cartesian product)</text>
+  </g>
+</svg>
+</div>
+
+<h3 id="inner-join-only-matching-rows">INNER JOIN — only matching rows</h3>
+<p>Returns rows that have a match on <strong>both</strong> sides.</p>
+<pre><code class="language-sql">SELECT e.name, d.dname
+FROM EMPLOYEE e
+INNER JOIN DEPARTMENT d ON e.dno = d.dnumber;
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>name</th>
+<th>dname</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sara</td>
+<td>Sales</td>
+</tr>
+<tr>
+<td>Omar</td>
+<td>IT</td>
+</tr>
+</tbody>
+</table>
+<p>Lina (no dept) and HR (no employees) are <strong>excluded</strong>.</p>
+<h3 id="left-join-all-left-rows-matches">LEFT JOIN — all left rows + matches</h3>
+<p>Keeps <strong>every</strong> row of the left table; fills <code>NULL</code> where the right has no match.</p>
+<pre><code class="language-sql">SELECT e.name, d.dname
+FROM EMPLOYEE e
+LEFT JOIN DEPARTMENT d ON e.dno = d.dnumber;
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>name</th>
+<th>dname</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sara</td>
+<td>Sales</td>
+</tr>
+<tr>
+<td>Omar</td>
+<td>IT</td>
+</tr>
+<tr>
+<td>Lina</td>
+<td>NULL</td>
+</tr>
+</tbody>
+</table>
+<p>Lina is kept even though she has no department.</p>
+<h3 id="right-join-all-right-rows-matches">RIGHT JOIN — all right rows + matches</h3>
+<p>Mirror of LEFT: keeps every row of the right table.</p>
+<pre><code class="language-sql">SELECT e.name, d.dname
+FROM EMPLOYEE e
+RIGHT JOIN DEPARTMENT d ON e.dno = d.dnumber;
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>name</th>
+<th>dname</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sara</td>
+<td>Sales</td>
+</tr>
+<tr>
+<td>Omar</td>
+<td>IT</td>
+</tr>
+<tr>
+<td>NULL</td>
+<td>HR</td>
+</tr>
+</tbody>
+</table>
+<p>HR is kept even though no employee works there.</p>
+<h3 id="full-outer-join-everything">FULL OUTER JOIN — everything</h3>
+<p>All rows from both tables; <code>NULL</code> filled on whichever side lacks a match.</p>
+<pre><code class="language-sql">SELECT e.name, d.dname
+FROM EMPLOYEE e
+FULL OUTER JOIN DEPARTMENT d ON e.dno = d.dnumber;
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>name</th>
+<th>dname</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sara</td>
+<td>Sales</td>
+</tr>
+<tr>
+<td>Omar</td>
+<td>IT</td>
+</tr>
+<tr>
+<td>Lina</td>
+<td>NULL</td>
+</tr>
+<tr>
+<td>NULL</td>
+<td>HR</td>
+</tr>
+</tbody>
+</table>
+<h3 id="cross-join-cartesian-product">CROSS JOIN — Cartesian product</h3>
+<p>Every row of A paired with every row of B (no <code>ON</code> condition). 3 employees × 3 departments = <strong>9 rows</strong>. Rarely used directly.</p>
+<pre><code class="language-sql">SELECT e.name, d.dname
+FROM EMPLOYEE e
+CROSS JOIN DEPARTMENT d;
+</code></pre>
+<h3 id="self-join-a-table-joined-to-itself">SELF JOIN — a table joined to itself</h3>
+<p>Used for hierarchies (e.g. employee → manager). Use aliases to treat one table as two.</p>
+<pre><code class="language-sql">SELECT e.name AS employee, m.name AS manager
+FROM EMPLOYEE e
+JOIN EMPLOYEE m ON e.manager_ssn = m.ssn;
+</code></pre>
+<h3 id="joins-cheat-sheet">Joins Cheat Sheet</h3>
+<table>
+<thead>
+<tr>
+<th>Join</th>
+<th>Keeps</th>
+<th>Use when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>INNER</strong></td>
+<td>Only matched rows</td>
+<td>You want only related records</td>
+</tr>
+<tr>
+<td><strong>LEFT</strong></td>
+<td>All left + matches</td>
+<td>Keep all of A, even unmatched</td>
+</tr>
+<tr>
+<td><strong>RIGHT</strong></td>
+<td>All right + matches</td>
+<td>Keep all of B, even unmatched</td>
+</tr>
+<tr>
+<td><strong>FULL OUTER</strong></td>
+<td>All rows, both sides</td>
+<td>Keep everything; see all gaps</td>
+</tr>
+<tr>
+<td><strong>CROSS</strong></td>
+<td>Every combination</td>
+<td>Generate all pairings (Cartesian)</td>
+</tr>
+<tr>
+<td><strong>SELF</strong></td>
+<td>Table joined to itself</td>
+<td>Hierarchies / comparing rows</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Tip:</strong> to find <em>unmatched</em> rows only (e.g. employees with no department), use a LEFT JOIN with <code>WHERE d.dnumber IS NULL</code>.</p>
+</blockquote>
+<hr />
+<h2 id="7-subqueries-deep-dive">7. Subqueries (Deep Dive)</h2>
+<p>A <strong>subquery</strong> is a <code>SELECT</code> nested inside another query. The inner query feeds a value, a list, or a virtual table to the outer query. It's the alternative to (and sometimes the complement of) a join, and it's how you ask questions that depend on the <em>result</em> of another question.</p>
+<blockquote>
+<p>All examples reuse the <code>EMPLOYEE(ssn, name, dno, salary)</code> and <code>DEPARTMENT(dnumber, dname)</code> tables from Section 6.</p>
+</blockquote>
+<h3 id="where-a-subquery-can-appear">Where a subquery can appear</h3>
+<ul>
+<li>In <code>WHERE</code> / <code>HAVING</code> — to filter against a computed value or list.</li>
+<li>In <code>FROM</code> — as a <em>derived table</em> (a temporary result set you query further).</li>
+<li>In <code>SELECT</code> — as a <em>scalar subquery</em> returning one value per row.</li>
+</ul>
+<h3 id="1-scalar-subquery-returns-exactly-one-value">1. Scalar subquery — returns exactly one value</h3>
+<p>Used where a single value is expected. Here we compare each salary to the company average.</p>
+<pre><code class="language-sql">SELECT name, salary
+FROM EMPLOYEE
+WHERE salary &gt; (SELECT AVG(salary) FROM EMPLOYEE);
+</code></pre>
+<p>The inner query returns one number; the outer query filters against it. If a scalar subquery returns more than one row, the database throws an error.</p>
+<h3 id="2-multi-row-subquery-in-not-in">2. Multi-row subquery — <code>IN</code> / <code>NOT IN</code></h3>
+<p>Returns a <strong>list</strong>; the outer query tests membership.</p>
+<pre><code class="language-sql">-- Employees who work in a department located in 'Cairo'
+SELECT name
+FROM EMPLOYEE
+WHERE dno IN (SELECT dnumber FROM DEPARTMENT WHERE city = 'Cairo');
+</code></pre>
+<blockquote>
+<p><strong>Trap:</strong> <code>NOT IN</code> with a list that contains <code>NULL</code> returns <em>no rows</em> — always filter <code>NULL</code>s out or use <code>NOT EXISTS</code>.</p>
+</blockquote>
+<h3 id="3-correlated-subquery-runs-once-per-outer-row">3. Correlated subquery — runs once per outer row</h3>
+<p>The inner query <strong>references a column from the outer query</strong>, so it can't run alone — it re-evaluates for each outer row. Powerful but slower.</p>
+<pre><code class="language-sql">-- Employees who earn more than the average in THEIR OWN department
+SELECT e.name, e.salary
+FROM EMPLOYEE e
+WHERE e.salary &gt; (SELECT AVG(s.salary)
+                  FROM EMPLOYEE s
+                  WHERE s.dno = e.dno);   -- e.dno links inner to outer
+</code></pre>
+<p>The <code>e.dno</code> reference makes it correlated: the inner average is recomputed per employee, against that employee's department.</p>
+<h3 id="4-exists-not-exists-test-for-presence">4. <code>EXISTS</code> / <code>NOT EXISTS</code> — test for presence</h3>
+<p>Returns true/false rather than values. Often the most efficient way to ask "does a related row exist?"</p>
+<pre><code class="language-sql">-- Departments that HAVE at least one employee
+SELECT d.dname
+FROM DEPARTMENT d
+WHERE EXISTS (SELECT 1 FROM EMPLOYEE e WHERE e.dno = d.dnumber);
+
+-- Departments with NO employees
+SELECT d.dname
+FROM DEPARTMENT d
+WHERE NOT EXISTS (SELECT 1 FROM EMPLOYEE e WHERE e.dno = d.dnumber);
+</code></pre>
+<h3 id="5-derived-table-subquery-in-from">5. Derived table — subquery in <code>FROM</code></h3>
+<p>Treat a subquery's result as a temporary table you can join or filter.</p>
+<pre><code class="language-sql">-- Average salary per department, then keep only the high-paying ones
+SELECT dept_avg.dno, dept_avg.avg_sal
+FROM (SELECT dno, AVG(salary) AS avg_sal
+      FROM EMPLOYEE
+      GROUP BY dno) AS dept_avg
+WHERE dept_avg.avg_sal &gt; 5000;
+</code></pre>
+<h3 id="subquery-vs-join-which-to-use">Subquery vs JOIN — which to use</h3>
+<table>
+<thead>
+<tr>
+<th>Use a <strong>subquery</strong> when</th>
+<th>Use a <strong>join</strong> when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>You need an aggregate to compare against (avg, max)</td>
+<td>You need columns from both tables in the output</td>
+</tr>
+<tr>
+<td>Testing existence/membership (<code>EXISTS</code>, <code>IN</code>)</td>
+<td>Combining rows for display</td>
+</tr>
+<tr>
+<td>The logic reads more clearly as "a question inside a question"</td>
+<td>Performance matters on large sets (joins often optimize better)</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Rule of thumb:</strong> if you only need rows from one table but the <em>condition</em> depends on another, a subquery is natural. If you need data <em>from</em> multiple tables in the result, use a join. Many subqueries with <code>IN</code>/<code>EXISTS</code> can be rewritten as joins, and the optimizer often treats them similarly.</p>
+</blockquote>
+<h3 id="subqueries-cheat-sheet">Subqueries Cheat Sheet</h3>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Returns</th>
+<th>Typical operator</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Scalar</strong></td>
+<td>One value</td>
+<td><code>=</code>, <code>&gt;</code>, <code>&lt;</code></td>
+</tr>
+<tr>
+<td><strong>Multi-row</strong></td>
+<td>A list</td>
+<td><code>IN</code>, <code>ANY</code>, <code>ALL</code></td>
+</tr>
+<tr>
+<td><strong>Correlated</strong></td>
+<td>Re-runs per outer row</td>
+<td>references outer column</td>
+</tr>
+<tr>
+<td><strong>EXISTS</strong></td>
+<td>Boolean</td>
+<td><code>EXISTS</code>, <code>NOT EXISTS</code></td>
+</tr>
+<tr>
+<td><strong>Derived table</strong></td>
+<td>A virtual table</td>
+<td>used in <code>FROM</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="8-aggregate-functions-deep-dive">8. Aggregate Functions (Deep Dive)</h2>
+<p>An <strong>aggregate function</strong> collapses <strong>many rows into a single summary value</strong>. Instead of returning individual rows, it computes one number across a set of rows. This is how you answer "how many?", "what's the total?", "what's the average?".</p>
+<blockquote>
+<p>Examples use <code>EMPLOYEE(ssn, name, dno, salary)</code> from earlier sections.</p>
+</blockquote>
+<h3 id="the-five-core-aggregates">The five core aggregates</h3>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>Returns</th>
+<th>Real-world question</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>COUNT()</code></td>
+<td>Number of rows</td>
+<td>"How many employees do we have?"</td>
+</tr>
+<tr>
+<td><code>SUM()</code></td>
+<td>Total of a numeric column</td>
+<td>"What's our total payroll?"</td>
+</tr>
+<tr>
+<td><code>AVG()</code></td>
+<td>Average value</td>
+<td>"What's the average salary?"</td>
+</tr>
+<tr>
+<td><code>MIN()</code></td>
+<td>Smallest value</td>
+<td>"What's the lowest salary?"</td>
+</tr>
+<tr>
+<td><code>MAX()</code></td>
+<td>Largest value</td>
+<td>"Who earns the most?"</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-sql">SELECT COUNT(*)      AS headcount,
+       SUM(salary)   AS total_payroll,
+       AVG(salary)   AS avg_salary,
+       MIN(salary)   AS lowest,
+       MAX(salary)   AS highest
+FROM EMPLOYEE;
+</code></pre>
+<h3 id="three-things-that-trip-people-up">Three things that trip people up</h3>
+<p><strong>1. <code>NULL</code> is ignored by aggregates (except <code>COUNT(*)</code>).</strong>
+- <code>COUNT(*)</code> counts every row, including those with NULLs.
+- <code>COUNT(dno)</code> counts only rows where <code>dno</code> is <strong>not</strong> NULL.
+- <code>AVG(salary)</code> averages only non-NULL salaries — it does <strong>not</strong> treat NULL as zero.</p>
+<pre><code class="language-sql">SELECT COUNT(*)   AS all_rows,      -- counts Lina too
+       COUNT(dno) AS with_dept      -- excludes Lina (dno = NULL)
+FROM EMPLOYEE;
+</code></pre>
+<p><strong>2. <code>COUNT(DISTINCT ...)</code> removes duplicates.</strong></p>
+<pre><code class="language-sql">-- How many DIFFERENT departments actually have employees?
+SELECT COUNT(DISTINCT dno) AS active_depts FROM EMPLOYEE;
+</code></pre>
+<p><strong>3. You can't mix an aggregate with a plain column</strong> unless that column is in <code>GROUP BY</code> (see next section). <code>SELECT name, AVG(salary)</code> without grouping is an error.</p>
+<hr />
+<h2 id="9-grouping-group-by-having-deep-dive">9. Grouping — <code>GROUP BY</code> &amp; <code>HAVING</code> (Deep Dive)</h2>
+<p><code>GROUP BY</code> splits rows into <strong>buckets</strong> that share a value, then applies an aggregate <strong>per bucket</strong> instead of over the whole table. This turns "average salary" into "average salary <em>per department</em>".</p>
+<h3 id="basic-grouping">Basic grouping</h3>
+<pre><code class="language-sql">-- Average salary and headcount, per department
+SELECT dno,
+       COUNT(*)     AS headcount,
+       AVG(salary)  AS avg_salary
+FROM EMPLOYEE
+GROUP BY dno;
+</code></pre>
+<p>Every column in the <code>SELECT</code> must either be <strong>in the <code>GROUP BY</code></strong> or <strong>wrapped in an aggregate</strong>. That's the golden rule of grouping.</p>
+<h3 id="where-vs-having-the-key-distinction"><code>WHERE</code> vs <code>HAVING</code> — the key distinction</h3>
+<ul>
+<li><strong><code>WHERE</code></strong> filters <strong>individual rows</strong> <em>before</em> grouping.</li>
+<li><strong><code>HAVING</code></strong> filters <strong>groups</strong> <em>after</em> the aggregate is computed.</li>
+</ul>
+<pre><code class="language-sql">-- Departments whose AVERAGE salary exceeds 5000,
+-- considering only full-time employees
+SELECT dno, AVG(salary) AS avg_salary
+FROM EMPLOYEE
+WHERE status = 'full_time'      -- row filter, runs first
+GROUP BY dno
+HAVING AVG(salary) &gt; 5000;      -- group filter, runs after
+</code></pre>
+<blockquote>
+<p>You <strong>cannot</strong> put an aggregate in <code>WHERE</code> (<code>WHERE AVG(salary) &gt; 5000</code> is invalid) — aggregates don't exist yet at the row-filter stage. Use <code>HAVING</code>.</p>
+</blockquote>
+<h3 id="logical-order-of-execution">Logical order of execution</h3>
+<p>This is <em>why</em> the rules above hold. SQL evaluates clauses in this order, not top-to-bottom:</p>
+<pre><code>FROM  →  WHERE  →  GROUP BY  →  HAVING  →  SELECT  →  ORDER BY
+</code></pre>
+<p>So <code>WHERE</code> (step 2) can't see aggregates because grouping (step 3) hasn't happened yet, and column aliases from <code>SELECT</code> (step 5) aren't visible in <code>WHERE</code>.</p>
+<h3 id="real-world-example-sales-report">Real-world example — sales report</h3>
+<pre><code class="language-sql">-- Total revenue per product category, best sellers first,
+-- only categories that sold more than $10,000
+SELECT category, SUM(amount) AS revenue, COUNT(*) AS orders
+FROM SALES
+WHERE order_date &gt;= '2026-01-01'
+GROUP BY category
+HAVING SUM(amount) &gt; 10000
+ORDER BY revenue DESC;
+</code></pre>
+<hr />
+<h2 id="10-constraints-deep-dive">10. Constraints (Deep Dive)</h2>
+<p>A <strong>constraint</strong> is a rule the database enforces on the data itself. It's your <strong>first and most reliable line of defense</strong> for data integrity — the database guarantees it no matter which application, script, or person writes the data. Validation in app code can be bypassed; a constraint cannot.</p>
+<h3 id="the-six-constraint-types">The six constraint types</h3>
+<table>
+<thead>
+<tr>
+<th>Constraint</th>
+<th>Guarantees</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>NOT NULL</code></td>
+<td>Column must have a value</td>
+<td>An order must have a date</td>
+</tr>
+<tr>
+<td><code>UNIQUE</code></td>
+<td>No duplicate values</td>
+<td>No two users share an email</td>
+</tr>
+<tr>
+<td><code>PRIMARY KEY</code></td>
+<td>Unique <strong>and</strong> not null (row identity)</td>
+<td><code>ssn</code> identifies an employee</td>
+</tr>
+<tr>
+<td><code>FOREIGN KEY</code></td>
+<td>Value must match a PK in another table</td>
+<td>An order's <code>customer_id</code> must exist</td>
+</tr>
+<tr>
+<td><code>CHECK</code></td>
+<td>Value must satisfy a condition</td>
+<td><code>salary &gt; 0</code>, <code>age &gt;= 18</code></td>
+</tr>
+<tr>
+<td><code>DEFAULT</code></td>
+<td>Auto-fills a value when none given</td>
+<td><code>status</code> defaults to <code>'active'</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="a-table-that-uses-all-of-them">A table that uses all of them</h3>
+<pre><code class="language-sql">CREATE TABLE EMPLOYEE (
+    ssn         INT          PRIMARY KEY,
+    email       VARCHAR(255) UNIQUE NOT NULL,
+    name        VARCHAR(100) NOT NULL,
+    salary      DECIMAL(10,2) CHECK (salary &gt; 0),
+    age         INT          CHECK (age &gt;= 18),
+    status      VARCHAR(20)  DEFAULT 'active',
+    dno         INT,
+    FOREIGN KEY (dno) REFERENCES DEPARTMENT(dnumber)
+        ON DELETE SET NULL
+);
+</code></pre>
+<h3 id="referential-actions-what-a-fk-does-when-the-parent-changes">Referential actions (what a FK does when the parent changes)</h3>
+<p>When you delete or update a referenced row, the FK decides what happens to the children:</p>
+<ul>
+<li><code>ON DELETE CASCADE</code> — delete the children too (delete a customer → delete their orders).</li>
+<li><code>ON DELETE SET NULL</code> — orphan them safely (delete a department → employees keep existing with <code>dno = NULL</code>).</li>
+<li><code>ON DELETE RESTRICT</code> / <code>NO ACTION</code> — block the delete if children exist (the default; protects data).</li>
+</ul>
+<h4 id="cascade-in-detail">CASCADE in detail</h4>
+<p><strong><code>CASCADE</code></strong> tells the database to <strong>automatically propagate</strong> a change from a parent row to its child rows, so you never end up with orphaned foreign keys pointing at a row that no longer exists.</p>
+<ul>
+<li><strong><code>ON DELETE CASCADE</code></strong> — delete the parent and all matching children are deleted too. <em>Example:</em> delete a <code>CUSTOMER</code> → all that customer's <code>ORDERS</code> are deleted automatically.</li>
+<li><strong><code>ON UPDATE CASCADE</code></strong> — if the parent's primary key value changes, the new value is copied into the children's foreign key. <em>Example:</em> a department's <code>dnumber</code> changes 10 → 99, and every employee with <code>dno = 10</code> is updated to 99.</li>
+</ul>
+<pre><code class="language-sql">FOREIGN KEY (customer_id) REFERENCES CUSTOMER(id)
+    ON DELETE CASCADE
+    ON UPDATE CASCADE;
+</code></pre>
+<h4 id="worked-example-on-delete-cascade">Worked example — <code>ON DELETE CASCADE</code></h4>
+<p>Setup: <code>ORDERS.customer_id</code> is a FK to <code>CUSTOMER(id)</code> with <code>ON DELETE CASCADE</code>.</p>
+<p><strong>Before</strong></p>
+<p><code>CUSTOMER</code></p>
+<table>
+<thead>
+<tr>
+<th>id</th>
+<th>name</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Sara</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Omar</td>
+</tr>
+</tbody>
+</table>
+<p><code>ORDERS</code></p>
+<table>
+<thead>
+<tr>
+<th>order_id</th>
+<th>customer_id</th>
+<th>amount</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>101</td>
+<td>1</td>
+<td>1200</td>
+</tr>
+<tr>
+<td>102</td>
+<td>1</td>
+<td>25</td>
+</tr>
+<tr>
+<td>103</td>
+<td>2</td>
+<td>300</td>
+</tr>
+</tbody>
+</table>
+<p>Now delete Sara:</p>
+<pre><code class="language-sql">DELETE FROM CUSTOMER WHERE id = 1;
+</code></pre>
+<p><strong>After</strong> — orders 101 and 102 are removed automatically (they belonged to Sara):</p>
+<p><code>CUSTOMER</code></p>
+<table>
+<thead>
+<tr>
+<th>id</th>
+<th>name</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2</td>
+<td>Omar</td>
+</tr>
+</tbody>
+</table>
+<p><code>ORDERS</code></p>
+<table>
+<thead>
+<tr>
+<th>order_id</th>
+<th>customer_id</th>
+<th>amount</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>103</td>
+<td>2</td>
+<td>300</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>Without <code>CASCADE</code> (i.e. <code>RESTRICT</code>), the <code>DELETE</code> would have <strong>failed</strong> with a foreign-key error, because orders 101 and 102 still referenced Sara.</p>
+</blockquote>
+<h4 id="worked-example-on-update-cascade">Worked example — <code>ON UPDATE CASCADE</code></h4>
+<p>Change Omar's customer id from 2 to 99:</p>
+<pre><code class="language-sql">UPDATE CUSTOMER SET id = 99 WHERE id = 2;
+</code></pre>
+<p>The matching <code>ORDERS.customer_id</code> is updated automatically too:</p>
+<p><code>ORDERS</code></p>
+<table>
+<thead>
+<tr>
+<th>order_id</th>
+<th>customer_id</th>
+<th>amount</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>103</td>
+<td>99</td>
+<td>300</td>
+</tr>
+</tbody>
+</table>
+<h4 id="multi-level-cascade-the-chain">Multi-level cascade (the chain)</h4>
+<p>Cascades follow the whole chain. If <code>CUSTOMER → ORDERS → ORDER_LINES</code> are all declared <code>ON DELETE CASCADE</code>, then:</p>
+<pre><code class="language-sql">DELETE FROM CUSTOMER WHERE id = 1;
+</code></pre>
+<p>deletes Sara → all her orders → and every line item of those orders, in one statement. This is exactly why it's powerful <em>and</em> risky.</p>
+<blockquote>
+<p><strong>Caution:</strong> <code>ON DELETE CASCADE</code> is powerful but dangerous — one delete can silently wipe out long chains of related data (customer → orders → order lines → payments). Use it only where children genuinely can't exist without the parent (e.g. an employee's dependents), and prefer <code>RESTRICT</code> where the data is valuable and deletes should be deliberate.</p>
+<p><strong>Architect's note:</strong> push integrity into constraints, not app code. If a rule must <em>always</em> hold, the database is the only place that can guarantee it across every code path.</p>
+</blockquote>
+<hr />
+<h2 id="11-database-rules-deep-dive">11. Database Rules (Deep Dive)</h2>
+<p>"Rules" is an umbrella for the mechanisms that keep a database <strong>correct and meaningful</strong>. Four layers, from theoretical to practical:</p>
+<h3 id="a-integrity-rules-the-three-guarantees">A. Integrity Rules — the three guarantees</h3>
+<p>These are the foundational rules every relational database enforces:</p>
+<ul>
+<li><strong>Entity integrity</strong> — every table has a primary key, and <strong>no part of a PK can be NULL</strong>. (You can't have a row you can't identify.)</li>
+<li><strong>Referential integrity</strong> — every foreign key value must either match an existing primary key, or be NULL. (No "dangling" references to rows that don't exist.)</li>
+<li><strong>Domain integrity</strong> — every value must come from the column's allowed domain: correct data type, and satisfying any <code>CHECK</code>/<code>NOT NULL</code>. (A <code>salary</code> column can't hold <code>"banana"</code>.)</li>
+</ul>
+<h3 id="b-check-business-rules-encoding-policy-in-the-schema">B. CHECK / Business Rules — encoding policy in the schema</h3>
+<p>Business logic expressed declaratively so the database enforces it:</p>
+<pre><code class="language-sql">-- A discount can never exceed the price; ship date can't precede order date
+ALTER TABLE SALES
+  ADD CONSTRAINT chk_discount CHECK (discount &lt;= price);
+
+ALTER TABLE ORDERS
+  ADD CONSTRAINT chk_dates CHECK (ship_date &gt;= order_date);
+</code></pre>
+<p>Real-world: "a bank account balance cannot go below its overdraft limit," "a booking's end time must be after its start time." Encode these once, in the schema, and no buggy app can violate them.</p>
+<h3 id="c-triggers-procedural-rules-that-fire-automatically">C. Triggers — procedural rules that fire automatically</h3>
+<p>A <strong>trigger</strong> is code that runs <strong>automatically</strong> in response to <code>INSERT</code>/<code>UPDATE</code>/<code>DELETE</code>. Use it when a rule is too complex for a <code>CHECK</code> (it needs other tables, audit logs, or derived values).</p>
+<pre><code class="language-sql">-- Keep an audit log whenever a salary changes
+CREATE TRIGGER log_salary_change
+AFTER UPDATE OF salary ON EMPLOYEE
+FOR EACH ROW
+WHEN (OLD.salary &lt;&gt; NEW.salary)
+BEGIN
+    INSERT INTO SALARY_AUDIT(ssn, old_salary, new_salary, changed_at)
+    VALUES (OLD.ssn, OLD.salary, NEW.salary, NOW());
+END;
+</code></pre>
+<p>Common uses: audit trails, auto-updating <code>last_modified</code> timestamps, maintaining denormalized aggregates (e.g. keeping <code>order_total</code> in sync), and enforcing rules that span multiple tables.</p>
+<blockquote>
+<p><strong>Trade-off:</strong> triggers are powerful but <em>invisible</em> — logic hidden in the database can surprise developers debugging the app. Use them for integrity and auditing, not for core business workflows that belong in application code.</p>
+</blockquote>
+<h3 id="d-codds-rules-the-theory-beneath-it-all">D. Codd's Rules — the theory beneath it all</h3>
+<p>In 1985 E.F. Codd published <strong>12 rules (numbered 0–12, so 13 total)</strong> defining what makes a DBMS truly <em>relational</em>. You won't apply these daily, but they're the "constitution" of relational databases. Highlights:</p>
+<ul>
+<li><strong>Rule 1 — Information rule:</strong> all data is represented as values in tables, nothing else.</li>
+<li><strong>Rule 2 — Guaranteed access:</strong> every value is reachable by table + primary key + column.</li>
+<li><strong>Rule 3 — Systematic NULL treatment:</strong> NULL means "missing/unknown," handled uniformly.</li>
+<li><strong>Rule 5 — Comprehensive sub-language:</strong> one language (SQL) for definition, manipulation, and control.</li>
+<li><strong>Rule 12 — Non-subversion:</strong> you can't bypass integrity rules through a low-level interface.</li>
+</ul>
+<p>The takeaway: integrity and the table-as-the-only-structure are not optional extras — they're the <em>definition</em> of relational.</p>
+<hr />
+<h2 id="12-union-set-operators-deep-dive">12. UNION &amp; Set Operators (Deep Dive)</h2>
+<p>Where a <strong>join</strong> combines tables <strong>side by side</strong> (adds columns), a <code>UNION</code> stacks result sets <strong>on top of each other</strong> (adds rows). They're <strong>set operators</strong>: they treat query results as mathematical sets.</p>
+<h3 id="the-rule-for-all-set-operators">The rule for all set operators</h3>
+<p>Both <code>SELECT</code> statements must have the <strong>same number of columns</strong>, in the <strong>same order</strong>, with <strong>compatible data types</strong>. Column names come from the first query.</p>
+<h3 id="union-vs-union-all"><code>UNION</code> vs <code>UNION ALL</code></h3>
+<ul>
+<li><code>UNION</code> — combines and <strong>removes duplicate rows</strong> (does a distinct sort — slower).</li>
+<li><code>UNION ALL</code> — combines and <strong>keeps everything</strong>, including duplicates (faster; use it when you know there are no overlaps).</li>
+</ul>
+<pre><code class="language-sql">-- All people in the company, from two separate tables
+SELECT name, email FROM EMPLOYEE
+UNION
+SELECT name, email FROM CONTRACTOR;     -- duplicates removed
+
+SELECT name, email FROM EMPLOYEE
+UNION ALL
+SELECT name, email FROM CONTRACTOR;     -- keeps all, faster
+</code></pre>
+<p>Real-world: merging current and archived orders into one report; combining results from regional tables (<code>SALES_US</code>, <code>SALES_EU</code>) into a global view.</p>
+<h3 id="the-other-two-set-operators">The other two set operators</h3>
+<ul>
+<li><strong><code>INTERSECT</code></strong> — rows that appear in <strong>both</strong> result sets.</li>
+<li><strong><code>EXCEPT</code></strong> (called <code>MINUS</code> in Oracle) — rows in the first set but <strong>not</strong> the second.</li>
+</ul>
+<pre><code class="language-sql">-- Customers who are ALSO employees
+SELECT email FROM CUSTOMER
+INTERSECT
+SELECT email FROM EMPLOYEE;
+
+-- Customers who have NEVER placed an order
+SELECT customer_id FROM CUSTOMER
+EXCEPT
+SELECT customer_id FROM ORDERS;
+</code></pre>
+<h3 id="union-vs-join-dont-confuse-them">UNION vs JOIN — don't confuse them</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>UNION</th>
+<th>JOIN</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Direction</strong></td>
+<td>Stacks rows vertically</td>
+<td>Combines columns horizontally</td>
+</tr>
+<tr>
+<td><strong>Needs</strong></td>
+<td>Same columns/types in each query</td>
+<td>A matching key condition (<code>ON</code>)</td>
+</tr>
+<tr>
+<td><strong>Answers</strong></td>
+<td>"Give me A's rows <em>and</em> B's rows"</td>
+<td>"Give me A's data <em>together with</em> B's"</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Tip:</strong> <code>ORDER BY</code> goes only <strong>once, at the very end</strong>, after the final query — it sorts the combined result, not each part.</p>
+</blockquote>
+<h3 id="set-operators-cheat-sheet">Set Operators Cheat Sheet</h3>
+<table>
+<thead>
+<tr>
+<th>Operator</th>
+<th>Returns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UNION</code></td>
+<td>All rows from both, duplicates removed</td>
+</tr>
+<tr>
+<td><code>UNION ALL</code></td>
+<td>All rows from both, duplicates kept</td>
+</tr>
+<tr>
+<td><code>INTERSECT</code></td>
+<td>Only rows in both</td>
+</tr>
+<tr>
+<td><code>EXCEPT</code> / <code>MINUS</code></td>
+<td>Rows in the first but not the second</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="13-quick-memory-aid">13. Quick Memory Aid</h2>
+<ul>
+<li><strong>Cardinality</strong> = <em>how many</em> (1:1, 1:N, M:N)</li>
+<li><strong>Participation</strong> = <em>must it / can it</em> take part (total = must, partial = optional)</li>
+<li><strong>Double line = total</strong>, single line = partial.</li>
+<li><strong>Mapping FK placement:</strong> 1:N → FK on the <em>many</em> side; 1:1 → FK on the <em>total</em> side; M:N → always a new table.</li>
+<li><strong>Aggregates ignore NULL</strong> (except <code>COUNT(*)</code>); <code>WHERE</code> filters rows, <code>HAVING</code> filters groups.</li>
+<li><strong>Clause order:</strong> FROM → WHERE → GROUP BY → HAVING → SELECT → ORDER BY.</li>
+<li><strong>UNION stacks rows</strong> (needs matching columns); <strong>JOIN adds columns</strong> (needs a key).</li>
+</ul>
+<p>A complete relationship description combines both: e.g. "An employee <strong>must</strong> belong to <strong>exactly one</strong> department" = total participation + N:1 cardinality.</p>
+</body>
+</html>
