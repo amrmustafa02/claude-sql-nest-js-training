@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .b{stroke-width:2;rx:8;}
+    .t{font-size:11.5px;text-anchor:middle;font-weight:700;fill:#202124;}
+    .s{font-size:9px;text-anchor:middle;fill:#5f6368;}
+    .mono{font-family:SFMono-Regular,Consolas,monospace;font-size:9.5px;text-anchor:middle;}
+    .ln{stroke:#5f6368;stroke-width:1.8;fill:none;marker-end:url(#a);}
+    .ln2{stroke:#188038;stroke-width:1.6;fill:none;marker-end:url(#g);stroke-dasharray:4 3;}
+  </style>
+  <defs>
+    <marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker>
+    <marker id="g" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="360" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">How a CRUD call reaches the database</text>
+
+  <rect class="b" x="20" y="60" width="150" height="60" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text class="t" x="95" y="84">Controller</text><text class="s" x="95" y="100">@Post() create()</text><text class="s" x="95" y="113">handles HTTP</text>
+
+  <rect class="b" x="200" y="60" width="150" height="60" fill="#fef7e0" stroke="#f9ab00"/>
+  <text class="t" x="275" y="84">TasksService</text><text class="s" x="275" y="100">business logic</text><text class="mono" x="275" y="114">prisma.task.create()</text>
+
+  <rect class="b" x="380" y="60" width="160" height="60" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="460" y="84">PrismaService</text><text class="s" x="460" y="100">extends PrismaClient</text><text class="s" x="460" y="113">builds + runs SQL</text>
+
+  <rect class="b" x="570" y="60" width="130" height="60" fill="#fff" stroke="#5f6368"/>
+  <text class="t" x="635" y="88">PostgreSQL</text><text class="s" x="635" y="104">tasks table</text>
+
+  <path class="ln" d="M170,90 H198"/>
+  <path class="ln" d="M350,90 H378"/>
+  <path class="ln" d="M540,90 H568"/>
+  <text x="275" y="52" class="s">inject</text>
+  <text x="460" y="52" class="s">inject</text>
+
+  <path class="ln2" d="M635,120 C635,165 300,170 95,148"/>
+  <text x="360" y="185" class="s" fill="#188038">typed result (Task) flows back up → JSON response</text>
+
+  <text x="360" y="235" text-anchor="middle" class="s" font-size="10">Controller stays thin (HTTP) · Service holds logic · PrismaService talks to the DB.</text>
+  <text x="360" y="252" text-anchor="middle" class="s" font-size="10">Each layer only knows the one below it — clean separation from Lessons 3 &amp; 4.</text>
+</svg>

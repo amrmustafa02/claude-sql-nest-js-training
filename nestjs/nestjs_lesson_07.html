@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 7 — Prisma Setup & First Schema</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+</style></head><body>
+<h1 id="lesson-6-prisma-setup-your-first-schema">Lesson 7 — Prisma Setup &amp; Your First Schema</h1>
+<p><em>Module 3 · Day 4 · ~2–2.5 hrs · Verified against Prisma 7 + NestJS v11 (June 2026)</em></p>
+<blockquote>
+<p><strong>Goal:</strong> replace the in-memory array with a real <strong>PostgreSQL</strong> database using <strong>Prisma</strong>. You'll define a model in <code>schema.prisma</code>, run your first <strong>migration</strong>, generate a type-safe client, and wrap it in a <code>PrismaService</code>. This is where your SQL knowledge maps directly onto code.</p>
+<p>⚠️ <strong>Version note:</strong> Prisma <strong>7</strong> changed a few setup details from older tutorials (it ships as ESM, uses a <strong>driver adapter</strong> like <code>@prisma/adapter-pg</code>, and generates the client into your <code>src/</code>). The steps below follow the current official guide. If you're on Prisma 5/6, the model syntax is identical but the client import and adapter differ — check the docs link at the end.</p>
+</blockquote>
+<hr />
+<h2 id="1-what-an-orm-prisma-is">1. What an ORM / Prisma Is</h2>
+<p>An <strong>ORM (Object-Relational Mapper)</strong> lets you work with your database using <strong>typed objects and method calls</strong> instead of hand-written SQL strings. Prisma is a modern, TypeScript-first ORM.</p>
+<p>You already know SQL, so here's the honest framing: Prisma doesn't replace your SQL knowledge — it <strong>builds on it</strong>. You describe your tables once in a schema, and Prisma gives you a fully <strong>type-safe client</strong>: <code>prisma.user.findMany({ where: { city: 'Cairo' } })</code> instead of a raw <code>SELECT</code>. It still runs SQL underneath; you can even see the SQL it generates.</p>
+<p>Why teams use it: end-to-end type safety (your editor autocompletes columns and catches typos at compile time), automatic <strong>migrations</strong>, and far less boilerplate than writing SQL + mapping rows by hand.</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 270" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .b{stroke-width:2;rx:8;}
+    .t{font-size:11.5px;text-anchor:middle;font-weight:700;fill:#202124;}
+    .s{font-size:9.5px;text-anchor:middle;fill:#5f6368;}
+    .ln{stroke:#5f6368;stroke-width:1.8;fill:none;marker-end:url(#a);}
+    .mono{font-family:SFMono-Regular,Consolas,monospace;font-size:9.5px;text-anchor:middle;fill:#5f6368;}
+  </style>
+  <defs><marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker></defs>
+  <text x="360" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">From schema to type-safe queries</text>
+
+  <rect class="b" x="20" y="80" width="150" height="64" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text class="t" x="95" y="104">schema.prisma</text>
+  <text class="s" x="95" y="121">your data models</text>
+  <text class="mono" x="95" y="136">model User { ... }</text>
+
+  <rect class="b" x="200" y="80" width="150" height="64" fill="#fef7e0" stroke="#f9ab00"/>
+  <text class="t" x="275" y="100">migrate dev</text>
+  <text class="s" x="275" y="117">generates SQL +</text>
+  <text class="s" x="275" y="131">creates the tables</text>
+
+  <rect class="b" x="380" y="80" width="150" height="64" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="455" y="100">generate</text>
+  <text class="s" x="455" y="117">builds typed</text>
+  <text class="s" x="455" y="131">Prisma Client</text>
+
+  <rect class="b" x="560" y="80" width="140" height="64" fill="#f3e8fd" stroke="#9334e6"/>
+  <text class="t" x="630" y="100">your code</text>
+  <text class="mono" x="630" y="118">prisma.user</text>
+  <text class="mono" x="630" y="132">.findMany()</text>
+
+  <path class="ln" d="M170,112 H198"/>
+  <path class="ln" d="M350,112 H378"/>
+  <path class="ln" d="M530,112 H558"/>
+
+  <rect class="b" x="240" y="195" width="240" height="46" fill="#fff" stroke="#5f6368"/>
+  <text class="t" x="360" y="214">PostgreSQL database</text>
+  <text class="s" x="360" y="230">tables created by the migration</text>
+  <path class="ln" d="M275,144 C275,175 320,180 350,193"/>
+  <path class="ln" d="M630,144 C630,175 470,185 460,193" stroke-dasharray="4 3"/>
+  <text x="545" y="178" class="s">runs SQL</text>
+</svg>
+</div>
+
+<p>The mental model in four moves: <strong>define</strong> models in <code>schema.prisma</code> → <strong>migrate</strong> (Prisma writes SQL and creates the tables) → <strong>generate</strong> (Prisma builds a typed client from your models) → <strong>query</strong> with that client in your services.</p>
+<hr />
+<h2 id="2-install-prisma-the-postgres-driver">2. Install Prisma &amp; the Postgres Driver</h2>
+<p>From your <code>task-manager</code> project:</p>
+<pre><code class="language-bash">npm install prisma --save-dev            # the CLI / dev toolkit
+npm install @prisma/client @prisma/adapter-pg pg   # runtime client + Postgres adapter
+</code></pre>
+<blockquote>
+<p><strong>Why <code>@prisma/adapter-pg</code>?</strong> Prisma 7 connects through a <em>driver adapter</em> around the native <code>pg</code> PostgreSQL driver. Older versions didn't need this — it's part of the v7 setup.</p>
+</blockquote>
+<p>You also need a running <strong>PostgreSQL</strong> database. Either install Postgres locally, run it via Docker, or use a free hosted instance (Prisma Postgres, Railway, Render, Supabase). You'll put its connection string in <code>.env</code> shortly.</p>
+<hr />
+<h2 id="3-initialize-prisma">3. Initialize Prisma</h2>
+<pre><code class="language-bash">npx prisma init --output ../src/generated/prisma
+</code></pre>
+<p>This creates:</p>
+<ul>
+<li><strong><code>prisma/schema.prisma</code></strong> — where you define your data models and the DB connection.</li>
+<li><strong><code>prisma.config.ts</code></strong> — project configuration.</li>
+<li><strong><code>.env</code></strong> — holds your <code>DATABASE_URL</code> (keep secrets out of code; Lesson 13 covers config properly).</li>
+</ul>
+<p>Set your real connection string in <code>.env</code>:</p>
+<pre><code class="language-text">DATABASE_URL=&quot;postgresql://user:password@localhost:5432/task_manager?schema=public&quot;
+</code></pre>
+<hr />
+<h2 id="4-define-your-first-model">4. Define Your First Model</h2>
+<p>Open <code>prisma/schema.prisma</code>. The <code>generator</code> and <code>datasource</code> blocks are already there; add a <code>Task</code> model:</p>
+<pre><code class="language-prisma">generator client {
+  provider = &quot;prisma-client&quot;
+  output   = &quot;../src/generated/prisma&quot;
+}
+
+datasource db {
+  provider = &quot;postgresql&quot;
+  url      = env(&quot;DATABASE_URL&quot;)
+}
+
+model Task {
+  id          Int      @id @default(autoincrement())
+  title       String
+  description String?                       // ? = nullable / optional column
+  completed   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+</code></pre>
+<h3 id="reading-the-schema-with-your-sql-brain">Reading the schema with your SQL brain</h3>
+<p>This maps <strong>one-to-one</strong> onto the SQL you already know:</p>
+<table>
+<thead>
+<tr>
+<th>Prisma</th>
+<th>SQL equivalent</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>model Task { }</code></td>
+<td><code>CREATE TABLE task ( ... )</code></td>
+</tr>
+<tr>
+<td><code>id Int @id @default(autoincrement())</code></td>
+<td><code>id SERIAL PRIMARY KEY</code></td>
+</tr>
+<tr>
+<td><code>title String</code></td>
+<td><code>title TEXT NOT NULL</code></td>
+</tr>
+<tr>
+<td><code>description String?</code></td>
+<td><code>description TEXT</code> (nullable)</td>
+</tr>
+<tr>
+<td><code>completed Boolean @default(false)</code></td>
+<td><code>completed BOOLEAN DEFAULT false</code></td>
+</tr>
+<tr>
+<td><code>createdAt DateTime @default(now())</code></td>
+<td><code>created_at TIMESTAMP DEFAULT now()</code></td>
+</tr>
+</tbody>
+</table>
+<p>Key rule: a field is <strong><code>NOT NULL</code> by default</strong>; add <strong><code>?</code></strong> to make it nullable. Attributes like <code>@id</code>, <code>@default</code>, <code>@unique</code> are the constraints you already know.</p>
+<hr />
+<h2 id="5-run-your-first-migration">5. Run Your First Migration</h2>
+<pre><code class="language-bash">npx prisma migrate dev --name init
+</code></pre>
+<p>This single command does three things:</p>
+<ol>
+<li><strong>Generates a SQL migration file</strong> under <code>prisma/migrations/&lt;timestamp&gt;_init/migration.sql</code> — open it and you'll see the actual <code>CREATE TABLE "Task" (...)</code> it wrote.</li>
+<li><strong>Runs that SQL</strong> against your database, creating the table.</li>
+<li><strong>Regenerates the Prisma Client</strong> so your code has up-to-date types.</li>
+</ol>
+<blockquote>
+<p><strong>What is a migration?</strong> A versioned, timestamped record of a schema change — the SQL to evolve the database from one state to the next. They're committed to git, so every environment (your laptop, a teammate's, production) can be brought to the same schema by replaying them. This is the disciplined alternative to manually running <code>ALTER TABLE</code> on a live DB.</p>
+</blockquote>
+<p>Whenever you change a model later, you run <code>migrate dev</code> again with a new <code>--name</code>, and Prisma generates the next migration.</p>
+<hr />
+<h2 id="6-wrap-prisma-in-a-nestjs-service">6. Wrap Prisma in a NestJS Service</h2>
+<p>To use Prisma the "Nest way," wrap the client in an injectable <code>PrismaService</code> (so DI can hand it to your other services — Lesson 3 in action). Create <code>src/prisma.service.ts</code>:</p>
+<pre><code class="language-typescript">import { Injectable, OnModuleInit } from '@nestjs/common';
+import { PrismaClient } from './generated/prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+
+@Injectable()
+export class PrismaService extends PrismaClient implements OnModuleInit {
+  constructor() {
+    const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
+    super({ adapter });
+  }
+
+  async onModuleInit() {
+    await this.$connect();          // open the DB connection when the app starts
+  }
+}
+</code></pre>
+<ul>
+<li>It <strong>extends <code>PrismaClient</code></strong>, so the service <em>is</em> the client — <code>this.task</code>, <code>this.$connect()</code>, etc. are available.</li>
+<li><strong><code>@Injectable()</code></strong> makes it a provider the container can inject.</li>
+<li><strong><code>OnModuleInit</code></strong> is a NestJS lifecycle hook — <code>onModuleInit()</code> runs once when the module is ready, a clean place to <code>$connect()</code>.</li>
+</ul>
+<h3 id="make-it-a-shared-module">Make it a shared module</h3>
+<p>Following Lesson 4, expose it via a module so any feature can reuse the one connection:</p>
+<pre><code class="language-typescript">// src/prisma/prisma.module.ts
+import { Global, Module } from '@nestjs/common';
+import { PrismaService } from '../prisma.service';
+
+@Global()                          // available app-wide without re-importing
+@Module({
+  providers: [PrismaService],
+  exports: [PrismaService],        // other modules can inject it
+})
+export class PrismaModule {}
+</code></pre>
+<p>Register <code>PrismaModule</code> once in <code>AppModule</code>'s <code>imports</code>. Now every service shares <strong>one</strong> <code>PrismaService</code> singleton — one connection pool, exactly the shared-module pattern from Lesson 4.</p>
+<hr />
+<h2 id="7-deep-dive-what-generate-produces-and-why-its-type-safe">7. 🔬 Deep Dive — what <code>generate</code> produces and why it's type-safe</h2>
+<p>When you run <code>prisma generate</code> (automatically called by <code>migrate dev</code>), Prisma reads your models and <strong>writes a custom client</strong> into <code>src/generated/prisma</code>. That generated client <em>knows your exact schema</em>:</p>
+<ul>
+<li><code>prisma.task</code> exists because you have a <code>Task</code> model — rename the model and the property changes too.</li>
+<li><code>prisma.task.create({ data: { title: 'x' } })</code> autocompletes <code>title</code>, <code>description</code>, <code>completed</code>; misspelling a field or passing a wrong type is a <strong>compile-time error</strong>, not a runtime surprise.</li>
+<li>Return types are inferred: <code>findMany()</code> returns <code>Task[]</code> automatically.</li>
+</ul>
+<p>This is the payoff over raw SQL strings: the database schema and your TypeScript types <strong>can't drift apart</strong>, because the types are generated <em>from</em> the schema. The one habit to remember: after any schema change, re-run <code>migrate dev</code> (or <code>prisma generate</code>) to keep the types in sync.</p>
+<blockquote>
+<p>You normally <strong>don't commit</strong> the generated client (<code>src/generated</code>) — add it to <code>.gitignore</code> and regenerate on install. You <strong>do</strong> commit <code>schema.prisma</code> and the <code>migrations/</code> folder.</p>
+</blockquote>
+<hr />
+<h2 id="8-your-exercise-before-lesson-7">8. Your Exercise (before Lesson 7)</h2>
+<ol>
+<li>Install Prisma + the adapter, and make sure a PostgreSQL database is reachable (local, Docker, or hosted).</li>
+<li><code>npx prisma init</code>, set <code>DATABASE_URL</code> in <code>.env</code>.</li>
+<li>Define the <code>Task</code> model exactly as above.</li>
+<li>Run <code>npx prisma migrate dev --name init</code>. <strong>Open the generated <code>migration.sql</code></strong> and confirm it's the <code>CREATE TABLE</code> you'd expect — connect your SQL knowledge to the output.</li>
+<li>Create <code>PrismaService</code> and a <code>@Global() PrismaModule</code>, and import the module in <code>AppModule</code>.</li>
+<li><em>Bonus:</em> run <code>npx prisma studio</code> — a visual DB browser opens in your browser where you can see and add <code>Task</code> rows by hand. Add a couple, you'll query them next lesson.</li>
+</ol>
+<hr />
+<h2 id="9-recap">9. Recap</h2>
+<ul>
+<li><strong>Prisma</strong> is a TypeScript-first ORM: you define models once and get a <strong>type-safe client</strong> that generates SQL for you.</li>
+<li>The loop is <strong>define → migrate → generate → query</strong>.</li>
+<li><code>schema.prisma</code> maps directly onto SQL DDL (<code>@id @default(autoincrement())</code> = <code>SERIAL PRIMARY KEY</code>, <code>?</code> = nullable, <code>@default</code> / <code>@unique</code> = constraints).</li>
+<li><code>migrate dev</code> writes a versioned SQL migration <strong>and</strong> runs it; migrations are committed to git so all environments stay in sync.</li>
+<li>Wrap the client in an <code>@Injectable() PrismaService</code> (extends <code>PrismaClient</code>, connects in <code>onModuleInit</code>), exposed via a <code>@Global() PrismaModule</code> so one connection is shared everywhere.</li>
+<li>Re-run <code>migrate dev</code> / <code>generate</code> after every schema change to keep types in sync.</li>
+</ul>
+<blockquote>
+<p><strong>Next:</strong> Lesson 8 — The Prisma Service &amp; CRUD. We'll make <code>TasksService</code> actually read and write the database with <code>create</code>, <code>findMany</code>, <code>findUnique</code>, <code>update</code>, <code>delete</code>. Ask me <em>"explain Lesson 8"</em> when ready.</p>
+</blockquote>
+</body></html>

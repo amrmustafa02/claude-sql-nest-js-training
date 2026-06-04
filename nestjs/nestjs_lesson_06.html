@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Lesson 6 — Prisma Setup & First Schema</title>
+<title>Lesson 6 — DTOs, Validation & Pipes</title>
 <style>
   :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
   * { box-sizing:border-box; }
@@ -27,228 +27,280 @@
   hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
   a { color:var(--blue); }
 </style></head><body>
-<h1 id="lesson-6-prisma-setup-your-first-schema">Lesson 6 — Prisma Setup &amp; Your First Schema</h1>
-<p><em>Module 3 · Day 4 · ~2–2.5 hrs · Verified against Prisma 7 + NestJS v11 (June 2026)</em></p>
+<h1 id="lesson-5-dtos-validation-pipes">Lesson 6 — DTOs, Validation &amp; Pipes</h1>
+<p><em>Module 2 · Day 3 · ~2 hrs · Verified against NestJS v11 (June 2026)</em></p>
 <blockquote>
-<p><strong>Goal:</strong> replace the in-memory array with a real <strong>PostgreSQL</strong> database using <strong>Prisma</strong>. You'll define a model in <code>schema.prisma</code>, run your first <strong>migration</strong>, generate a type-safe client, and wrap it in a <code>PrismaService</code>. This is where your SQL knowledge maps directly onto code.</p>
-<p>⚠️ <strong>Version note:</strong> Prisma <strong>7</strong> changed a few setup details from older tutorials (it ships as ESM, uses a <strong>driver adapter</strong> like <code>@prisma/adapter-pg</code>, and generates the client into your <code>src/</code>). The steps below follow the current official guide. If you're on Prisma 5/6, the model syntax is identical but the client import and adapter differ — check the docs link at the end.</p>
+<p><strong>Goal:</strong> stop trusting incoming data. You'll define the <strong>shape</strong> of request bodies with DTOs, <strong>validate</strong> them declaratively with <code>class-validator</code>, and have NestJS <strong>automatically reject</strong> bad input with a 400 — before your controller ever runs. You'll also understand pipes (the mechanism behind it) and auto-transformation.</p>
 </blockquote>
 <hr />
-<h2 id="1-what-an-orm-prisma-is">1. What an ORM / Prisma Is</h2>
-<p>An <strong>ORM (Object-Relational Mapper)</strong> lets you work with your database using <strong>typed objects and method calls</strong> instead of hand-written SQL strings. Prisma is a modern, TypeScript-first ORM.</p>
-<p>You already know SQL, so here's the honest framing: Prisma doesn't replace your SQL knowledge — it <strong>builds on it</strong>. You describe your tables once in a schema, and Prisma gives you a fully <strong>type-safe client</strong>: <code>prisma.user.findMany({ where: { city: 'Cairo' } })</code> instead of a raw <code>SELECT</code>. It still runs SQL underneath; you can even see the SQL it generates.</p>
-<p>Why teams use it: end-to-end type safety (your editor autocompletes columns and catches typos at compile time), automatic <strong>migrations</strong>, and far less boilerplate than writing SQL + mapping rows by hand.</p>
-<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 270" font-family="Segoe UI, Arial, sans-serif">
+<h2 id="1-the-problem-never-trust-the-client">1. The Problem — never trust the client</h2>
+<p>In Lesson 2 your <code>create</code> handler took <code>@Body() body: { title: string }</code>. But that type is a <strong>compile-time lie</strong> — at runtime the client can send anything:</p>
+<pre><code class="language-jsonc">POST /tasks
+{ &quot;title&quot;: 123, &quot;isAdmin&quot;: true }     // wrong type + an extra field you never wanted
+</code></pre>
+<p>TypeScript types vanish at runtime, so nothing stops this. Without validation you get corrupt data, security holes (mass-assignment of fields like <code>isAdmin</code>), and crashes deep in your logic. The fix is to validate <strong>at the boundary</strong> — the moment data arrives.</p>
+<hr />
+<h2 id="2-dtos-describing-the-shape-of-data">2. DTOs — describing the shape of data</h2>
+<p>A <strong>DTO (Data Transfer Object)</strong> is a class that describes the structure of data moving in or out of your API. For input, it defines exactly which fields a request may contain and their types.</p>
+<pre><code class="language-typescript">// dto/create-task.dto.ts
+export class CreateTaskDto {
+  title: string;
+  description?: string;
+}
+</code></pre>
+<p>Why a <strong>class</strong>, not an interface? Because interfaces disappear at runtime, but a class <strong>survives</strong> — and validation decorators attach to it. DTOs are the foundation everything else builds on.</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 240" font-family="Segoe UI, Arial, sans-serif">
   <style>
+    .t{font-size:12px;text-anchor:middle;font-weight:700;fill:#202124;}
+    .s{font-size:10px;text-anchor:middle;fill:#5f6368;}
+    .mono{font-family:SFMono-Regular,Consolas,monospace;font-size:10px;}
     .b{stroke-width:2;rx:8;}
-    .t{font-size:11.5px;text-anchor:middle;font-weight:700;fill:#202124;}
-    .s{font-size:9.5px;text-anchor:middle;fill:#5f6368;}
-    .ln{stroke:#5f6368;stroke-width:1.8;fill:none;marker-end:url(#a);}
-    .mono{font-family:SFMono-Regular,Consolas,monospace;font-size:9.5px;text-anchor:middle;fill:#5f6368;}
   </style>
-  <defs><marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker></defs>
-  <text x="360" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">From schema to type-safe queries</text>
+  <text x="360" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">whitelist &amp; forbidNonWhitelisted in action</text>
 
-  <rect class="b" x="20" y="80" width="150" height="64" fill="#e8f0fe" stroke="#1a73e8"/>
-  <text class="t" x="95" y="104">schema.prisma</text>
-  <text class="s" x="95" y="121">your data models</text>
-  <text class="mono" x="95" y="136">model User { ... }</text>
+  <rect class="b" x="40" y="55" width="220" height="120" fill="#f1f3f4" stroke="#5f6368"/>
+  <text class="t" x="150" y="76">incoming body</text>
+  <text class="mono" x="150" y="100" text-anchor="middle" fill="#202124">{</text>
+  <text class="mono" x="150" y="116" text-anchor="middle" fill="#188038">  title: "Buy milk",</text>
+  <text class="mono" x="150" y="132" text-anchor="middle" fill="#d93025">  isAdmin: true   ✗</text>
+  <text class="mono" x="150" y="148" text-anchor="middle" fill="#202124">}</text>
+  <text class="s" x="150" y="168">extra field not in DTO</text>
 
-  <rect class="b" x="200" y="80" width="150" height="64" fill="#fef7e0" stroke="#f9ab00"/>
-  <text class="t" x="275" y="100">migrate dev</text>
-  <text class="s" x="275" y="117">generates SQL +</text>
-  <text class="s" x="275" y="131">creates the tables</text>
+  <rect class="b" x="300" y="80" width="120" height="70" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text class="t" x="360" y="108">ValidationPipe</text>
+  <text class="s" x="360" y="126">whitelist: true</text>
 
-  <rect class="b" x="380" y="80" width="150" height="64" fill="#e6f4ea" stroke="#188038"/>
-  <text class="t" x="455" y="100">generate</text>
-  <text class="s" x="455" y="117">builds typed</text>
-  <text class="s" x="455" y="131">Prisma Client</text>
+  <rect class="b" x="460" y="40" width="240" height="60" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="580" y="62">whitelist → strips isAdmin</text>
+  <text class="s" x="580" y="80">controller gets { title } only</text>
 
-  <rect class="b" x="560" y="80" width="140" height="64" fill="#f3e8fd" stroke="#9334e6"/>
-  <text class="t" x="630" y="100">your code</text>
-  <text class="mono" x="630" y="118">prisma.user</text>
-  <text class="mono" x="630" y="132">.findMany()</text>
+  <rect class="b" x="460" y="120" width="240" height="60" fill="#fce8e6" stroke="#d93025"/>
+  <text class="t" x="580" y="142">forbidNonWhitelisted → 400</text>
+  <text class="s" x="580" y="160">rejects with "property isAdmin should not exist"</text>
 
-  <path class="ln" d="M170,112 H198"/>
-  <path class="ln" d="M350,112 H378"/>
-  <path class="ln" d="M530,112 H558"/>
-
-  <rect class="b" x="240" y="195" width="240" height="46" fill="#fff" stroke="#5f6368"/>
-  <text class="t" x="360" y="214">PostgreSQL database</text>
-  <text class="s" x="360" y="230">tables created by the migration</text>
-  <path class="ln" d="M275,144 C275,175 320,180 350,193"/>
-  <path class="ln" d="M630,144 C630,175 470,185 460,193" stroke-dasharray="4 3"/>
-  <text x="545" y="178" class="s">runs SQL</text>
+  <line x1="260" y1="115" x2="298" y2="115" stroke="#5f6368" stroke-width="1.8"/>
+  <line x1="420" y1="100" x2="458" y2="75" stroke="#188038" stroke-width="1.8"/>
+  <line x1="420" y1="130" x2="458" y2="150" stroke="#d93025" stroke-width="1.8"/>
 </svg>
 </div>
 
-<p>The mental model in four moves: <strong>define</strong> models in <code>schema.prisma</code> → <strong>migrate</strong> (Prisma writes SQL and creates the tables) → <strong>generate</strong> (Prisma builds a typed client from your models) → <strong>query</strong> with that client in your services.</p>
 <hr />
-<h2 id="2-install-prisma-the-postgres-driver">2. Install Prisma &amp; the Postgres Driver</h2>
-<p>From your <code>task-manager</code> project:</p>
-<pre><code class="language-bash">npm install prisma --save-dev            # the CLI / dev toolkit
-npm install @prisma/client @prisma/adapter-pg pg   # runtime client + Postgres adapter
+<h2 id="3-adding-validation-rules-with-class-validator">3. Adding Validation Rules with <code>class-validator</code></h2>
+<p>Install the two libraries (the CLI projects don't include them by default):</p>
+<pre><code class="language-bash">npm install class-validator class-transformer
 </code></pre>
-<blockquote>
-<p><strong>Why <code>@prisma/adapter-pg</code>?</strong> Prisma 7 connects through a <em>driver adapter</em> around the native <code>pg</code> PostgreSQL driver. Older versions didn't need this — it's part of the v7 setup.</p>
-</blockquote>
-<p>You also need a running <strong>PostgreSQL</strong> database. Either install Postgres locally, run it via Docker, or use a free hosted instance (Prisma Postgres, Railway, Render, Supabase). You'll put its connection string in <code>.env</code> shortly.</p>
-<hr />
-<h2 id="3-initialize-prisma">3. Initialize Prisma</h2>
-<pre><code class="language-bash">npx prisma init --output ../src/generated/prisma
-</code></pre>
-<p>This creates:</p>
-<ul>
-<li><strong><code>prisma/schema.prisma</code></strong> — where you define your data models and the DB connection.</li>
-<li><strong><code>prisma.config.ts</code></strong> — project configuration.</li>
-<li><strong><code>.env</code></strong> — holds your <code>DATABASE_URL</code> (keep secrets out of code; Lesson 12 covers config properly).</li>
-</ul>
-<p>Set your real connection string in <code>.env</code>:</p>
-<pre><code class="language-text">DATABASE_URL=&quot;postgresql://user:password@localhost:5432/task_manager?schema=public&quot;
-</code></pre>
-<hr />
-<h2 id="4-define-your-first-model">4. Define Your First Model</h2>
-<p>Open <code>prisma/schema.prisma</code>. The <code>generator</code> and <code>datasource</code> blocks are already there; add a <code>Task</code> model:</p>
-<pre><code class="language-prisma">generator client {
-  provider = &quot;prisma-client&quot;
-  output   = &quot;../src/generated/prisma&quot;
-}
+<p>Now decorate each DTO field with the rules it must satisfy:</p>
+<pre><code class="language-typescript">import { IsString, IsNotEmpty, IsOptional, MaxLength, IsInt, Min } from 'class-validator';
 
-datasource db {
-  provider = &quot;postgresql&quot;
-  url      = env(&quot;DATABASE_URL&quot;)
-}
+export class CreateTaskDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  title: string;
 
-model Task {
-  id          Int      @id @default(autoincrement())
-  title       String
-  description String?                       // ? = nullable / optional column
-  completed   Boolean  @default(false)
-  createdAt   DateTime @default(now())
+  @IsOptional()          // field may be omitted
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  priority?: number;
 }
 </code></pre>
-<h3 id="reading-the-schema-with-your-sql-brain">Reading the schema with your SQL brain</h3>
-<p>This maps <strong>one-to-one</strong> onto the SQL you already know:</p>
+<p>Common decorators you'll reach for:</p>
 <table>
 <thead>
 <tr>
-<th>Prisma</th>
-<th>SQL equivalent</th>
+<th>Decorator</th>
+<th>Checks</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>model Task { }</code></td>
-<td><code>CREATE TABLE task ( ... )</code></td>
+<td><code>@IsString()</code> / <code>@IsInt()</code> / <code>@IsBoolean()</code></td>
+<td>type</td>
 </tr>
 <tr>
-<td><code>id Int @id @default(autoincrement())</code></td>
-<td><code>id SERIAL PRIMARY KEY</code></td>
+<td><code>@IsNotEmpty()</code></td>
+<td>not empty / not missing</td>
 </tr>
 <tr>
-<td><code>title String</code></td>
-<td><code>title TEXT NOT NULL</code></td>
+<td><code>@IsOptional()</code></td>
+<td>field may be absent (skips other checks if undefined)</td>
 </tr>
 <tr>
-<td><code>description String?</code></td>
-<td><code>description TEXT</code> (nullable)</td>
+<td><code>@IsEmail()</code></td>
+<td>valid email</td>
 </tr>
 <tr>
-<td><code>completed Boolean @default(false)</code></td>
-<td><code>completed BOOLEAN DEFAULT false</code></td>
+<td><code>@MinLength(n)</code> / <code>@MaxLength(n)</code></td>
+<td>string length</td>
 </tr>
 <tr>
-<td><code>createdAt DateTime @default(now())</code></td>
-<td><code>created_at TIMESTAMP DEFAULT now()</code></td>
+<td><code>@Min(n)</code> / <code>@Max(n)</code></td>
+<td>numeric range</td>
+</tr>
+<tr>
+<td><code>@IsEnum(MyEnum)</code></td>
+<td>one of allowed values</td>
+</tr>
+<tr>
+<td><code>@IsUUID()</code> / <code>@IsDateString()</code></td>
+<td>format</td>
 </tr>
 </tbody>
 </table>
-<p>Key rule: a field is <strong><code>NOT NULL</code> by default</strong>; add <strong><code>?</code></strong> to make it nullable. Attributes like <code>@id</code>, <code>@default</code>, <code>@unique</code> are the constraints you already know.</p>
-<hr />
-<h2 id="5-run-your-first-migration">5. Run Your First Migration</h2>
-<pre><code class="language-bash">npx prisma migrate dev --name init
-</code></pre>
-<p>This single command does three things:</p>
-<ol>
-<li><strong>Generates a SQL migration file</strong> under <code>prisma/migrations/&lt;timestamp&gt;_init/migration.sql</code> — open it and you'll see the actual <code>CREATE TABLE "Task" (...)</code> it wrote.</li>
-<li><strong>Runs that SQL</strong> against your database, creating the table.</li>
-<li><strong>Regenerates the Prisma Client</strong> so your code has up-to-date types.</li>
-</ol>
 <blockquote>
-<p><strong>What is a migration?</strong> A versioned, timestamped record of a schema change — the SQL to evolve the database from one state to the next. They're committed to git, so every environment (your laptop, a teammate's, production) can be brought to the same schema by replaying them. This is the disciplined alternative to manually running <code>ALTER TABLE</code> on a live DB.</p>
+<p>The decorators are <em>declarative</em> — you describe <strong>what valid looks like</strong>, and the framework enforces it. No manual <code>if (!body.title) throw...</code> code.</p>
 </blockquote>
-<p>Whenever you change a model later, you run <code>migrate dev</code> again with a new <code>--name</code>, and Prisma generates the next migration.</p>
 <hr />
-<h2 id="6-wrap-prisma-in-a-nestjs-service">6. Wrap Prisma in a NestJS Service</h2>
-<p>To use Prisma the "Nest way," wrap the client in an injectable <code>PrismaService</code> (so DI can hand it to your other services — Lesson 3 in action). Create <code>src/prisma.service.ts</code>:</p>
-<pre><code class="language-typescript">import { Injectable, OnModuleInit } from '@nestjs/common';
-import { PrismaClient } from './generated/prisma/client';
-import { PrismaPg } from '@prisma/adapter-pg';
+<h2 id="4-turning-it-on-the-global-validationpipe">4. Turning It On — the global <code>ValidationPipe</code></h2>
+<p>Decorators alone do nothing until a <strong><code>ValidationPipe</code></strong> runs them. Enable it once, globally, in <code>main.ts</code>:</p>
+<pre><code class="language-typescript">import { ValidationPipe } from '@nestjs/common';
 
-@Injectable()
-export class PrismaService extends PrismaClient implements OnModuleInit {
-  constructor() {
-    const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
-    super({ adapter });
-  }
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
 
-  async onModuleInit() {
-    await this.$connect();          // open the DB connection when the app starts
-  }
+  app.useGlobalPipes(new ValidationPipe({
+    whitelist: true,              // strip properties not in the DTO
+    forbidNonWhitelisted: true,   // OR reject the request if extra props are sent
+    transform: true,              // convert payloads into real DTO class instances + coerce types
+  }));
+
+  await app.listen(3000);
+}
+bootstrap();
+</code></pre>
+<p>Wire the DTO into your controller by <strong>typing the <code>@Body()</code></strong> with it:</p>
+<pre><code class="language-typescript">@Post()
+create(@Body() dto: CreateTaskDto) {     // ← typed with the DTO triggers validation
+  return this.tasksService.create(dto);
 }
 </code></pre>
-<ul>
-<li>It <strong>extends <code>PrismaClient</code></strong>, so the service <em>is</em> the client — <code>this.task</code>, <code>this.$connect()</code>, etc. are available.</li>
-<li><strong><code>@Injectable()</code></strong> makes it a provider the container can inject.</li>
-<li><strong><code>OnModuleInit</code></strong> is a NestJS lifecycle hook — <code>onModuleInit()</code> runs once when the module is ready, a clean place to <code>$connect()</code>.</li>
-</ul>
-<h3 id="make-it-a-shared-module">Make it a shared module</h3>
-<p>Following Lesson 4, expose it via a module so any feature can reuse the one connection:</p>
-<pre><code class="language-typescript">// src/prisma/prisma.module.ts
-import { Global, Module } from '@nestjs/common';
-import { PrismaService } from '../prisma.service';
-
-@Global()                          // available app-wide without re-importing
-@Module({
-  providers: [PrismaService],
-  exports: [PrismaService],        // other modules can inject it
-})
-export class PrismaModule {}
-</code></pre>
-<p>Register <code>PrismaModule</code> once in <code>AppModule</code>'s <code>imports</code>. Now every service shares <strong>one</strong> <code>PrismaService</code> singleton — one connection pool, exactly the shared-module pattern from Lesson 4.</p>
+<p>Now invalid input is rejected automatically — your method only runs with clean, valid data.</p>
 <hr />
-<h2 id="7-deep-dive-what-generate-produces-and-why-its-type-safe">7. 🔬 Deep Dive — what <code>generate</code> produces and why it's type-safe</h2>
-<p>When you run <code>prisma generate</code> (automatically called by <code>migrate dev</code>), Prisma reads your models and <strong>writes a custom client</strong> into <code>src/generated/prisma</code>. That generated client <em>knows your exact schema</em>:</p>
+<h2 id="5-deep-dive-what-actually-happens-on-each-request">5. 🔬 Deep Dive — what actually happens on each request</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 250" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .b{stroke-width:2;rx:8;}
+    .t{font-size:11px;text-anchor:middle;font-weight:600;fill:#202124;}
+    .s{font-size:9.5px;text-anchor:middle;fill:#5f6368;}
+    .ln{stroke:#5f6368;stroke-width:1.8;fill:none;marker-end:url(#a);}
+    .ok{stroke:#188038;}
+    .bad{stroke:#d93025;stroke-width:1.8;fill:none;marker-end:url(#r);}
+  </style>
+  <defs>
+    <marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker>
+    <marker id="r" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#d93025"/></marker>
+  </defs>
+  <text x="360" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">How ValidationPipe processes a request body</text>
+
+  <rect class="b" x="20" y="70" width="120" height="56" fill="#f1f3f4" stroke="#5f6368"/>
+  <text class="t" x="80" y="93">raw JSON</text><text class="s" x="80" y="110">{ title: "Buy" }</text>
+
+  <rect class="b" x="175" y="70" width="135" height="56" fill="#fef7e0" stroke="#f9ab00"/>
+  <text class="t" x="242" y="90">class-transformer</text><text class="s" x="242" y="108">JSON → DTO instance</text>
+
+  <rect class="b" x="345" y="70" width="135" height="56" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text class="t" x="412" y="90">class-validator</text><text class="s" x="412" y="108">checks @decorators</text>
+
+  <rect class="b" x="540" y="40" width="160" height="50" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="620" y="62">valid → controller</text><text class="s" x="620" y="79">typed DTO passed in</text>
+
+  <rect class="b" x="540" y="135" width="160" height="50" fill="#fce8e6" stroke="#d93025"/>
+  <text class="t" x="620" y="157">invalid → 400</text><text class="s" x="620" y="174">Bad Request, auto reply</text>
+
+  <path class="ln" d="M140,98 H173"/>
+  <path class="ln" d="M310,98 H343"/>
+  <path class="ln ok" d="M480,90 C510,80 510,68 538,66" stroke="#188038"/>
+  <path class="bad" d="M480,106 C510,120 510,150 538,158"/>
+</svg>
+</div>
+
+<p>Step by step, when a body hits a DTO-typed parameter:</p>
+<ol>
+<li><strong><code>class-transformer</code></strong> converts the raw JSON object into an <strong>instance of your DTO class</strong> (this is why DTOs must be classes). With <code>transform: true</code> it also <strong>coerces types</strong> — e.g. a route/query value <code>"5"</code> becomes the number <code>5</code> if the DTO field is typed <code>number</code>.</li>
+<li><strong><code>class-validator</code></strong> runs every decorator on that instance and collects any failures.</li>
+<li><strong>If valid</strong> → the typed DTO instance is passed into your controller method.</li>
+<li><strong>If invalid</strong> → the pipe throws a <code>BadRequestException</code>, and Nest returns <strong>HTTP 400</strong> with a JSON list of what failed — your controller is <strong>never called</strong>.</li>
+</ol>
+<p>A typical 400 response:</p>
+<pre><code class="language-json">{
+  &quot;statusCode&quot;: 400,
+  &quot;message&quot;: [&quot;title must be a string&quot;, &quot;title should not be empty&quot;],
+  &quot;error&quot;: &quot;Bad Request&quot;
+}
+</code></pre>
+<h3 id="the-three-options-that-matter-most">The three options that matter most</h3>
 <ul>
-<li><code>prisma.task</code> exists because you have a <code>Task</code> model — rename the model and the property changes too.</li>
-<li><code>prisma.task.create({ data: { title: 'x' } })</code> autocompletes <code>title</code>, <code>description</code>, <code>completed</code>; misspelling a field or passing a wrong type is a <strong>compile-time error</strong>, not a runtime surprise.</li>
-<li>Return types are inferred: <code>findMany()</code> returns <code>Task[]</code> automatically.</li>
+<li><strong><code>whitelist: true</code></strong> — silently <strong>strips</strong> any field not declared in the DTO. Sending <code>{ title, isAdmin }</code> → only <code>{ title }</code> reaches you. Protects against <em>mass-assignment</em> attacks.</li>
+<li><strong><code>forbidNonWhitelisted: true</code></strong> — instead of stripping, <strong>rejects</strong> the request with 400 if it carries unknown fields. Stricter; good for public APIs.</li>
+<li><strong><code>transform: true</code></strong> — returns real class instances (so methods/getters work) and <strong>type-coerces</strong> primitives. Without it you get plain objects and string-typed params.</li>
 </ul>
-<p>This is the payoff over raw SQL strings: the database schema and your TypeScript types <strong>can't drift apart</strong>, because the types are generated <em>from</em> the schema. The one habit to remember: after any schema change, re-run <code>migrate dev</code> (or <code>prisma generate</code>) to keep the types in sync.</p>
 <blockquote>
-<p>You normally <strong>don't commit</strong> the generated client (<code>src/generated</code>) — add it to <code>.gitignore</code> and regenerate on install. You <strong>do</strong> commit <code>schema.prisma</code> and the <code>migrations/</code> folder.</p>
+<p><strong>Recommended baseline:</strong> <code>{ whitelist: true, forbidNonWhitelisted: true, transform: true }</code> — the standard "secure input contract" for a real API.</p>
 </blockquote>
 <hr />
-<h2 id="8-your-exercise-before-lesson-7">8. Your Exercise (before Lesson 7)</h2>
+<h2 id="6-what-a-pipe-is-the-mechanism">6. What a Pipe Is (the mechanism)</h2>
+<p>A <strong>pipe</strong> is a class that runs <strong>just before</strong> your handler, to <strong>transform</strong> or <strong>validate</strong> the arguments heading into it. <code>ValidationPipe</code> is the built-in one you'll use 95% of the time; Nest also ships small transform pipes:</p>
+<pre><code class="language-typescript">import { ParseIntPipe } from '@nestjs/common';
+
+@Get(':id')
+findOne(@Param('id', ParseIntPipe) id: number) {   // converts &quot;42&quot; → 42, or 400 if not a number
+  return this.tasksService.findOne(id);
+}
+</code></pre>
+<p>This solves the Lesson 2 note that route params are always strings — <code>ParseIntPipe</code> turns <code>id</code> into a real number (and rejects non-numeric input with a clean 400). Pipes sit in the request pipeline right before the controller method (recall the pipeline from Lesson 1: <em>guards → interceptors → pipes → handler</em>).</p>
+<blockquote>
+<p>You can apply a pipe at three levels: a single <strong>parameter</strong> (<code>@Param('id', ParseIntPipe)</code>), a whole <strong>handler/controller</strong> (<code>@UsePipes(...)</code>), or <strong>globally</strong> (<code>app.useGlobalPipes(...)</code>). Validation is almost always global.</p>
+</blockquote>
+<hr />
+<h2 id="7-real-world-patterns">7. Real-World Patterns</h2>
+<p><strong>Reusing DTOs for updates with <code>PartialType</code>.</strong> An update usually allows the same fields as create, but all optional. Don't duplicate — derive it:</p>
+<pre><code class="language-typescript">import { PartialType } from '@nestjs/mapped-types';   // npm i @nestjs/mapped-types
+import { CreateTaskDto } from './create-task.dto';
+
+export class UpdateTaskDto extends PartialType(CreateTaskDto) {}
+// every field of CreateTaskDto, now optional — validations still apply when present
+</code></pre>
+<p><strong>Validating nested objects.</strong> For a DTO containing another DTO, add <code>@ValidateNested()</code> + <code>@Type()</code>:</p>
+<pre><code class="language-typescript">import { ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class CreateOrderDto {
+  @ValidateNested({ each: true })
+  @Type(() =&gt; OrderItemDto)        // tells class-transformer the array's element type
+  items: OrderItemDto[];
+}
+</code></pre>
+<p><strong>Validating query params too.</strong> Type a <code>@Query()</code> with a DTO (e.g. a <code>PaginationDto</code> with <code>@IsInt() @Min(1) page</code>) and <code>transform: true</code> will coerce <code>?page=2</code> into a number and validate it — same machinery as bodies.</p>
+<hr />
+<h2 id="8-your-exercise-before-lesson-6">8. Your Exercise (before Lesson 6)</h2>
+<p>In your <code>task-manager</code> project:</p>
 <ol>
-<li>Install Prisma + the adapter, and make sure a PostgreSQL database is reachable (local, Docker, or hosted).</li>
-<li><code>npx prisma init</code>, set <code>DATABASE_URL</code> in <code>.env</code>.</li>
-<li>Define the <code>Task</code> model exactly as above.</li>
-<li>Run <code>npx prisma migrate dev --name init</code>. <strong>Open the generated <code>migration.sql</code></strong> and confirm it's the <code>CREATE TABLE</code> you'd expect — connect your SQL knowledge to the output.</li>
-<li>Create <code>PrismaService</code> and a <code>@Global() PrismaModule</code>, and import the module in <code>AppModule</code>.</li>
-<li><em>Bonus:</em> run <code>npx prisma studio</code> — a visual DB browser opens in your browser where you can see and add <code>Task</code> rows by hand. Add a couple, you'll query them next lesson.</li>
+<li><code>npm install class-validator class-transformer @nestjs/mapped-types</code>.</li>
+<li>Enable the global <code>ValidationPipe</code> in <code>main.ts</code> with <code>{ whitelist: true, forbidNonWhitelisted: true, transform: true }</code>.</li>
+<li>Create <code>CreateTaskDto</code> with <code>@IsString() @IsNotEmpty() @MaxLength(120) title</code> and an optional <code>description</code>.</li>
+<li>Create <code>UpdateTaskDto extends PartialType(CreateTaskDto)</code>.</li>
+<li>Type your <code>create</code>/<code>update</code> handlers with these DTOs.</li>
+<li>Test the rejections:
+   - <code>POST /tasks</code> with <code>{ "title": "" }</code> → expect <strong>400</strong> with "title should not be empty".
+   - <code>POST /tasks</code> with <code>{ "title": "ok", "hacker": true }</code> → expect <strong>400</strong> ("property hacker should not exist").
+   - <code>POST /tasks</code> with a valid <code>{ "title": "Buy milk" }</code> → succeeds.</li>
+<li>Add <code>@Param('id', ParseIntPipe)</code> to <code>findOne</code> and confirm <code>GET /tasks/abc</code> returns 400.</li>
 </ol>
 <hr />
 <h2 id="9-recap">9. Recap</h2>
 <ul>
-<li><strong>Prisma</strong> is a TypeScript-first ORM: you define models once and get a <strong>type-safe client</strong> that generates SQL for you.</li>
-<li>The loop is <strong>define → migrate → generate → query</strong>.</li>
-<li><code>schema.prisma</code> maps directly onto SQL DDL (<code>@id @default(autoincrement())</code> = <code>SERIAL PRIMARY KEY</code>, <code>?</code> = nullable, <code>@default</code> / <code>@unique</code> = constraints).</li>
-<li><code>migrate dev</code> writes a versioned SQL migration <strong>and</strong> runs it; migrations are committed to git so all environments stay in sync.</li>
-<li>Wrap the client in an <code>@Injectable() PrismaService</code> (extends <code>PrismaClient</code>, connects in <code>onModuleInit</code>), exposed via a <code>@Global() PrismaModule</code> so one connection is shared everywhere.</li>
-<li>Re-run <code>migrate dev</code> / <code>generate</code> after every schema change to keep types in sync.</li>
+<li>Never trust client input — validate at the boundary.</li>
+<li>A <strong>DTO</strong> is a <strong>class</strong> describing the allowed shape of data; it must be a class so validation decorators and transformation can attach.</li>
+<li><strong><code>class-validator</code></strong> decorators (<code>@IsString</code>, <code>@IsNotEmpty</code>, …) declare the rules; <strong><code>ValidationPipe</code></strong> enforces them and auto-returns <strong>400</strong> on failure.</li>
+<li>Key options: <strong><code>whitelist</code></strong> (strip unknown fields), <strong><code>forbidNonWhitelisted</code></strong> (reject them), <strong><code>transform</code></strong> (real DTO instances + type coercion). Use all three.</li>
+<li>A <strong>pipe</strong> transforms/validates arguments before the handler; <code>ParseIntPipe</code> and friends handle simple conversions.</li>
+<li>Reuse with <strong><code>PartialType</code></strong> for updates; validate nested objects with <code>@ValidateNested()</code> + <code>@Type()</code>.</li>
 </ul>
 <blockquote>
-<p><strong>Next:</strong> Lesson 7 — The Prisma Service &amp; CRUD. We'll make <code>TasksService</code> actually read and write the database with <code>create</code>, <code>findMany</code>, <code>findUnique</code>, <code>update</code>, <code>delete</code>. Ask me <em>"explain Lesson 7"</em> when ready.</p>
+<p><strong>Next:</strong> Lesson 7 — Prisma Setup &amp; Your First Schema. Time to swap the in-memory array for a real PostgreSQL database — and your SQL knowledge starts paying off directly. Ask me <em>"explain Lesson 7"</em> when ready.</p>
 </blockquote>
 </body></html>

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Lesson 5 — DTOs, Validation & Pipes</title>
+<title>Lesson 5 — Middleware & Interceptors</title>
 <style>
   :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
   * { box-sizing:border-box; }
@@ -27,280 +27,269 @@
   hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
   a { color:var(--blue); }
 </style></head><body>
-<h1 id="lesson-5-dtos-validation-pipes">Lesson 5 — DTOs, Validation &amp; Pipes</h1>
+<h1 id="lesson-5-middleware-interceptors-the-request-pipeline">Lesson 5 — Middleware &amp; Interceptors (the request pipeline)</h1>
 <p><em>Module 2 · Day 3 · ~2 hrs · Verified against NestJS v11 (June 2026)</em></p>
 <blockquote>
-<p><strong>Goal:</strong> stop trusting incoming data. You'll define the <strong>shape</strong> of request bodies with DTOs, <strong>validate</strong> them declaratively with <code>class-validator</code>, and have NestJS <strong>automatically reject</strong> bad input with a 400 — before your controller ever runs. You'll also understand pipes (the mechanism behind it) and auto-transformation.</p>
+<p><strong>Goal:</strong> understand the <strong>full path a request travels</strong> through a Nest app, and master the two hooks you haven't met yet — <strong>middleware</strong> (runs first, Express-style) and <strong>interceptors</strong> (wrap the handler, before <em>and</em> after). You already know pipes (Lesson 5… now 6) and will meet guards/filters later; this lesson ties the whole pipeline together.</p>
 </blockquote>
 <hr />
-<h2 id="1-the-problem-never-trust-the-client">1. The Problem — never trust the client</h2>
-<p>In Lesson 2 your <code>create</code> handler took <code>@Body() body: { title: string }</code>. But that type is a <strong>compile-time lie</strong> — at runtime the client can send anything:</p>
-<pre><code class="language-jsonc">POST /tasks
-{ &quot;title&quot;: 123, &quot;isAdmin&quot;: true }     // wrong type + an extra field you never wanted
-</code></pre>
-<p>TypeScript types vanish at runtime, so nothing stops this. Without validation you get corrupt data, security holes (mass-assignment of fields like <code>isAdmin</code>), and crashes deep in your logic. The fix is to validate <strong>at the boundary</strong> — the moment data arrives.</p>
-<hr />
-<h2 id="2-dtos-describing-the-shape-of-data">2. DTOs — describing the shape of data</h2>
-<p>A <strong>DTO (Data Transfer Object)</strong> is a class that describes the structure of data moving in or out of your API. For input, it defines exactly which fields a request may contain and their types.</p>
-<pre><code class="language-typescript">// dto/create-task.dto.ts
-export class CreateTaskDto {
-  title: string;
-  description?: string;
-}
-</code></pre>
-<p>Why a <strong>class</strong>, not an interface? Because interfaces disappear at runtime, but a class <strong>survives</strong> — and validation decorators attach to it. DTOs are the foundation everything else builds on.</p>
-<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 240" font-family="Segoe UI, Arial, sans-serif">
+<h2 id="1-the-request-lifecycle-the-big-picture">1. The Request Lifecycle — the big picture</h2>
+<p>Every request flows through a fixed sequence of stages. Knowing this order is what lets you put logic in the <em>right</em> place.</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" font-family="Segoe UI, Arial, sans-serif">
   <style>
-    .t{font-size:12px;text-anchor:middle;font-weight:700;fill:#202124;}
-    .s{font-size:10px;text-anchor:middle;fill:#5f6368;}
-    .mono{font-family:SFMono-Regular,Consolas,monospace;font-size:10px;}
-    .b{stroke-width:2;rx:8;}
+    .b{stroke-width:2;rx:7;}
+    .t{font-size:10.5px;text-anchor:middle;font-weight:700;fill:#202124;}
+    .s{font-size:8.5px;text-anchor:middle;fill:#5f6368;}
+    .ln{stroke:#5f6368;stroke-width:1.6;fill:none;marker-end:url(#a);}
   </style>
-  <text x="360" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">whitelist &amp; forbidNonWhitelisted in action</text>
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#5f6368"/></marker></defs>
+  <text x="360" y="20" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">The NestJS request lifecycle</text>
 
-  <rect class="b" x="40" y="55" width="220" height="120" fill="#f1f3f4" stroke="#5f6368"/>
-  <text class="t" x="150" y="76">incoming body</text>
-  <text class="mono" x="150" y="100" text-anchor="middle" fill="#202124">{</text>
-  <text class="mono" x="150" y="116" text-anchor="middle" fill="#188038">  title: "Buy milk",</text>
-  <text class="mono" x="150" y="132" text-anchor="middle" fill="#d93025">  isAdmin: true   ✗</text>
-  <text class="mono" x="150" y="148" text-anchor="middle" fill="#202124">}</text>
-  <text class="s" x="150" y="168">extra field not in DTO</text>
+  <!-- incoming row -->
+  <rect class="b" x="20" y="45" width="84" height="46" fill="#f1f3f4" stroke="#5f6368"/><text class="t" x="62" y="65">Request</text><text class="s" x="62" y="80">incoming</text>
+  <rect class="b" x="120" y="45" width="84" height="46" fill="#e0e7ff" stroke="#3b5bdb"/><text class="t" x="162" y="65">Middleware</text><text class="s" x="162" y="80">runs first</text>
+  <rect class="b" x="220" y="45" width="84" height="46" fill="#fef7e0" stroke="#f9ab00"/><text class="t" x="262" y="65">Guards</text><text class="s" x="262" y="80">allow / deny</text>
+  <rect class="b" x="320" y="45" width="100" height="46" fill="#e8f0fe" stroke="#1a73e8"/><text class="t" x="370" y="63">Interceptors</text><text class="s" x="370" y="78">(before)</text>
+  <rect class="b" x="436" y="45" width="84" height="46" fill="#f3e8fd" stroke="#9334e6"/><text class="t" x="478" y="65">Pipes</text><text class="s" x="478" y="80">validate</text>
+  <rect class="b" x="536" y="45" width="100" height="46" fill="#e6f4ea" stroke="#188038"/><text class="t" x="586" y="63">Controller</text><text class="s" x="586" y="78">handler + service</text>
 
-  <rect class="b" x="300" y="80" width="120" height="70" fill="#e8f0fe" stroke="#1a73e8"/>
-  <text class="t" x="360" y="108">ValidationPipe</text>
-  <text class="s" x="360" y="126">whitelist: true</text>
+  <path class="ln" d="M104,68 H118"/><path class="ln" d="M204,68 H218"/><path class="ln" d="M304,68 H318"/><path class="ln" d="M420,68 H434"/><path class="ln" d="M520,68 H534"/>
 
-  <rect class="b" x="460" y="40" width="240" height="60" fill="#e6f4ea" stroke="#188038"/>
-  <text class="t" x="580" y="62">whitelist → strips isAdmin</text>
-  <text class="s" x="580" y="80">controller gets { title } only</text>
+  <!-- return row -->
+  <rect class="b" x="320" y="150" width="100" height="46" fill="#e8f0fe" stroke="#1a73e8"/><text class="t" x="370" y="168">Interceptors</text><text class="s" x="370" y="183">(after / transform)</text>
+  <rect class="b" x="436" y="150" width="100" height="46" fill="#fce8e6" stroke="#d93025"/><text class="t" x="486" y="168">Exception</text><text class="s" x="486" y="183">filter (if thrown)</text>
+  <rect class="b" x="552" y="150" width="84" height="46" fill="#f1f3f4" stroke="#5f6368"/><text class="t" x="594" y="170">Response</text><text class="s" x="594" y="185">sent back</text>
 
-  <rect class="b" x="460" y="120" width="240" height="60" fill="#fce8e6" stroke="#d93025"/>
-  <text class="t" x="580" y="142">forbidNonWhitelisted → 400</text>
-  <text class="s" x="580" y="160">rejects with "property isAdmin should not exist"</text>
+  <path class="ln" d="M586,91 C586,120 440,125 405,148"/>
+  <text x="470" y="120" class="s">handler returns →</text>
+  <path class="ln" d="M420,173 H434"/><path class="ln" d="M536,173 H550"/>
 
-  <line x1="260" y1="115" x2="298" y2="115" stroke="#5f6368" stroke-width="1.8"/>
-  <line x1="420" y1="100" x2="458" y2="75" stroke="#188038" stroke-width="1.8"/>
-  <line x1="420" y1="130" x2="458" y2="150" stroke="#d93025" stroke-width="1.8"/>
+  <text x="360" y="240" text-anchor="middle" class="s" font-size="10">Inbound order: Middleware → Guards → Interceptors → Pipes → Controller.</text>
+  <text x="360" y="258" text-anchor="middle" class="s" font-size="10">Outbound: the response passes back through Interceptors (reverse order), then out.</text>
 </svg>
 </div>
 
-<hr />
-<h2 id="3-adding-validation-rules-with-class-validator">3. Adding Validation Rules with <code>class-validator</code></h2>
-<p>Install the two libraries (the CLI projects don't include them by default):</p>
-<pre><code class="language-bash">npm install class-validator class-transformer
+<p><strong>Inbound order:</strong></p>
+<pre><code>Request → Middleware → Guards → Interceptors(before) → Pipes → Route handler (+ service)
 </code></pre>
-<p>Now decorate each DTO field with the rules it must satisfy:</p>
-<pre><code class="language-typescript">import { IsString, IsNotEmpty, IsOptional, MaxLength, IsInt, Min } from 'class-validator';
-
-export class CreateTaskDto {
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(120)
-  title: string;
-
-  @IsOptional()          // field may be omitted
-  @IsString()
-  description?: string;
-
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  priority?: number;
-}
+<p><strong>Outbound order</strong> (after the handler returns):</p>
+<pre><code>Interceptors(after) → Exception filters (if something threw) → Response
 </code></pre>
-<p>Common decorators you'll reach for:</p>
+<p>Each stage has a single job:</p>
 <table>
 <thead>
 <tr>
-<th>Decorator</th>
-<th>Checks</th>
+<th>Stage</th>
+<th>Job</th>
+<th>Lesson</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>@IsString()</code> / <code>@IsInt()</code> / <code>@IsBoolean()</code></td>
-<td>type</td>
+<td><strong>Middleware</strong></td>
+<td>Run before everything; raw <code>req</code>/<code>res</code> access</td>
+<td><strong>this lesson</strong></td>
 </tr>
 <tr>
-<td><code>@IsNotEmpty()</code></td>
-<td>not empty / not missing</td>
+<td><strong>Guards</strong></td>
+<td>Decide <em>can this request proceed?</em> (auth)</td>
+<td>Lesson 12</td>
 </tr>
 <tr>
-<td><code>@IsOptional()</code></td>
-<td>field may be absent (skips other checks if undefined)</td>
+<td><strong>Interceptors</strong></td>
+<td>Wrap the handler — transform in/out, log, time</td>
+<td><strong>this lesson</strong></td>
 </tr>
 <tr>
-<td><code>@IsEmail()</code></td>
-<td>valid email</td>
+<td><strong>Pipes</strong></td>
+<td>Validate &amp; transform arguments</td>
+<td>Lesson 6</td>
 </tr>
 <tr>
-<td><code>@MinLength(n)</code> / <code>@MaxLength(n)</code></td>
-<td>string length</td>
-</tr>
-<tr>
-<td><code>@Min(n)</code> / <code>@Max(n)</code></td>
-<td>numeric range</td>
-</tr>
-<tr>
-<td><code>@IsEnum(MyEnum)</code></td>
-<td>one of allowed values</td>
-</tr>
-<tr>
-<td><code>@IsUUID()</code> / <code>@IsDateString()</code></td>
-<td>format</td>
+<td><strong>Exception filters</strong></td>
+<td>Turn thrown errors into HTTP responses</td>
+<td>Lesson 10</td>
 </tr>
 </tbody>
 </table>
 <blockquote>
-<p>The decorators are <em>declarative</em> — you describe <strong>what valid looks like</strong>, and the framework enforces it. No manual <code>if (!body.title) throw...</code> code.</p>
+<p><strong>Why this matters:</strong> "Where do I put X?" almost always has a clean answer once you know the pipeline. Auth check → guard. Validate body → pipe. Log every request → middleware. Reshape every response → interceptor.</p>
 </blockquote>
 <hr />
-<h2 id="4-turning-it-on-the-global-validationpipe">4. Turning It On — the global <code>ValidationPipe</code></h2>
-<p>Decorators alone do nothing until a <strong><code>ValidationPipe</code></strong> runs them. Enable it once, globally, in <code>main.ts</code>:</p>
-<pre><code class="language-typescript">import { ValidationPipe } from '@nestjs/common';
+<h2 id="2-middleware-runs-first-closest-to-the-raw-request">2. Middleware — runs first, closest to the raw request</h2>
+<p><strong>Middleware</strong> is a function (or class) that runs <strong>before</strong> the route handler, guards, and interceptors. It's the same concept as Express middleware: it gets the raw <code>req</code> and <code>res</code> objects and a <code>next()</code> callback it must call to pass control along.</p>
+<pre><code class="language-typescript">// logger.middleware.ts
+import { Injectable, NestMiddleware } from '@nestjs/common';
+import { Request, Response, NextFunction } from 'express';
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-
-  app.useGlobalPipes(new ValidationPipe({
-    whitelist: true,              // strip properties not in the DTO
-    forbidNonWhitelisted: true,   // OR reject the request if extra props are sent
-    transform: true,              // convert payloads into real DTO class instances + coerce types
-  }));
-
-  await app.listen(3000);
-}
-bootstrap();
-</code></pre>
-<p>Wire the DTO into your controller by <strong>typing the <code>@Body()</code></strong> with it:</p>
-<pre><code class="language-typescript">@Post()
-create(@Body() dto: CreateTaskDto) {     // ← typed with the DTO triggers validation
-  return this.tasksService.create(dto);
+@Injectable()
+export class LoggerMiddleware implements NestMiddleware {
+  use(req: Request, res: Response, next: NextFunction) {
+    console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl}`);
+    next();                       // ← MUST call next() or the request hangs forever
+  }
 }
 </code></pre>
-<p>Now invalid input is rejected automatically — your method only runs with clean, valid data.</p>
+<h3 id="applying-middleware">Applying middleware</h3>
+<p>Middleware isn't registered in <code>providers</code>. Instead the module implements <code>NestModule</code> and configures it via a <code>MiddlewareConsumer</code>:</p>
+<pre><code class="language-typescript">import { Module, NestModule, MiddlewareConsumer } from '@nestjs/common';
+import { LoggerMiddleware } from './logger.middleware';
+
+@Module({ /* controllers, providers ... */ })
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer
+      .apply(LoggerMiddleware)
+      .forRoutes('*');            // all routes — or a path, or a controller
+  }
+}
+</code></pre>
+<p>You can scope it: <code>.forRoutes('tasks')</code>, <code>.forRoutes(TasksController)</code>, or exclude routes with <code>.exclude(...)</code>. For simple function middleware (and global third-party libs) you can also use <code>app.use(...)</code> in <code>main.ts</code> — that's how you add <strong>CORS</strong> or <strong>helmet</strong>:</p>
+<pre><code class="language-typescript">// main.ts
+import helmet from 'helmet';
+app.use(helmet());
+app.enableCors();
+</code></pre>
+<blockquote>
+<p><strong>What middleware is good for:</strong> request logging, CORS, security headers (helmet), rate limiting, raw-body capture for webhooks — cross-cutting things that need raw <code>req</code>/<code>res</code> and don't care about your route's return value. Middleware <strong>cannot</strong> access the handler's <em>return value</em> or the DTO — it runs too early. For that, use an interceptor.</p>
+</blockquote>
 <hr />
-<h2 id="5-deep-dive-what-actually-happens-on-each-request">5. 🔬 Deep Dive — what actually happens on each request</h2>
-<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 250" font-family="Segoe UI, Arial, sans-serif">
+<h2 id="3-interceptors-wrap-the-handler-before-and-after">3. Interceptors — wrap the handler (before AND after)</h2>
+<p>An <strong>interceptor</strong> runs logic <strong>around</strong> the route handler: some code before it executes, and — crucially — some code <strong>after</strong> it returns, with access to the response. This "wrap" ability is what middleware lacks.</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 240" font-family="Segoe UI, Arial, sans-serif">
   <style>
-    .b{stroke-width:2;rx:8;}
-    .t{font-size:11px;text-anchor:middle;font-weight:600;fill:#202124;}
-    .s{font-size:9.5px;text-anchor:middle;fill:#5f6368;}
-    .ln{stroke:#5f6368;stroke-width:1.8;fill:none;marker-end:url(#a);}
-    .ok{stroke:#188038;}
-    .bad{stroke:#d93025;stroke-width:1.8;fill:none;marker-end:url(#r);}
+    .t{font-size:12px;text-anchor:middle;font-weight:700;fill:#202124;}
+    .s{font-size:10px;text-anchor:middle;fill:#5f6368;}
+    .ln{stroke:#1a73e8;stroke-width:2;fill:none;marker-end:url(#a);}
+    .mono{font-family:SFMono-Regular,Consolas,monospace;font-size:10px;text-anchor:middle;}
   </style>
-  <defs>
-    <marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker>
-    <marker id="r" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#d93025"/></marker>
-  </defs>
-  <text x="360" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">How ValidationPipe processes a request body</text>
+  <defs><marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker></defs>
+  <text x="350" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">An interceptor wraps the handler — runs code before AND after</text>
 
-  <rect class="b" x="20" y="70" width="120" height="56" fill="#f1f3f4" stroke="#5f6368"/>
-  <text class="t" x="80" y="93">raw JSON</text><text class="s" x="80" y="110">{ title: "Buy" }</text>
+  <rect x="60" y="55" width="580" height="150" rx="14" fill="#e8f0fe" stroke="#1a73e8" stroke-width="2"/>
+  <text x="350" y="78" class="t" fill="#1a73e8">Interceptor</text>
 
-  <rect class="b" x="175" y="70" width="135" height="56" fill="#fef7e0" stroke="#f9ab00"/>
-  <text class="t" x="242" y="90">class-transformer</text><text class="s" x="242" y="108">JSON → DTO instance</text>
+  <rect x="120" y="95" width="200" height="40" rx="7" fill="#fff" stroke="#5f6368"/>
+  <text class="t" x="220" y="113">BEFORE</text><text class="s" x="220" y="128">e.g. start timer / log in</text>
 
-  <rect class="b" x="345" y="70" width="135" height="56" fill="#e8f0fe" stroke="#1a73e8"/>
-  <text class="t" x="412" y="90">class-validator</text><text class="s" x="412" y="108">checks @decorators</text>
+  <rect x="270" y="150" width="160" height="40" rx="7" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="350" y="168">handler runs</text><text class="mono" x="350" y="183" fill="#188038">next.handle()</text>
 
-  <rect class="b" x="540" y="40" width="160" height="50" fill="#e6f4ea" stroke="#188038"/>
-  <text class="t" x="620" y="62">valid → controller</text><text class="s" x="620" y="79">typed DTO passed in</text>
+  <rect x="380" y="95" width="200" height="40" rx="7" fill="#fff" stroke="#5f6368"/>
+  <text class="t" x="480" y="113">AFTER</text><text class="s" x="480" y="128">e.g. log time / wrap { data }</text>
 
-  <rect class="b" x="540" y="135" width="160" height="50" fill="#fce8e6" stroke="#d93025"/>
-  <text class="t" x="620" y="157">invalid → 400</text><text class="s" x="620" y="174">Bad Request, auto reply</text>
-
-  <path class="ln" d="M140,98 H173"/>
-  <path class="ln" d="M310,98 H343"/>
-  <path class="ln ok" d="M480,90 C510,80 510,68 538,66" stroke="#188038"/>
-  <path class="bad" d="M480,106 C510,120 510,150 538,158"/>
+  <path class="ln" d="M220,135 C220,150 250,155 268,160"/>
+  <path class="ln" d="M432,165 C460,158 480,150 480,137"/>
 </svg>
 </div>
 
-<p>Step by step, when a body hits a DTO-typed parameter:</p>
-<ol>
-<li><strong><code>class-transformer</code></strong> converts the raw JSON object into an <strong>instance of your DTO class</strong> (this is why DTOs must be classes). With <code>transform: true</code> it also <strong>coerces types</strong> — e.g. a route/query value <code>"5"</code> becomes the number <code>5</code> if the DTO field is typed <code>number</code>.</li>
-<li><strong><code>class-validator</code></strong> runs every decorator on that instance and collects any failures.</li>
-<li><strong>If valid</strong> → the typed DTO instance is passed into your controller method.</li>
-<li><strong>If invalid</strong> → the pipe throws a <code>BadRequestException</code>, and Nest returns <strong>HTTP 400</strong> with a JSON list of what failed — your controller is <strong>never called</strong>.</li>
-</ol>
-<p>A typical 400 response:</p>
-<pre><code class="language-json">{
-  &quot;statusCode&quot;: 400,
-  &quot;message&quot;: [&quot;title must be a string&quot;, &quot;title should not be empty&quot;],
-  &quot;error&quot;: &quot;Bad Request&quot;
+<p>It implements <code>NestInterceptor</code> and returns an RxJS stream. <code>next.handle()</code> is the call that actually runs the handler; you <code>pipe()</code> operators onto its result to act on the response:</p>
+<pre><code class="language-typescript">// transform.interceptor.ts
+import { Injectable, NestInterceptor, ExecutionContext, CallHandler } from '@nestjs/common';
+import { Observable } from 'rxjs';
+import { map } from 'rxjs/operators';
+
+@Injectable()
+export class TransformInterceptor implements NestInterceptor {
+  intercept(context: ExecutionContext, next: CallHandler): Observable&lt;any&gt; {
+    // --- BEFORE the handler ---
+    const now = Date.now();
+
+    return next.handle().pipe(            // run the handler...
+      map((data) =&gt; ({                    // --- AFTER: reshape the response ---
+        data,
+        timestamp: new Date().toISOString(),
+        durationMs: Date.now() - now,
+      })),
+    );
+  }
 }
 </code></pre>
-<h3 id="the-three-options-that-matter-most">The three options that matter most</h3>
+<p>Now every response is automatically wrapped: a handler returning <code>[{ id: 1 }]</code> goes out as <code>{ data: [{ id: 1 }], timestamp: ..., durationMs: 3 }</code>.</p>
+<h3 id="applying-interceptors">Applying interceptors</h3>
+<p>Three scopes (like pipes): one handler, a whole controller, or global.</p>
+<pre><code class="language-typescript">// global, in main.ts
+app.useGlobalInterceptors(new TransformInterceptor());
+
+// or per controller/route
+@UseInterceptors(TransformInterceptor)
+@Controller('tasks')
+export class TasksController {}
+</code></pre>
+<blockquote>
+<p><strong>What interceptors are good for:</strong> a uniform response envelope (<code>{ data }</code>), logging/timing how long handlers take, caching, mapping entities to response shapes, or catching and transforming the response stream. Anything that needs to see or change the <strong>handler's result</strong> belongs here.</p>
+</blockquote>
+<hr />
+<h2 id="4-deep-dive-middleware-vs-interceptor-vs-guard-vs-pipe">4. 🔬 Deep Dive — Middleware vs Interceptor vs Guard vs Pipe</h2>
+<p>They all run "around" your handler, so the real skill is choosing the right one. Decide by <strong>what the code needs and when it runs</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Hook</th>
+<th>Runs</th>
+<th>Sees</th>
+<th>Use it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Middleware</strong></td>
+<td>First, before guards</td>
+<td>raw <code>req</code>/<code>res</code>, <code>next()</code></td>
+<td>logging, CORS, helmet, rate limit, raw body</td>
+</tr>
+<tr>
+<td><strong>Guard</strong></td>
+<td>After middleware</td>
+<td>execution context, can return false</td>
+<td><strong>authorization</strong> — can this request proceed?</td>
+</tr>
+<tr>
+<td><strong>Interceptor</strong></td>
+<td>Around the handler</td>
+<td>request <em>and</em> the response stream</td>
+<td>response shaping, timing, caching, logging results</td>
+</tr>
+<tr>
+<td><strong>Pipe</strong></td>
+<td>Just before handler</td>
+<td>the individual argument</td>
+<td><strong>validation</strong> &amp; type transformation of inputs</td>
+</tr>
+</tbody>
+</table>
+<p>Two mental shortcuts:</p>
 <ul>
-<li><strong><code>whitelist: true</code></strong> — silently <strong>strips</strong> any field not declared in the DTO. Sending <code>{ title, isAdmin }</code> → only <code>{ title }</code> reaches you. Protects against <em>mass-assignment</em> attacks.</li>
-<li><strong><code>forbidNonWhitelisted: true</code></strong> — instead of stripping, <strong>rejects</strong> the request with 400 if it carries unknown fields. Stricter; good for public APIs.</li>
-<li><strong><code>transform: true</code></strong> — returns real class instances (so methods/getters work) and <strong>type-coerces</strong> primitives. Without it you get plain objects and string-typed params.</li>
+<li><strong>"Before or after the handler?"</strong> Middleware/guards/pipes only run <em>before</em>. Only <strong>interceptors</strong> run <em>both</em> before and after (they wrap it). So if you need the handler's <em>result</em>, it's an interceptor.</li>
+<li><strong>"Do I need the raw <code>req</code>/<code>res</code>?"</strong> If yes and it's truly low-level/cross-cutting (CORS, logging) → middleware. If it's about <em>permission</em> → guard. If it's about <em>input shape</em> → pipe.</li>
 </ul>
 <blockquote>
-<p><strong>Recommended baseline:</strong> <code>{ whitelist: true, forbidNonWhitelisted: true, transform: true }</code> — the standard "secure input contract" for a real API.</p>
+<p>A subtle ordering note: on the way <strong>out</strong>, interceptors resolve in <strong>reverse</strong> (first-in, last-out), because each wraps the next. Global runs outermost; route-level runs closest to the handler.</p>
 </blockquote>
 <hr />
-<h2 id="6-what-a-pipe-is-the-mechanism">6. What a Pipe Is (the mechanism)</h2>
-<p>A <strong>pipe</strong> is a class that runs <strong>just before</strong> your handler, to <strong>transform</strong> or <strong>validate</strong> the arguments heading into it. <code>ValidationPipe</code> is the built-in one you'll use 95% of the time; Nest also ships small transform pipes:</p>
-<pre><code class="language-typescript">import { ParseIntPipe } from '@nestjs/common';
-
-@Get(':id')
-findOne(@Param('id', ParseIntPipe) id: number) {   // converts &quot;42&quot; → 42, or 400 if not a number
-  return this.tasksService.findOne(id);
-}
-</code></pre>
-<p>This solves the Lesson 2 note that route params are always strings — <code>ParseIntPipe</code> turns <code>id</code> into a real number (and rejects non-numeric input with a clean 400). Pipes sit in the request pipeline right before the controller method (recall the pipeline from Lesson 1: <em>guards → interceptors → pipes → handler</em>).</p>
-<blockquote>
-<p>You can apply a pipe at three levels: a single <strong>parameter</strong> (<code>@Param('id', ParseIntPipe)</code>), a whole <strong>handler/controller</strong> (<code>@UsePipes(...)</code>), or <strong>globally</strong> (<code>app.useGlobalPipes(...)</code>). Validation is almost always global.</p>
-</blockquote>
+<h2 id="5-real-world-examples">5. Real-World Examples</h2>
+<p><strong>A standard API response envelope.</strong> Teams often want every successful response shaped as <code>{ success: true, data: ... }</code>. One global <code>TransformInterceptor</code> does it for the whole app — no per-handler code.</p>
+<p><strong>Request/response logging with timing.</strong> A <code>LoggingInterceptor</code> logs <code>GET /tasks 200 — 12ms</code> by recording the time before <code>next.handle()</code> and logging after it resolves. (Middleware can log the request, but only an interceptor can log the <em>duration</em> and <em>status</em> of the result.)</p>
+<p><strong>CORS &amp; security headers.</strong> <code>app.enableCors()</code> and <code>app.use(helmet())</code> in <code>main.ts</code> — classic middleware, configured once.</p>
+<p><strong>Webhook raw body.</strong> Stripe/GitHub webhooks need the <em>unparsed</em> body to verify a signature; you capture it with middleware before Nest parses JSON.</p>
 <hr />
-<h2 id="7-real-world-patterns">7. Real-World Patterns</h2>
-<p><strong>Reusing DTOs for updates with <code>PartialType</code>.</strong> An update usually allows the same fields as create, but all optional. Don't duplicate — derive it:</p>
-<pre><code class="language-typescript">import { PartialType } from '@nestjs/mapped-types';   // npm i @nestjs/mapped-types
-import { CreateTaskDto } from './create-task.dto';
-
-export class UpdateTaskDto extends PartialType(CreateTaskDto) {}
-// every field of CreateTaskDto, now optional — validations still apply when present
-</code></pre>
-<p><strong>Validating nested objects.</strong> For a DTO containing another DTO, add <code>@ValidateNested()</code> + <code>@Type()</code>:</p>
-<pre><code class="language-typescript">import { ValidateNested } from 'class-validator';
-import { Type } from 'class-transformer';
-
-export class CreateOrderDto {
-  @ValidateNested({ each: true })
-  @Type(() =&gt; OrderItemDto)        // tells class-transformer the array's element type
-  items: OrderItemDto[];
-}
-</code></pre>
-<p><strong>Validating query params too.</strong> Type a <code>@Query()</code> with a DTO (e.g. a <code>PaginationDto</code> with <code>@IsInt() @Min(1) page</code>) and <code>transform: true</code> will coerce <code>?page=2</code> into a number and validate it — same machinery as bodies.</p>
-<hr />
-<h2 id="8-your-exercise-before-lesson-6">8. Your Exercise (before Lesson 6)</h2>
+<h2 id="6-your-exercise-before-lesson-6">6. Your Exercise (before Lesson 6)</h2>
 <p>In your <code>task-manager</code> project:</p>
 <ol>
-<li><code>npm install class-validator class-transformer @nestjs/mapped-types</code>.</li>
-<li>Enable the global <code>ValidationPipe</code> in <code>main.ts</code> with <code>{ whitelist: true, forbidNonWhitelisted: true, transform: true }</code>.</li>
-<li>Create <code>CreateTaskDto</code> with <code>@IsString() @IsNotEmpty() @MaxLength(120) title</code> and an optional <code>description</code>.</li>
-<li>Create <code>UpdateTaskDto extends PartialType(CreateTaskDto)</code>.</li>
-<li>Type your <code>create</code>/<code>update</code> handlers with these DTOs.</li>
-<li>Test the rejections:
-   - <code>POST /tasks</code> with <code>{ "title": "" }</code> → expect <strong>400</strong> with "title should not be empty".
-   - <code>POST /tasks</code> with <code>{ "title": "ok", "hacker": true }</code> → expect <strong>400</strong> ("property hacker should not exist").
-   - <code>POST /tasks</code> with a valid <code>{ "title": "Buy milk" }</code> → succeeds.</li>
-<li>Add <code>@Param('id', ParseIntPipe)</code> to <code>findOne</code> and confirm <code>GET /tasks/abc</code> returns 400.</li>
+<li>Create <code>LoggerMiddleware</code> (logs method + URL) and apply it to all routes via <code>MiddlewareConsumer</code> in <code>AppModule</code>. Hit a few endpoints and watch the log.</li>
+<li>Create <code>TransformInterceptor</code> that wraps every response in <code>{ data, durationMs }</code>, and register it globally in <code>main.ts</code>. Confirm <code>GET /tasks</code> now returns the wrapped shape.</li>
+<li><em>Bonus — prove the order:</em> add a <code>console.log('middleware')</code> in the middleware and <code>console.log('interceptor before')</code> / <code>console.log('interceptor after')</code> around <code>next.handle()</code>. Hit a route and confirm the console prints: <strong>middleware → interceptor before → (handler) → interceptor after</strong>.</li>
+<li><em>Bonus:</em> add <code>app.use(helmet())</code> and <code>app.enableCors()</code> and inspect the new response headers in your browser's dev tools.</li>
 </ol>
 <hr />
-<h2 id="9-recap">9. Recap</h2>
+<h2 id="7-recap">7. Recap</h2>
 <ul>
-<li>Never trust client input — validate at the boundary.</li>
-<li>A <strong>DTO</strong> is a <strong>class</strong> describing the allowed shape of data; it must be a class so validation decorators and transformation can attach.</li>
-<li><strong><code>class-validator</code></strong> decorators (<code>@IsString</code>, <code>@IsNotEmpty</code>, …) declare the rules; <strong><code>ValidationPipe</code></strong> enforces them and auto-returns <strong>400</strong> on failure.</li>
-<li>Key options: <strong><code>whitelist</code></strong> (strip unknown fields), <strong><code>forbidNonWhitelisted</code></strong> (reject them), <strong><code>transform</code></strong> (real DTO instances + type coercion). Use all three.</li>
-<li>A <strong>pipe</strong> transforms/validates arguments before the handler; <code>ParseIntPipe</code> and friends handle simple conversions.</li>
-<li>Reuse with <strong><code>PartialType</code></strong> for updates; validate nested objects with <code>@ValidateNested()</code> + <code>@Type()</code>.</li>
+<li>The pipeline order is <strong>Middleware → Guards → Interceptors(before) → Pipes → Handler → Interceptors(after) → Filters → Response</strong>. Knowing it tells you where to put any piece of logic.</li>
+<li><strong>Middleware</strong> runs first with raw <code>req</code>/<code>res</code> + <code>next()</code>; applied via <code>MiddlewareConsumer</code> (or <code>app.use</code>). Great for logging, CORS, helmet, raw body. It can't see the handler's result.</li>
+<li><strong>Interceptors</strong> wrap the handler (before <strong>and</strong> after) using <code>next.handle()</code> + RxJS; great for response envelopes, timing, caching, logging results.</li>
+<li>Choose by <strong>timing and access:</strong> need the result → interceptor; permission → guard; input shape → pipe; low-level cross-cutting → middleware.</li>
 </ul>
 <blockquote>
-<p><strong>Next:</strong> Lesson 6 — Prisma Setup &amp; Your First Schema. Time to swap the in-memory array for a real PostgreSQL database — and your SQL knowledge starts paying off directly. Ask me <em>"explain Lesson 6"</em> when ready.</p>
+<p><strong>Next:</strong> Lesson 6 — DTOs, Validation &amp; Pipes. We'll shape and validate incoming request data so bad input is rejected automatically. Ask me <em>"explain Lesson 6"</em> when ready.</p>
 </blockquote>
 </body></html>

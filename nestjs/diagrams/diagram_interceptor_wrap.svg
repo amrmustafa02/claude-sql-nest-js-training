@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 240" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .t{font-size:12px;text-anchor:middle;font-weight:700;fill:#202124;}
+    .s{font-size:10px;text-anchor:middle;fill:#5f6368;}
+    .ln{stroke:#1a73e8;stroke-width:2;fill:none;marker-end:url(#a);}
+    .mono{font-family:SFMono-Regular,Consolas,monospace;font-size:10px;text-anchor:middle;}
+  </style>
+  <defs><marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker></defs>
+  <text x="350" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">An interceptor wraps the handler — runs code before AND after</text>
+
+  <rect x="60" y="55" width="580" height="150" rx="14" fill="#e8f0fe" stroke="#1a73e8" stroke-width="2"/>
+  <text x="350" y="78" class="t" fill="#1a73e8">Interceptor</text>
+
+  <rect x="120" y="95" width="200" height="40" rx="7" fill="#fff" stroke="#5f6368"/>
+  <text class="t" x="220" y="113">BEFORE</text><text class="s" x="220" y="128">e.g. start timer / log in</text>
+
+  <rect x="270" y="150" width="160" height="40" rx="7" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="350" y="168">handler runs</text><text class="mono" x="350" y="183" fill="#188038">next.handle()</text>
+
+  <rect x="380" y="95" width="200" height="40" rx="7" fill="#fff" stroke="#5f6368"/>
+  <text class="t" x="480" y="113">AFTER</text><text class="s" x="480" y="128">e.g. log time / wrap { data }</text>
+
+  <path class="ln" d="M220,135 C220,150 250,155 268,160"/>
+  <path class="ln" d="M432,165 C460,158 480,150 480,137"/>
+</svg>

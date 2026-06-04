@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .b{stroke-width:2;rx:7;}
+    .t{font-size:10.5px;text-anchor:middle;font-weight:700;fill:#202124;}
+    .s{font-size:8.5px;text-anchor:middle;fill:#5f6368;}
+    .ln{stroke:#5f6368;stroke-width:1.6;fill:none;marker-end:url(#a);}
+  </style>
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#5f6368"/></marker></defs>
+  <text x="360" y="20" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">The NestJS request lifecycle</text>
+
+  <!-- incoming row -->
+  <rect class="b" x="20" y="45" width="84" height="46" fill="#f1f3f4" stroke="#5f6368"/><text class="t" x="62" y="65">Request</text><text class="s" x="62" y="80">incoming</text>
+  <rect class="b" x="120" y="45" width="84" height="46" fill="#e0e7ff" stroke="#3b5bdb"/><text class="t" x="162" y="65">Middleware</text><text class="s" x="162" y="80">runs first</text>
+  <rect class="b" x="220" y="45" width="84" height="46" fill="#fef7e0" stroke="#f9ab00"/><text class="t" x="262" y="65">Guards</text><text class="s" x="262" y="80">allow / deny</text>
+  <rect class="b" x="320" y="45" width="100" height="46" fill="#e8f0fe" stroke="#1a73e8"/><text class="t" x="370" y="63">Interceptors</text><text class="s" x="370" y="78">(before)</text>
+  <rect class="b" x="436" y="45" width="84" height="46" fill="#f3e8fd" stroke="#9334e6"/><text class="t" x="478" y="65">Pipes</text><text class="s" x="478" y="80">validate</text>
+  <rect class="b" x="536" y="45" width="100" height="46" fill="#e6f4ea" stroke="#188038"/><text class="t" x="586" y="63">Controller</text><text class="s" x="586" y="78">handler + service</text>
+
+  <path class="ln" d="M104,68 H118"/><path class="ln" d="M204,68 H218"/><path class="ln" d="M304,68 H318"/><path class="ln" d="M420,68 H434"/><path class="ln" d="M520,68 H534"/>
+
+  <!-- return row -->
+  <rect class="b" x="320" y="150" width="100" height="46" fill="#e8f0fe" stroke="#1a73e8"/><text class="t" x="370" y="168">Interceptors</text><text class="s" x="370" y="183">(after / transform)</text>
+  <rect class="b" x="436" y="150" width="100" height="46" fill="#fce8e6" stroke="#d93025"/><text class="t" x="486" y="168">Exception</text><text class="s" x="486" y="183">filter (if thrown)</text>
+  <rect class="b" x="552" y="150" width="84" height="46" fill="#f1f3f4" stroke="#5f6368"/><text class="t" x="594" y="170">Response</text><text class="s" x="594" y="185">sent back</text>
+
+  <path class="ln" d="M586,91 C586,120 440,125 405,148"/>
+  <text x="470" y="120" class="s">handler returns →</text>
+  <path class="ln" d="M420,173 H434"/><path class="ln" d="M536,173 H550"/>
+
+  <text x="360" y="240" text-anchor="middle" class="s" font-size="10">Inbound order: Middleware → Guards → Interceptors → Pipes → Controller.</text>
+  <text x="360" y="258" text-anchor="middle" class="s" font-size="10">Outbound: the response passes back through Interceptors (reverse order), then out.</text>
+</svg>

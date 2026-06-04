@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 8 — Prisma Service & CRUD</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+</style></head><body>
+<h1 id="lesson-8-the-prisma-service-crud">Lesson 8 — The Prisma Service &amp; CRUD</h1>
+<p><em>Module 3 · Day 6 · ~2–2.5 hrs · Verified against Prisma 7 + NestJS v11 (June 2026)</em></p>
+<blockquote>
+<p><strong>Goal:</strong> make <code>TasksService</code> actually read and write PostgreSQL. You'll inject the <code>PrismaService</code> from Lesson 7 and implement the five CRUD operations — <code>create</code>, <code>findMany</code>, <code>findUnique</code>, <code>update</code>, <code>delete</code> — replacing the in-memory array for good. Your SQL knowledge maps straight onto each call.</p>
+</blockquote>
+<hr />
+<h2 id="1-where-we-are">1. Where We Are</h2>
+<p>You've got the pieces from earlier lessons:</p>
+<ul>
+<li>A <code>TasksController</code> (Lesson 2) with CRUD routes.</li>
+<li>A <code>TasksService</code> (Lesson 3) holding an <strong>in-memory array</strong>.</li>
+<li>A <code>PrismaService</code> + <code>Task</code> model + migration (Lessons 6–7).</li>
+</ul>
+<p>This lesson connects them: inject <code>PrismaService</code> into <code>TasksService</code>, and swap the array for real database calls.</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .b{stroke-width:2;rx:8;}
+    .t{font-size:11.5px;text-anchor:middle;font-weight:700;fill:#202124;}
+    .s{font-size:9px;text-anchor:middle;fill:#5f6368;}
+    .mono{font-family:SFMono-Regular,Consolas,monospace;font-size:9.5px;text-anchor:middle;}
+    .ln{stroke:#5f6368;stroke-width:1.8;fill:none;marker-end:url(#a);}
+    .ln2{stroke:#188038;stroke-width:1.6;fill:none;marker-end:url(#g);stroke-dasharray:4 3;}
+  </style>
+  <defs>
+    <marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker>
+    <marker id="g" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="360" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">How a CRUD call reaches the database</text>
+
+  <rect class="b" x="20" y="60" width="150" height="60" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text class="t" x="95" y="84">Controller</text><text class="s" x="95" y="100">@Post() create()</text><text class="s" x="95" y="113">handles HTTP</text>
+
+  <rect class="b" x="200" y="60" width="150" height="60" fill="#fef7e0" stroke="#f9ab00"/>
+  <text class="t" x="275" y="84">TasksService</text><text class="s" x="275" y="100">business logic</text><text class="mono" x="275" y="114">prisma.task.create()</text>
+
+  <rect class="b" x="380" y="60" width="160" height="60" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="460" y="84">PrismaService</text><text class="s" x="460" y="100">extends PrismaClient</text><text class="s" x="460" y="113">builds + runs SQL</text>
+
+  <rect class="b" x="570" y="60" width="130" height="60" fill="#fff" stroke="#5f6368"/>
+  <text class="t" x="635" y="88">PostgreSQL</text><text class="s" x="635" y="104">tasks table</text>
+
+  <path class="ln" d="M170,90 H198"/>
+  <path class="ln" d="M350,90 H378"/>
+  <path class="ln" d="M540,90 H568"/>
+  <text x="275" y="52" class="s">inject</text>
+  <text x="460" y="52" class="s">inject</text>
+
+  <path class="ln2" d="M635,120 C635,165 300,170 95,148"/>
+  <text x="360" y="185" class="s" fill="#188038">typed result (Task) flows back up → JSON response</text>
+
+  <text x="360" y="235" text-anchor="middle" class="s" font-size="10">Controller stays thin (HTTP) · Service holds logic · PrismaService talks to the DB.</text>
+  <text x="360" y="252" text-anchor="middle" class="s" font-size="10">Each layer only knows the one below it — clean separation from Lessons 3 &amp; 4.</text>
+</svg>
+</div>
+
+<p>The layering is exactly the separation you built earlier: <strong>Controller</strong> (HTTP) → <strong>TasksService</strong> (logic) → <strong>PrismaService</strong> (database). Each layer only talks to the one below it.</p>
+<hr />
+<h2 id="2-inject-prismaservice-into-tasksservice">2. Inject PrismaService into TasksService</h2>
+<p>Because <code>PrismaModule</code> is <code>@Global()</code> and exports <code>PrismaService</code> (Lesson 7), you can inject it anywhere — just declare it in the constructor (Lesson 3's dependency injection):</p>
+<pre><code class="language-typescript">import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../prisma.service';
+import { CreateTaskDto } from './dto/create-task.dto';
+import { UpdateTaskDto } from './dto/update-task.dto';
+
+@Injectable()
+export class TasksService {
+  constructor(private readonly prisma: PrismaService) {}   // injected — no `new`
+  // ... CRUD methods below
+}
+</code></pre>
+<p><code>this.prisma.task</code> is the typed query API for your <code>Task</code> model (the property name comes from the model name in <code>schema.prisma</code>).</p>
+<hr />
+<h2 id="3-the-five-crud-operations">3. The Five CRUD Operations</h2>
+<p>Each Prisma method maps onto the SQL you already know.</p>
+<h3 id="create-create">CREATE — <code>create</code></h3>
+<pre><code class="language-typescript">async create(dto: CreateTaskDto) {
+  return this.prisma.task.create({
+    data: { title: dto.title, description: dto.description },
+  });
+}
+</code></pre>
+<p>SQL equivalent: <code>INSERT INTO task (title, description) VALUES (...) RETURNING *;</code>
+Prisma returns the <strong>created row</strong> (with its generated <code>id</code>), fully typed as <code>Task</code>.</p>
+<h3 id="read-many-findmany">READ many — <code>findMany</code></h3>
+<pre><code class="language-typescript">async findAll() {
+  return this.prisma.task.findMany();                 // SELECT * FROM task;
+}
+
+// with filtering, sorting, pagination:
+async findAll(status?: string) {
+  return this.prisma.task.findMany({
+    where: status ? { completed: status === 'done' } : undefined,
+    orderBy: { createdAt: 'desc' },
+    take: 20,         // LIMIT 20
+    skip: 0,          // OFFSET 0
+  });
+}
+</code></pre>
+<p><code>where</code> = <code>WHERE</code>, <code>orderBy</code> = <code>ORDER BY</code>, <code>take</code>/<code>skip</code> = <code>LIMIT</code>/<code>OFFSET</code>.</p>
+<h3 id="read-one-findunique">READ one — <code>findUnique</code></h3>
+<pre><code class="language-typescript">async findOne(id: number) {
+  return this.prisma.task.findUnique({ where: { id } });   // SELECT ... WHERE id = $1
+}
+</code></pre>
+<p><code>findUnique</code> looks up by a <strong>unique field</strong> (PK or <code>@unique</code>). Returns the row or <strong><code>null</code></strong> if not found. (Handling that <code>null</code> cleanly with a 404 is Lesson 10.)</p>
+<h3 id="update-update">UPDATE — <code>update</code></h3>
+<pre><code class="language-typescript">async update(id: number, dto: UpdateTaskDto) {
+  return this.prisma.task.update({
+    where: { id },
+    data: dto,        // only the provided fields are changed
+  });
+}
+</code></pre>
+<p>SQL: <code>UPDATE task SET ... WHERE id = $1 RETURNING *;</code> Prisma updates only the keys present in <code>data</code>.</p>
+<h3 id="delete-delete">DELETE — <code>delete</code></h3>
+<pre><code class="language-typescript">async remove(id: number) {
+  return this.prisma.task.delete({ where: { id } });       // DELETE FROM task WHERE id = $1
+}
+</code></pre>
+<blockquote>
+<p><strong>Method → SQL cheat sheet:</strong> <code>create</code>→INSERT, <code>findMany</code>→SELECT (many), <code>findUnique</code>/<code>findFirst</code>→SELECT (one), <code>update</code>→UPDATE, <code>delete</code>→DELETE, plus <code>count</code>, <code>aggregate</code>, <code>groupBy</code>, and <code>upsert</code> (insert-or-update) when you need them.</p>
+</blockquote>
+<hr />
+<h2 id="4-wire-it-to-the-controller">4. Wire It to the Controller</h2>
+<p>The controller just delegates (Lesson 3 pattern). Note everything is <strong>async</strong> now — DB calls return Promises, so methods <code>await</code> / return them and handlers are <code>async</code>:</p>
+<pre><code class="language-typescript">@Controller('tasks')
+export class TasksController {
+  constructor(private readonly tasksService: TasksService) {}
+
+  @Get()       findAll(@Query('status') status?: string) { return this.tasksService.findAll(status); }
+  @Get(':id')  findOne(@Param('id', ParseIntPipe) id: number) { return this.tasksService.findOne(id); }
+  @Post()      create(@Body() dto: CreateTaskDto) { return this.tasksService.create(dto); }
+  @Patch(':id') update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateTaskDto) {
+    return this.tasksService.update(id, dto);
+  }
+  @Delete(':id') remove(@Param('id', ParseIntPipe) id: number) { return this.tasksService.remove(id); }
+}
+</code></pre>
+<p><code>ParseIntPipe</code> (Lesson 6) converts the URL string <code>:id</code> into a number, which is what Prisma's <code>where: { id }</code> expects.</p>
+<hr />
+<h2 id="5-deep-dive-async-typing-what-prisma-returns">5. 🔬 Deep Dive — async, typing &amp; what Prisma returns</h2>
+<p><strong>Everything is async.</strong> Unlike the in-memory array, every Prisma call hits the database over a connection, so it returns a <strong><code>Promise</code></strong>. Your service methods are <code>async</code> (or return the promise directly), and NestJS automatically waits for the promise to resolve before sending the response — you don't write any extra "wait" code in the controller.</p>
+<p><strong>Return types are inferred from your schema.</strong> <code>findMany()</code> is typed <code>Promise&lt;Task[]&gt;</code>, <code>findUnique()</code> is <code>Promise&lt;Task | null&gt;</code>, <code>create()</code> is <code>Promise&lt;Task&gt;</code> — all generated from the <code>Task</code> model. Your editor autocompletes <code>task.title</code>, and referencing a non-existent column is a <strong>compile error</strong>. This is the type-safety payoff from Lesson 7.</p>
+<p><strong><code>null</code> vs throw.</strong> <code>findUnique</code> returns <code>null</code> for a missing row (it does <strong>not</strong> throw). <code>update</code>/<code>delete</code> on a missing id <strong>do throw</strong> a Prisma error (<code>P2025 — record not found</code>). Lesson 10 (error handling) is where you turn both of these into clean 404 responses; for now just know the difference.</p>
+<p><strong>Selecting/including.</strong> You can shape what comes back: <code>select: { id: true, title: true }</code> to return only some columns, or <code>include: { author: true }</code> to pull a related row (you'll use <code>include</code> heavily once relations arrive in Lesson 9).</p>
+<blockquote>
+<p><strong>Where business logic lives:</strong> the service is the right place for rules beyond raw CRUD — e.g. "don't allow more than 50 open tasks," or "set <code>completedAt</code> when <code>completed</code> flips to true." The controller stays thin; Prisma handles persistence; the service is the brain in between.</p>
+</blockquote>
+<hr />
+<h2 id="6-escape-hatch-running-custom-raw-sql">6. 🔬 Escape Hatch — Running Custom / Raw SQL</h2>
+<p>Prisma's typed methods cover the vast majority of needs, but sometimes you want <strong>raw SQL</strong> — a complex query, a database-specific feature, a hand-tuned aggregate, or a <code>JOIN</code> Prisma doesn't express as cleanly. Prisma gives you four methods on the client for this.</p>
+<h3 id="queryraw-raw-select-returns-rows"><code>$queryRaw</code> — raw SELECT (returns rows)</h3>
+<p>Use a <strong>tagged template literal</strong>. Interpolated values become <strong>parameterized</strong> placeholders automatically (safe from SQL injection):</p>
+<pre><code class="language-typescript">async searchByTitle(term: string) {
+  // values in ${...} are sent as bound parameters, NOT string-concatenated
+  return this.prisma.$queryRaw`
+    SELECT * FROM &quot;Task&quot;
+    WHERE title ILIKE ${'%' + term + '%'}
+    ORDER BY &quot;createdAt&quot; DESC
+    LIMIT 20;
+  `;
+}
+</code></pre>
+<p>Type the result with a generic so it isn't <code>unknown</code>:</p>
+<pre><code class="language-typescript">import { Task } from '../generated/prisma/client';
+
+const rows = await this.prisma.$queryRaw&lt;Task[]&gt;`SELECT * FROM &quot;Task&quot; WHERE completed = ${true}`;
+</code></pre>
+<h3 id="executeraw-raw-insertupdatedelete-returns-a-count"><code>$executeRaw</code> — raw INSERT/UPDATE/DELETE (returns a count)</h3>
+<p>For statements that change data and don't return rows; it returns the <strong>number of affected rows</strong>:</p>
+<pre><code class="language-typescript">async markAllDone() {
+  const count = await this.prisma.$executeRaw`UPDATE &quot;Task&quot; SET completed = true WHERE completed = false`;
+  return { updated: count };
+}
+</code></pre>
+<h3 id="queryrawunsafe-executerawunsafe-dynamic-sql-be-careful"><code>$queryRawUnsafe</code> / <code>$executeRawUnsafe</code> — dynamic SQL (be careful)</h3>
+<p>When the SQL <strong>text</strong> itself must be built dynamically (e.g. a column name chosen at runtime), use the <code>*Unsafe</code> variants with a plain string + a separate parameter array:</p>
+<pre><code class="language-typescript">const rows = await this.prisma.$queryRawUnsafe(
+  `SELECT * FROM &quot;Task&quot; WHERE title = $1`,
+  userInput,                       // passed as a bound parameter ($1)
+);
+</code></pre>
+<blockquote>
+<p>⚠️ <strong>Injection warning:</strong> never build the query by concatenating user input into the string (<code>... WHERE title = '${userInput}'</code>). Use the <strong>tagged template</strong> (<code>$queryRaw</code>) or pass values as <strong>parameters</strong> (<code>$1</code>, <code>$2</code>) to <code>*Unsafe</code>. The tagged-template versions parameterize for you; the <code>Unsafe</code> versions only protect the values you pass as arguments, not anything you splice into the SQL text yourself.</p>
+</blockquote>
+<h3 id="prismasql-composing-raw-fragments-safely"><code>Prisma.sql</code> — composing raw fragments safely</h3>
+<p>To build a query from conditional pieces while keeping parameterization:</p>
+<pre><code class="language-typescript">import { Prisma } from '../generated/prisma/client';
+
+const where = onlyDone ? Prisma.sql`WHERE completed = true` : Prisma.empty;
+const rows = await this.prisma.$queryRaw&lt;Task[]&gt;(Prisma.sql`SELECT * FROM &quot;Task&quot; ${where}`);
+</code></pre>
+<h3 id="which-to-use">Which to use</h3>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>For</th>
+<th>Returns</th>
+<th>Safe by default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>$queryRaw</code></td>
+<td>SELECT (tagged template)</td>
+<td>rows</td>
+<td>✅ values parameterized</td>
+</tr>
+<tr>
+<td><code>$executeRaw</code></td>
+<td>INSERT/UPDATE/DELETE (tagged template)</td>
+<td>affected count</td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code>$queryRawUnsafe</code></td>
+<td>dynamic SQL text</td>
+<td>rows</td>
+<td>⚠️ only the params you pass</td>
+</tr>
+<tr>
+<td><code>$executeRawUnsafe</code></td>
+<td>dynamic write SQL</td>
+<td>affected count</td>
+<td>⚠️ only the params you pass</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Rule of thumb:</strong> reach for raw SQL only when the typed API genuinely can't do it. You lose Prisma's automatic typing (you supply the generic yourself) and its query-building safety. For 95% of work, <code>findMany</code>/<code>create</code>/etc. are cleaner and safer. Note table/column names are case-sensitive and quoted (<code>"Task"</code>, <code>"createdAt"</code>) because Prisma creates them that way in PostgreSQL.</p>
+</blockquote>
+<hr />
+<h2 id="7-your-exercise-before-lesson-9">7. Your Exercise (before Lesson 9)</h2>
+<p>In your <code>task-manager</code> project:</p>
+<ol>
+<li>Inject <code>PrismaService</code> into <code>TasksService</code>.</li>
+<li>Implement all five methods: <code>create</code>, <code>findAll</code> (with optional <code>status</code> filter + <code>orderBy createdAt desc</code>), <code>findOne</code>, <code>update</code>, <code>remove</code> — using <code>this.prisma.task.*</code>.</li>
+<li>Make the controller handlers delegate to the service; keep <code>ParseIntPipe</code> on <code>:id</code>.</li>
+<li>Test the full cycle with curl / Thunder Client:
+   - <code>POST /tasks</code> <code>{ "title": "Buy milk" }</code> → returns the row <strong>with a real <code>id</code></strong>.
+   - <code>GET /tasks</code> → array from the DB. Restart the server and confirm the data <strong>persists</strong> (the win over the in-memory array).
+   - <code>PATCH /tasks/1</code> <code>{ "completed": true }</code>, then <code>GET /tasks/1</code>.
+   - <code>DELETE /tasks/1</code>.</li>
+<li><em>Bonus:</em> open <code>npx prisma studio</code> and watch rows appear/change as you hit the endpoints.</li>
+<li><em>Bonus:</em> add <code>take</code>/<code>skip</code> driven by <code>@Query('page')</code> for real pagination.</li>
+</ol>
+<hr />
+<h2 id="8-recap">8. Recap</h2>
+<ul>
+<li>Inject <code>PrismaService</code> into <code>TasksService</code> via the constructor (DI) and use <code>this.prisma.task.*</code>.</li>
+<li>The five operations map to SQL: <strong><code>create</code></strong> (INSERT), <strong><code>findMany</code></strong> (SELECT many), <strong><code>findUnique</code></strong> (SELECT one), <strong><code>update</code></strong> (UPDATE), <strong><code>delete</code></strong> (DELETE) — with <code>where</code>/<code>orderBy</code>/<code>take</code>/<code>skip</code> mirroring <code>WHERE</code>/<code>ORDER BY</code>/<code>LIMIT</code>/<code>OFFSET</code>.</li>
+<li>All calls are <strong>async</strong> and <strong>typed from your schema</strong> (<code>Task</code> / <code>Task[]</code> / <code>Task | null</code>).</li>
+<li><code>findUnique</code> returns <code>null</code> for missing rows; <code>update</code>/<code>delete</code> throw on a missing id — clean 404s come in Lesson 10.</li>
+<li>Controller delegates → Service holds logic → PrismaService persists. Data now survives restarts.</li>
+</ul>
+<blockquote>
+<p><strong>Next:</strong> Lesson 9 — Relations &amp; Querying. We'll add a <code>User</code> model, relate tasks to their owner (one-to-many — your FK/cardinality knowledge), and use <code>include</code> for nested reads. Ask me <em>"explain Lesson 9"</em> when ready.</p>
+</blockquote>
+</body></html>

@@ -33,9 +33,10 @@
 <strong>Pace:</strong> intensive — finish in <strong>2 weeks</strong>. Plan ~<strong>2.5–3.5 hrs/day</strong>, ~1–2 lessons/day, 6 days/week (one rest day per week).
 <strong>Philosophy:</strong> learn the 20% you'll use 80% of the time. We skip advanced topics (microservices, GraphQL, CQRS, WebSockets) and focus on shipping a real REST API fast.</p>
 <blockquote>
-<p><strong>How we'll work:</strong> each numbered lesson is one focused session. When you're ready, ask me — <em>"explain Lesson 3"</em> — and I'll create an HTML walkthrough for it (concepts, code, diagrams, and a small exercise). Follow them in order; each builds on the last.</p>
+<p><strong>How we'll work:</strong> each numbered lesson is one focused session. When you're ready, ask me — <em>"explain Lesson 6"</em> — and I'll create an HTML walkthrough for it (concepts, code, diagrams, and a small exercise). Follow them in order; each builds on the last.</p>
 <p>📌 <strong>Note:</strong> Each time I create a lesson's HTML walkthrough, I'll add a link to it in the <strong>Lesson Files</strong> index below (and mark it ✅), so this plan stays your single table of contents. Lessons not yet created show <em>“pending.”</em></p>
-<p>🎨 <strong>Every lesson is always supported with:</strong> clear <strong>diagrams</strong> to visualize the concept, <strong>deep-dive “under-the-hood” explanations</strong>, <strong>runnable code examples</strong>, and a <strong>hands-on exercise</strong> at the end. No lesson is just text — each one shows you <em>how it works</em>, not only <em>what it is</em>.</p>
+<p>🎨 <strong>Every lesson is always supported with:</strong> clear <strong>diagrams</strong> to visualize the concept, <strong>deep-dive "under-the-hood" explanations</strong>, <strong>runnable code examples</strong>, and a <strong>hands-on exercise</strong> at the end. No lesson is just text — each one shows you <em>how it works</em>, not only <em>what it is</em>.</p>
+<p><strong>The project that ties it together:</strong> you'll build a <strong>Task Manager API</strong> — users register, log in, and manage their own tasks. By the final days you'll have a complete, authenticated, tested, deployed backend.</p>
 </blockquote>
 <h2 id="lesson-files-index">Lesson Files (index)</h2>
 <p>Links appear here as each walkthrough is created. Open them from the same folder as this file.</p>
@@ -69,60 +70,62 @@
 <td>✅ done</td>
 </tr>
 <tr>
-<td>5 — DTOs &amp; Validation</td>
+<td>5 — Middleware &amp; Interceptors</td>
 <td><a href="nestjs_lesson_05.html">nestjs_lesson_05.html</a></td>
 <td>✅ done</td>
 </tr>
 <tr>
-<td>6 — Prisma Setup</td>
+<td>6 — DTOs &amp; Validation</td>
 <td><a href="nestjs_lesson_06.html">nestjs_lesson_06.html</a></td>
 <td>✅ done</td>
 </tr>
 <tr>
-<td>7 — PrismaService &amp; CRUD</td>
+<td>7 — Prisma Setup</td>
+<td><a href="nestjs_lesson_07.html">nestjs_lesson_07.html</a></td>
+<td>✅ done</td>
+</tr>
+<tr>
+<td>8 — PrismaService &amp; CRUD</td>
+<td><a href="nestjs_lesson_08.html">nestjs_lesson_08.html</a></td>
+<td>✅ done</td>
+</tr>
+<tr>
+<td>9 — Relations &amp; Querying</td>
 <td>—</td>
 <td>⏳ pending</td>
 </tr>
 <tr>
-<td>8 — Relations &amp; Querying</td>
+<td>10 — Error Handling</td>
 <td>—</td>
 <td>⏳ pending</td>
 </tr>
 <tr>
-<td>9 — Error Handling</td>
+<td>11 — JWT Auth ⭐</td>
 <td>—</td>
 <td>⏳ pending</td>
 </tr>
 <tr>
-<td>10 — JWT Auth ⭐</td>
+<td>12 — Guards &amp; Authorization</td>
 <td>—</td>
 <td>⏳ pending</td>
 </tr>
 <tr>
-<td>11 — Guards &amp; Authorization</td>
+<td>13 — Config &amp; Environment</td>
 <td>—</td>
 <td>⏳ pending</td>
 </tr>
 <tr>
-<td>12 — Config &amp; Environment</td>
+<td>14 — Testing</td>
 <td>—</td>
 <td>⏳ pending</td>
 </tr>
 <tr>
-<td>13 — Testing</td>
-<td>—</td>
-<td>⏳ pending</td>
-</tr>
-<tr>
-<td>14 — Docs &amp; Deployment</td>
+<td>15 — Docs &amp; Deployment</td>
 <td>—</td>
 <td>⏳ pending</td>
 </tr>
 </tbody>
 </table>
-<blockquote>
-<p><strong>The project that ties it together:</strong> you'll build a <strong>Task Manager API</strong> — users register, log in, and manage their own tasks. By day 12 you'll have a complete, authenticated, tested, deployed backend.</p>
-</blockquote>
 <hr />
 <h2 id="2-week-schedule-at-a-glance">2-Week Schedule at a Glance</h2>
 <table>
@@ -142,27 +145,27 @@
 <tr>
 <td><strong>Day 2</strong></td>
 <td>3 ⭐</td>
-<td>Providers, services &amp; dependency injection (keystone — take your time)</td>
+<td>Providers, services &amp; dependency injection (keystone)</td>
 </tr>
 <tr>
 <td><strong>Day 3</strong></td>
 <td>4, 5</td>
-<td>Modules + DTOs &amp; validation</td>
+<td>Modules + the request pipeline (middleware &amp; interceptors)</td>
 </tr>
 <tr>
 <td><strong>Day 4</strong></td>
 <td>6</td>
-<td>Prisma setup, first schema &amp; migration</td>
+<td>DTOs &amp; validation</td>
 </tr>
 <tr>
 <td><strong>Day 5</strong></td>
 <td>7</td>
-<td>PrismaService &amp; real CRUD</td>
+<td>Prisma setup, first schema &amp; migration</td>
 </tr>
 <tr>
 <td><strong>Day 6</strong></td>
 <td>8</td>
-<td>Relations &amp; querying (User ↔ Task)</td>
+<td>PrismaService &amp; real CRUD</td>
 </tr>
 <tr>
 <td><strong>Day 7</strong></td>
@@ -172,26 +175,26 @@
 <tr>
 <td><strong>Day 8</strong></td>
 <td>9</td>
-<td>Error handling &amp; exception filters</td>
+<td>Relations &amp; querying (User ↔ Task)</td>
 </tr>
 <tr>
 <td><strong>Day 9</strong></td>
-<td>10 ⭐</td>
-<td>JWT authentication (keystone — the biggest day)</td>
+<td>10</td>
+<td>Error handling &amp; exception filters</td>
 </tr>
 <tr>
 <td><strong>Day 10</strong></td>
-<td>11</td>
-<td>Guards &amp; authorization</td>
+<td>11 ⭐, 12</td>
+<td>JWT authentication (keystone) + guards</td>
 </tr>
 <tr>
 <td><strong>Day 11</strong></td>
-<td>12, 13</td>
+<td>13, 14</td>
 <td>Config/env + testing essentials</td>
 </tr>
 <tr>
 <td><strong>Day 12</strong></td>
-<td>14</td>
+<td>15</td>
 <td>API docs (Swagger) &amp; deployment — <strong>ship it</strong></td>
 </tr>
 <tr>
@@ -207,107 +210,94 @@
 </tbody>
 </table>
 <blockquote>
-<p><strong>Sprint survival tips:</strong> code every "Build" step (don't just read), keep one rest/buffer day per week so a hard topic doesn't derail you, and don't perfect early lessons — momentum beats polish in a 2-week sprint. The two ⭐ lessons (DI and JWT) are where to spend any extra time.</p>
+<p><strong>Sprint survival tips:</strong> code every "Build" step, keep one rest/buffer day per week, and don't perfect early lessons — momentum beats polish. The two ⭐ lessons (DI and JWT) are where to spend any extra time.</p>
 </blockquote>
 <hr />
 <h2 id="module-1-foundations-day-12">Module 1 — Foundations (Day 1–2)</h2>
 <h3 id="lesson-1-what-nestjs-is-first-app">Lesson 1 — What NestJS Is &amp; First App</h3>
 <ul>
 <li>Why NestJS exists (structure, scalability, DI) and how it sits on top of Node/Express.</li>
-<li>Installing the Nest CLI; generating and running your first project.</li>
-<li>Tour of the project structure: <code>main.ts</code>, <code>app.module.ts</code>, controllers, services.</li>
-<li><strong>Node bits you'll absorb here:</strong> <code>npm</code>, <code>package.json</code>, running scripts, how the dev server works.</li>
+<li>Installing the Nest CLI; generating and running your first project; tour of the structure.</li>
 <li><strong>Build:</strong> get the starter app running and return "Hello World" from an endpoint.</li>
 </ul>
 <h3 id="lesson-2-controllers-routing">Lesson 2 — Controllers &amp; Routing</h3>
 <ul>
-<li>Controllers, route decorators (<code>@Get</code>, <code>@Post</code>, <code>@Put</code>, <code>@Delete</code>), route params, query params, request body.</li>
-<li>HTTP status codes and returning responses.</li>
-<li><strong>Build:</strong> a <code>tasks</code> controller with placeholder CRUD routes.</li>
+<li>Route decorators (<code>@Get</code>, <code>@Post</code>…), route/query params, request body, status codes.</li>
+<li><strong>Build:</strong> a <code>tasks</code> controller with full CRUD routes.</li>
 </ul>
 <h3 id="lesson-3-providers-services-dependency-injection">Lesson 3 — Providers, Services &amp; Dependency Injection ⭐</h3>
 <ul>
-<li>The single most important NestJS concept: <strong>dependency injection</strong>.</li>
-<li><code>@Injectable()</code> services, how Nest wires them into controllers, why this matters.</li>
-<li>Separation of concerns: controllers handle HTTP, services hold logic.</li>
+<li>The keystone concept: <strong>dependency injection</strong>, <code>@Injectable()</code> services, the IoC container.</li>
 <li><strong>Build:</strong> move task logic into a <code>TasksService</code> injected into the controller.</li>
 </ul>
 <hr />
-<h2 id="module-2-structure-data-validation-day-3">Module 2 — Structure &amp; Data Validation (Day 3)</h2>
+<h2 id="module-2-structure-pipeline-validation-day-34">Module 2 — Structure, Pipeline &amp; Validation (Day 3–4)</h2>
 <h3 id="lesson-4-modules-application-architecture">Lesson 4 — Modules &amp; Application Architecture</h3>
 <ul>
-<li>How modules organize a Nest app; feature modules vs the root module.</li>
-<li><code>imports</code>, <code>providers</code>, <code>exports</code> — what each does.</li>
+<li>Feature modules vs the root module; <code>imports</code>, <code>providers</code>, <code>exports</code>; encapsulation.</li>
 <li><strong>Build:</strong> wrap tasks into a proper <code>TasksModule</code>.</li>
 </ul>
-<h3 id="lesson-5-dtos-validation-pipes">Lesson 5 — DTOs, Validation &amp; Pipes</h3>
+<h3 id="lesson-5-middleware-interceptors-the-request-pipeline">Lesson 5 — Middleware &amp; Interceptors (the request pipeline)</h3>
 <ul>
-<li>Data Transfer Objects (DTOs) to shape incoming data.</li>
-<li><code>class-validator</code> + <code>class-transformer</code> and the global <code>ValidationPipe</code>.</li>
-<li>Validating request bodies declaratively (<code>@IsString</code>, <code>@IsNotEmpty</code>, etc.).</li>
+<li>The full pipeline order: <strong>Middleware → Guards → Interceptors → Pipes → handler → Interceptors → Filters</strong>.</li>
+<li><strong>Middleware</strong> (Express-style, runs first) and <strong>interceptors</strong> (wrap the handler, before &amp; after).</li>
+<li>When to use middleware vs guards vs interceptors vs pipes.</li>
+<li><strong>Build:</strong> a <code>LoggerMiddleware</code> and a <code>TransformInterceptor</code> that wraps responses in <code>{ data }</code>.</li>
+</ul>
+<h3 id="lesson-6-dtos-validation-pipes">Lesson 6 — DTOs, Validation &amp; Pipes</h3>
+<ul>
+<li>DTOs to shape incoming data; <code>class-validator</code> + <code>class-transformer</code> and the global <code>ValidationPipe</code>.</li>
 <li><strong>Build:</strong> <code>CreateTaskDto</code> / <code>UpdateTaskDto</code> with validation rules.</li>
 </ul>
 <hr />
-<h2 id="module-3-database-with-prisma-day-46-your-sql-shines-here">Module 3 — Database with Prisma (Day 4–6) — <em>your SQL shines here</em></h2>
-<h3 id="lesson-6-prisma-setup-your-first-schema">Lesson 6 — Prisma Setup &amp; Your First Schema</h3>
+<h2 id="module-3-database-with-prisma-day-56-your-sql-shines-here">Module 3 — Database with Prisma (Day 5–6) — <em>your SQL shines here</em></h2>
+<h3 id="lesson-7-prisma-setup-your-first-schema">Lesson 7 — Prisma Setup &amp; Your First Schema</h3>
 <ul>
-<li>What an ORM is and how Prisma works; connecting to PostgreSQL.</li>
-<li>The <code>schema.prisma</code> file: models map to <strong>tables</strong>, fields to <strong>columns</strong> — your SQL knowledge maps 1:1.</li>
-<li>Running your first <strong>migration</strong>.</li>
+<li>What an ORM is; connecting to PostgreSQL; <code>schema.prisma</code> models map to tables; first <strong>migration</strong>.</li>
 <li><strong>Build:</strong> define the <code>Task</code> model and migrate it into Postgres.</li>
 </ul>
-<h3 id="lesson-7-the-prisma-service-crud">Lesson 7 — The Prisma Service &amp; CRUD</h3>
+<h3 id="lesson-8-the-prisma-service-crud">Lesson 8 — The Prisma Service &amp; CRUD</h3>
 <ul>
-<li>Wrapping Prisma Client in a Nest <code>PrismaService</code>.</li>
-<li>Real CRUD: <code>create</code>, <code>findMany</code>, <code>findUnique</code>, <code>update</code>, <code>delete</code>.</li>
-<li>How Prisma queries map to the SQL you already know.</li>
+<li>Wrapping Prisma Client in a Nest <code>PrismaService</code>; real CRUD (<code>create</code>, <code>findMany</code>, <code>findUnique</code>, <code>update</code>, <code>delete</code>).</li>
 <li><strong>Build:</strong> make the Task API persist to the real database.</li>
 </ul>
-<h3 id="lesson-8-relations-querying">Lesson 8 — Relations &amp; Querying</h3>
+<h3 id="lesson-9-relations-querying">Lesson 9 — Relations &amp; Querying</h3>
 <ul>
-<li>Modeling relations in Prisma (<code>User</code> ↔ <code>Task</code>, a one-to-many — exactly your FK/cardinality knowledge).</li>
-<li>Nested reads, filtering, pagination, ordering.</li>
+<li>Modeling relations in Prisma (<code>User</code> ↔ <code>Task</code>, one-to-many); nested reads, filtering, pagination.</li>
 <li><strong>Build:</strong> add a <code>User</code> model and relate tasks to their owner.</li>
 </ul>
 <hr />
 <h2 id="module-4-authentication-robustness-day-811">Module 4 — Authentication &amp; Robustness (Day 8–11)</h2>
-<h3 id="lesson-9-error-handling-exception-filters">Lesson 9 — Error Handling &amp; Exception Filters</h3>
+<h3 id="lesson-10-error-handling-exception-filters">Lesson 10 — Error Handling &amp; Exception Filters</h3>
 <ul>
-<li>Built-in HTTP exceptions (<code>NotFoundException</code>, <code>BadRequestException</code>...).</li>
-<li>Consistent error responses; custom exception filters.</li>
+<li>Built-in HTTP exceptions; consistent error responses; custom exception filters.</li>
 <li><strong>Build:</strong> return proper 404s/400s across the Task API.</li>
 </ul>
-<h3 id="lesson-10-authentication-with-jwt">Lesson 10 — Authentication with JWT ⭐</h3>
+<h3 id="lesson-11-authentication-with-jwt">Lesson 11 — Authentication with JWT ⭐</h3>
 <ul>
-<li>Hashing passwords (bcrypt), user registration &amp; login.</li>
-<li>JSON Web Tokens: issuing and verifying them.</li>
-<li>Passport integration in Nest (<code>@nestjs/passport</code>, <code>@nestjs/jwt</code>).</li>
+<li>Hashing passwords (bcrypt), registration &amp; login; JSON Web Tokens; Passport integration.</li>
 <li><strong>Build:</strong> <code>/auth/register</code> and <code>/auth/login</code> endpoints.</li>
 </ul>
-<h3 id="lesson-11-guards-authorization">Lesson 11 — Guards &amp; Authorization</h3>
+<h3 id="lesson-12-guards-authorization">Lesson 12 — Guards &amp; Authorization</h3>
 <ul>
-<li>Guards and the <code>AuthGuard</code>; protecting routes.</li>
-<li>Reading the current user from the request; scoping tasks to their owner.</li>
+<li>Guards and the <code>AuthGuard</code>; protecting routes; reading the current user; scoping tasks to their owner.</li>
 <li><strong>Build:</strong> lock task routes so users only see their own tasks.</li>
 </ul>
-<h3 id="lesson-12-configuration-environment">Lesson 12 — Configuration &amp; Environment</h3>
+<h3 id="lesson-13-configuration-environment">Lesson 13 — Configuration &amp; Environment</h3>
 <ul>
-<li><code>@nestjs/config</code>, <code>.env</code> files, keeping secrets (DB URL, JWT secret) out of code.</li>
-<li>Config per environment (dev vs prod).</li>
+<li><code>@nestjs/config</code>, <code>.env</code> files, keeping secrets (DB URL, JWT secret) out of code; config per environment.</li>
 <li><strong>Build:</strong> move all secrets/config to environment variables.</li>
 </ul>
 <hr />
 <h2 id="module-5-quality-shipping-day-1112">Module 5 — Quality &amp; Shipping (Day 11–12)</h2>
-<h3 id="lesson-13-testing-essentials">Lesson 13 — Testing Essentials</h3>
+<h3 id="lesson-14-testing-essentials">Lesson 14 — Testing Essentials</h3>
 <ul>
-<li>Unit testing services with Jest (Nest's default).</li>
-<li>Mocking dependencies; a basic e2e test of an endpoint.</li>
+<li>Unit testing services with Jest; mocking dependencies; a basic e2e test of an endpoint.</li>
 <li><strong>Build:</strong> tests for <code>TasksService</code> and the auth flow.</li>
 </ul>
-<h3 id="lesson-14-api-docs-deployment">Lesson 14 — API Docs &amp; Deployment</h3>
+<h3 id="lesson-15-api-docs-deployment">Lesson 15 — API Docs &amp; Deployment</h3>
 <ul>
-<li>Auto-generating Swagger/OpenAPI docs with <code>@nestjs/swagger</code>.</li>
-<li>Build for production; deploy options (Railway/Render/Fly) with a managed Postgres.</li>
+<li>Auto-generating Swagger/OpenAPI docs with <code>@nestjs/swagger</code>; build for production; deploy with managed Postgres.</li>
 <li><strong>Build:</strong> publish your documented Task Manager API live.</li>
 </ul>
 <hr />
@@ -318,6 +308,6 @@
 <li><strong>Code every "Build" step</strong> — don't just read; type it out and run it.</li>
 <li><strong>One lesson at a time, in order</strong> — ask me to <em>"explain Lesson N"</em> and I'll produce the HTML walkthrough.</li>
 <li><strong>Lean on your SQL</strong> — when we hit Prisma, you'll recognize tables, keys, relations, and joins immediately.</li>
-<li><strong>Pay extra attention to Lessons 3 (DI) and 10 (JWT auth)</strong> — they're the conceptual keystones.</li>
+<li><strong>Pay extra attention to Lessons 3 (DI) and 11 (JWT auth)</strong> — they're the conceptual keystones.</li>
 </ol>
 </body></html>
