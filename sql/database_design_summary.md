@@ -539,6 +539,50 @@ WHERE dept_avg.avg_sal > 5000;
 | **EXISTS** | Boolean | `EXISTS`, `NOT EXISTS` |
 | **Derived table** | A virtual table | used in `FROM` |
 
+### Data-modifying CTEs — `INSERT ... RETURNING` (PostgreSQL)
+
+A common real-world need: **insert a parent row, grab its auto-generated id, and use that id to insert child rows** — all in one safe statement. PostgreSQL lets a `WITH` clause contain a *data-modifying* statement (`INSERT`/`UPDATE`/`DELETE`) with `RETURNING`, and a later part of the same statement can read its output.
+
+```sql
+WITH new_order AS (
+    INSERT INTO orders (customer_id)
+    VALUES (6)
+    RETURNING id
+)
+INSERT INTO order_item (order_id, product_id, unit_price, quantity)
+SELECT id, 4, 100, 2
+FROM new_order;
+```
+
+**Line-by-line:**
+
+- **`WITH new_order AS ( ... )`** — defines a named, temporary result set (a CTE) called `new_order`. Here the CTE's body is itself an `INSERT`, not a `SELECT`. This is the *only* place a data-modifying statement is allowed to be nested — inside a `WITH`.
+- **`INSERT INTO orders (customer_id) VALUES (6)`** — creates the parent order for customer 6. The `id` column is `SERIAL`/identity, so the database generates it automatically.
+- **`RETURNING id`** — after inserting, hand back the **newly generated `id`** of that row. Without `RETURNING` there'd be no way to capture the auto id. The CTE `new_order` now holds one row: that id.
+- **`INSERT INTO order_item (...) SELECT id, 4, 100, 2 FROM new_order`** — the second insert reads the id straight from the CTE and uses it as the `order_id`, pairing it with literal `product_id = 4`, `unit_price = 100`, `quantity = 2`. Using `SELECT ... FROM new_order` (not `VALUES`) is what lets you pull the captured id in.
+
+**Why do it this way (and not a subquery):**
+
+- It's **atomic** — both inserts run as one statement, so they succeed or fail together. You can never end up with an order that has no items, or items pointing at a half-made order.
+- It's **concurrency-safe** — you use the exact id returned from *your* insert, not a guess like `MAX(id)` or `lastval()`, which can grab another session's row under load.
+- A plain subquery **can't** do this: `VALUES ((INSERT ... RETURNING id), ...)` is a syntax error, because an `INSERT` may only appear inside a `WITH`, never as a value expression.
+
+**Inserting several items for the one new order** — cross-join the returned id with a list of items:
+
+```sql
+WITH new_order AS (
+    INSERT INTO orders (customer_id) VALUES (6)
+    RETURNING id
+)
+INSERT INTO order_item (order_id, product_id, unit_price, quantity)
+SELECT new_order.id, v.product_id, v.unit_price, v.quantity
+FROM new_order,
+     (VALUES (4, 100, 2),
+             (7, 50, 1)) AS v(product_id, unit_price, quantity);
+```
+
+> **Rule of thumb:** whenever you need the auto-generated key of a row you just inserted in order to insert related rows, reach for a **data-modifying CTE with `RETURNING`** — not `lastval()` and not a `MAX(id)` subquery.
+
 ---
 
 ## 8. Aggregate Functions (Deep Dive)

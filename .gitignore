@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+convert.py
+convert2.py
+erdgen.py
+schemas.py
+schemas2.py

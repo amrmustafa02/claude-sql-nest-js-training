@@ -1,7 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
+<html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Database Design — Summary</title>
 <style>
@@ -28,9 +26,7 @@
   .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
   hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
   a { color:var(--blue); }
-</style>
-</head>
-<body>
+</style></head><body>
 <h1 id="database-design-relationships-participation">Database Design — Relationships &amp; Participation</h1>
 <h2 id="1-relationships">1. Relationships</h2>
 <p>A <strong>relationship</strong> is an association between two or more entities (tables). In an ER diagram it's drawn as a diamond connecting entities.</p>
@@ -896,6 +892,44 @@ WHERE dept_avg.avg_sal &gt; 5000;
 </tr>
 </tbody>
 </table>
+<h3 id="data-modifying-ctes-insert-returning-postgresql">Data-modifying CTEs — <code>INSERT ... RETURNING</code> (PostgreSQL)</h3>
+<p>A common real-world need: <strong>insert a parent row, grab its auto-generated id, and use that id to insert child rows</strong> — all in one safe statement. PostgreSQL lets a <code>WITH</code> clause contain a <em>data-modifying</em> statement (<code>INSERT</code>/<code>UPDATE</code>/<code>DELETE</code>) with <code>RETURNING</code>, and a later part of the same statement can read its output.</p>
+<pre><code class="language-sql">WITH new_order AS (
+    INSERT INTO orders (customer_id)
+    VALUES (6)
+    RETURNING id
+)
+INSERT INTO order_item (order_id, product_id, unit_price, quantity)
+SELECT id, 4, 100, 2
+FROM new_order;
+</code></pre>
+<p><strong>Line-by-line:</strong></p>
+<ul>
+<li><strong><code>WITH new_order AS ( ... )</code></strong> — defines a named, temporary result set (a CTE) called <code>new_order</code>. Here the CTE's body is itself an <code>INSERT</code>, not a <code>SELECT</code>. This is the <em>only</em> place a data-modifying statement is allowed to be nested — inside a <code>WITH</code>.</li>
+<li><strong><code>INSERT INTO orders (customer_id) VALUES (6)</code></strong> — creates the parent order for customer 6. The <code>id</code> column is <code>SERIAL</code>/identity, so the database generates it automatically.</li>
+<li><strong><code>RETURNING id</code></strong> — after inserting, hand back the <strong>newly generated <code>id</code></strong> of that row. Without <code>RETURNING</code> there'd be no way to capture the auto id. The CTE <code>new_order</code> now holds one row: that id.</li>
+<li><strong><code>INSERT INTO order_item (...) SELECT id, 4, 100, 2 FROM new_order</code></strong> — the second insert reads the id straight from the CTE and uses it as the <code>order_id</code>, pairing it with literal <code>product_id = 4</code>, <code>unit_price = 100</code>, <code>quantity = 2</code>. Using <code>SELECT ... FROM new_order</code> (not <code>VALUES</code>) is what lets you pull the captured id in.</li>
+</ul>
+<p><strong>Why do it this way (and not a subquery):</strong></p>
+<ul>
+<li>It's <strong>atomic</strong> — both inserts run as one statement, so they succeed or fail together. You can never end up with an order that has no items, or items pointing at a half-made order.</li>
+<li>It's <strong>concurrency-safe</strong> — you use the exact id returned from <em>your</em> insert, not a guess like <code>MAX(id)</code> or <code>lastval()</code>, which can grab another session's row under load.</li>
+<li>A plain subquery <strong>can't</strong> do this: <code>VALUES ((INSERT ... RETURNING id), ...)</code> is a syntax error, because an <code>INSERT</code> may only appear inside a <code>WITH</code>, never as a value expression.</li>
+</ul>
+<p><strong>Inserting several items for the one new order</strong> — cross-join the returned id with a list of items:</p>
+<pre><code class="language-sql">WITH new_order AS (
+    INSERT INTO orders (customer_id) VALUES (6)
+    RETURNING id
+)
+INSERT INTO order_item (order_id, product_id, unit_price, quantity)
+SELECT new_order.id, v.product_id, v.unit_price, v.quantity
+FROM new_order,
+     (VALUES (4, 100, 2),
+             (7, 50, 1)) AS v(product_id, unit_price, quantity);
+</code></pre>
+<blockquote>
+<p><strong>Rule of thumb:</strong> whenever you need the auto-generated key of a row you just inserted in order to insert related rows, reach for a <strong>data-modifying CTE with <code>RETURNING</code></strong> — not <code>lastval()</code> and not a <code>MAX(id)</code> subquery.</p>
+</blockquote>
 <hr />
 <h2 id="8-aggregate-functions-deep-dive">8. Aggregate Functions (Deep Dive)</h2>
 <p>An <strong>aggregate function</strong> collapses <strong>many rows into a single summary value</strong>. Instead of returning individual rows, it computes one number across a set of rows. This is how you answer "how many?", "what's the total?", "what's the average?".</p>
@@ -1347,5 +1381,4 @@ SELECT customer_id FROM ORDERS;
 <li><strong>UNION stacks rows</strong> (needs matching columns); <strong>JOIN adds columns</strong> (needs a key).</li>
 </ul>
 <p>A complete relationship description combines both: e.g. "An employee <strong>must</strong> belong to <strong>exactly one</strong> department" = total participation + N:1 cardinality.</p>
-</body>
-</html>
+</body></html>
