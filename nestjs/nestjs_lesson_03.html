@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 3 — Dependency Injection</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+</style></head><body>
+<h1 id="lesson-3-providers-services-dependency-injection">Lesson 3 — Providers, Services &amp; Dependency Injection ⭐</h1>
+<p><em>Module 1 · Day 2 · ~2.5–3 hrs · Verified against NestJS v11 (June 2026)</em></p>
+<blockquote>
+<p><strong>This is the keystone lesson.</strong> Dependency Injection (DI) is the single concept that defines how NestJS is built. Once it clicks, every other part of the framework — guards, pipes, the database layer, testing — follows the same pattern. Take your time here.</p>
+<p><strong>Goal:</strong> understand <em>what</em> a provider is, <em>why</em> DI exists (the problem it solves), and <em>how</em> Nest's container wires everything together. Then refactor the inline logic from Lesson 2 into a proper <code>TasksService</code>.</p>
+</blockquote>
+<hr />
+<h2 id="1-the-problem-di-solves-start-here">1. The Problem DI Solves (start here)</h2>
+<p>Imagine the controller from Lesson 2 needs to save tasks to a database. The naive approach is to build its dependencies <strong>by hand</strong>:</p>
+<pre><code class="language-typescript">export class TasksController {
+  private service = new TasksService();   // controller builds its own service
+}
+
+export class TasksService {
+  private db = new Database();             // service builds its own database
+}
+</code></pre>
+<p>This looks fine with two classes. In a real app it becomes a nightmare:</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 280" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .b{stroke-width:2;rx:8;}
+    .t{font-size:12px;text-anchor:middle;font-weight:600;fill:#202124;}
+    .s{font-size:10px;text-anchor:middle;fill:#5f6368;}
+    .ln{stroke:#d93025;stroke-width:1.8;fill:none;marker-end:url(#r);}
+    .mono{font-family:SFMono-Regular,Consolas,monospace;font-size:10.5px;fill:#d93025;text-anchor:middle;}
+  </style>
+  <defs><marker id="r" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#d93025"/></marker></defs>
+  <text x="360" y="26" text-anchor="middle" font-size="14" font-weight="700" fill="#d93025">WITHOUT DI — tight coupling (you build dependencies yourself)</text>
+
+  <rect class="b" x="60" y="80" width="180" height="60" rx="8" fill="#fce8e6" stroke="#d93025"/>
+  <text class="t" x="150" y="105">TasksController</text>
+  <text class="mono" x="150" y="125">new TasksService()</text>
+
+  <rect class="b" x="300" y="80" width="160" height="60" rx="8" fill="#fff" stroke="#9aa0a6"/>
+  <text class="t" x="380" y="105">TasksService</text>
+  <text class="mono" x="380" y="125" fill="#5f6368">new Database()</text>
+
+  <rect class="b" x="520" y="80" width="140" height="60" rx="8" fill="#fff" stroke="#9aa0a6"/>
+  <text class="t" x="590" y="113">Database</text>
+
+  <path class="ln" d="M240,110 H298"/>
+  <path class="ln" d="M460,110 H518"/>
+
+  <text x="360" y="195" text-anchor="middle" class="s" fill="#d93025">Each class hard-codes how to build the next one.</text>
+  <text x="360" y="215" text-anchor="middle" class="s" fill="#d93025">Hard to test (can't swap a fake DB), hard to change, duplicated wiring everywhere.</text>
+</svg>
+</div>
+
+<p>What's wrong with <code>new</code>-ing your own dependencies:</p>
+<ul>
+<li><strong>Tight coupling</strong> — <code>TasksController</code> is welded to one exact <code>TasksService</code>, which is welded to one exact <code>Database</code>. Change a constructor and everything that builds it breaks.</li>
+<li><strong>Impossible to test cleanly</strong> — to unit-test the controller you'd get the <em>real</em> service and the <em>real</em> database. You can't slip in a fake/mock DB, so your "unit" test hits a real database.</li>
+<li><strong>Duplicated wiring</strong> — if ten classes need the <code>Database</code>, you write <code>new Database()</code> ten times and create <strong>ten separate connections</strong> instead of sharing one.</li>
+<li><strong>No lifecycle control</strong> — nobody owns "when is the database created/closed?"</li>
+</ul>
+<blockquote>
+<p><strong>The core idea:</strong> a class should <strong>declare what it needs</strong>, not <strong>construct it</strong>. Something else should be responsible for creating dependencies and handing them over. That "something else" is the DI container.</p>
+</blockquote>
+<hr />
+<h2 id="2-what-a-provider-is">2. What a Provider Is</h2>
+<p>A <strong>provider</strong> is any class that Nest can create and inject into others — most commonly a <strong>service</strong>. You mark a class as a provider with the <strong><code>@Injectable()</code></strong> decorator:</p>
+<pre><code class="language-typescript">import { Injectable } from '@nestjs/common';
+
+@Injectable()
+export class TasksService {
+  private tasks = [];
+
+  findAll() { return this.tasks; }
+  create(title: string) {
+    const task = { id: Date.now(), title };
+    this.tasks.push(task);
+    return task;
+  }
+}
+</code></pre>
+<p><code>@Injectable()</code> is the part that says: <em>"this class can be managed by Nest's container — created once, and injected wherever it's asked for."</em> Controllers are <strong>consumers</strong> of providers; services are the providers that hold the actual logic and state.</p>
+<blockquote>
+<p>Generate one with the CLI: <code>nest g service tasks</code> (short: <code>nest g s tasks</code>). It creates the file, adds <code>@Injectable()</code>, and registers it in the module.</p>
+</blockquote>
+<hr />
+<h2 id="3-what-dependency-injection-actually-is">3. What Dependency Injection Actually Is</h2>
+<p><strong>Dependency Injection</strong> = a class receives the things it depends on from the outside, instead of creating them itself. NestJS has a built-in <strong>IoC (Inversion of Control) container</strong> that does this for you.</p>
+<p>"Inversion of control" means: normally <em>you</em> control object creation (<code>new X()</code>). With DI, you <strong>invert</strong> that — you hand control to the container, and it creates and supplies objects for you.</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 320" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .b{stroke-width:2;rx:8;}
+    .t{font-size:12px;text-anchor:middle;font-weight:600;fill:#202124;}
+    .s{font-size:10px;text-anchor:middle;fill:#5f6368;}
+    .ln{stroke:#188038;stroke-width:1.8;fill:none;marker-end:url(#g);}
+    .ask{stroke:#1a73e8;stroke-width:1.6;fill:none;stroke-dasharray:4 3;marker-end:url(#bl);}
+  </style>
+  <defs>
+    <marker id="g" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="bl" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="360" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#188038">WITH DI — the Nest IoC container builds &amp; supplies everything</text>
+
+  <rect x="40" y="50" width="640" height="120" rx="12" fill="#e6f4ea" stroke="#188038" stroke-dasharray="6 4"/>
+  <text x="60" y="72" font-size="12" font-weight="700" fill="#188038">Nest IoC Container (created at startup)</text>
+
+  <rect class="b" x="90" y="90" width="150" height="56" rx="8" fill="#fff" stroke="#188038"/>
+  <text class="t" x="165" y="114">TasksService</text>
+  <text class="s" x="165" y="132">singleton instance</text>
+
+  <rect class="b" x="290" y="90" width="150" height="56" rx="8" fill="#fff" stroke="#188038"/>
+  <text class="t" x="365" y="114">PrismaService</text>
+  <text class="s" x="365" y="132">singleton instance</text>
+
+  <rect class="b" x="490" y="90" width="150" height="56" rx="8" fill="#fff" stroke="#188038"/>
+  <text class="t" x="565" y="114">ConfigService</text>
+  <text class="s" x="565" y="132">singleton instance</text>
+
+  <rect class="b" x="250" y="220" width="220" height="62" rx="8" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text class="t" x="360" y="245">TasksController</text>
+  <text class="s" x="360" y="263">constructor(private svc: TasksService)</text>
+
+  <path class="ask" d="M330,218 C300,190 220,170 175,148"/>
+  <text x="225" y="195" class="s" fill="#1a73e8">"I need TasksService"</text>
+  <path class="ln" d="M195,148 C230,180 300,200 330,216"/>
+  <text x="300" y="210" class="s" fill="#188038">container injects it</text>
+</svg>
+</div>
+
+<p>You ask for a dependency simply by <strong>declaring it as a constructor parameter</strong>:</p>
+<pre><code class="language-typescript">import { Controller, Get, Post, Body } from '@nestjs/common';
+import { TasksService } from './tasks.service';
+
+@Controller('tasks')
+export class TasksController {
+  constructor(private readonly tasksService: TasksService) {}   // ← &quot;inject a TasksService here&quot;
+
+  @Get()
+  findAll() {
+    return this.tasksService.findAll();        // just use it — Nest already provided it
+  }
+
+  @Post()
+  create(@Body() body: { title: string }) {
+    return this.tasksService.create(body.title);
+  }
+}
+</code></pre>
+<p>No <code>new TasksService()</code> anywhere. The controller just says <em>"I need a <code>TasksService</code>"</em> and Nest supplies it.</p>
+<hr />
+<h2 id="4-deep-dive-how-nest-resolves-the-injection">4. 🔬 Deep Dive — How Nest Resolves the Injection</h2>
+<p>Here's exactly what happens, and <em>when</em>:</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 250" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .b{stroke-width:2;rx:8;}
+    .t{font-size:11px;text-anchor:middle;font-weight:600;fill:#202124;}
+    .s{font-size:9.5px;text-anchor:middle;fill:#5f6368;}
+    .ln{stroke:#5f6368;stroke-width:1.8;fill:none;marker-end:url(#a);}
+    .n{font-size:13px;font-weight:700;fill:#1a73e8;text-anchor:middle;}
+  </style>
+  <defs><marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker></defs>
+  <text x="360" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">How Nest resolves a dependency (at startup)</text>
+
+  <rect class="b" x="20" y="70" width="150" height="64" fill="#fef7e0" stroke="#f9ab00"/>
+  <text class="n" x="95" y="95">1</text><text class="t" x="95" y="113">@Injectable()</text><text class="s" x="95" y="128">marks class as provider</text>
+
+  <rect class="b" x="200" y="70" width="150" height="64" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text class="n" x="275" y="95">2</text><text class="t" x="275" y="113">listed in module</text><text class="s" x="275" y="128">providers: [TasksService]</text>
+
+  <rect class="b" x="380" y="70" width="150" height="64" fill="#e6f4ea" stroke="#188038"/>
+  <text class="n" x="455" y="95">3</text><text class="t" x="455" y="113">container creates it</text><text class="s" x="455" y="128">one singleton instance</text>
+
+  <rect class="b" x="560" y="70" width="150" height="64" fill="#f3e8fd" stroke="#9334e6"/>
+  <text class="n" x="635" y="95">4</text><text class="t" x="635" y="113">injected by type</text><text class="s" x="635" y="128">into constructors</text>
+
+  <path class="ln" d="M170,102 H198"/>
+  <path class="ln" d="M350,102 H378"/>
+  <path class="ln" d="M530,102 H558"/>
+
+  <text x="360" y="185" text-anchor="middle" class="s">Nest reads the constructor's parameter TYPES, finds the matching provider in the</text>
+  <text x="360" y="202" text-anchor="middle" class="s">container, and passes the instance in — you never call "new" yourself.</text>
+</svg>
+</div>
+
+<ol>
+<li><strong><code>@Injectable()</code></strong> tags <code>TasksService</code> as something the container can manage.</li>
+<li>The service is <strong>listed in a module's <code>providers</code></strong> array — this registers it with the container.</li>
+<li>At <strong>startup</strong> (not per request), the container <strong>creates a single instance</strong> (a <em>singleton</em>) of each provider, resolving the order based on what depends on what.</li>
+<li>When the container builds <code>TasksController</code>, it <strong>reads the constructor's parameter types</strong> (it sees the type is <code>TasksService</code>), looks up the matching singleton in the container, and <strong>passes it into the constructor</strong>.</li>
+</ol>
+<p>The crucial mechanism: <strong>Nest injects by <em>type</em></strong> (technically by a <em>token</em>, which for a class is the class itself). It reads parameter type metadata — emitted because the project has <code>emitDecoratorMetadata</code> enabled in <code>tsconfig.json</code> (the Nest CLI sets this up). That's why <code>private readonly tasksService: TasksService</code> is enough — the <em>type</em> <code>TasksService</code> is the lookup key.</p>
+<blockquote>
+<p>Why <strong>singleton</strong>? By default a provider is created <strong>once</strong> and the same instance is shared everywhere it's injected. So all controllers share <em>one</em> <code>TasksService</code> holding <em>one</em> in-memory task list, and later, <em>one</em> database connection pool. Efficient and consistent.</p>
+</blockquote>
+<p>The <code>private readonly</code> on the parameter is a TypeScript shorthand: it declares the field <strong>and</strong> assigns it in one step. Equivalent longhand:</p>
+<pre><code class="language-typescript">private readonly tasksService: TasksService;
+constructor(tasksService: TasksService) {
+  this.tasksService = tasksService;
+}
+</code></pre>
+<hr />
+<h2 id="5-wiring-it-in-the-module">5. Wiring It in the Module</h2>
+<p>The container only knows about providers you <strong>register</strong>. That happens in the module's <code>providers</code> array:</p>
+<pre><code class="language-typescript">import { Module } from '@nestjs/common';
+import { TasksController } from './tasks.controller';
+import { TasksService } from './tasks.service';
+
+@Module({
+  controllers: [TasksController],
+  providers: [TasksService],     // ← registers the service with the container
+})
+export class TasksModule {}
+</code></pre>
+<p>If you forget to add a provider here, Nest throws at startup:
+<code>Nest can't resolve dependencies of the TasksController (?). Please make sure that the argument TasksService ... is available.</code> — that error almost always means <strong>a provider is missing from <code>providers</code></strong> (or not exported from the module that owns it).</p>
+<hr />
+<h2 id="6-real-world-examples-of-why-di-wins">6. Real-World Examples of Why DI Wins</h2>
+<p><strong>Testing — swap the real service for a fake.</strong> Because the controller only asks for a <em>type</em>, a test can inject a mock:</p>
+<pre><code class="language-typescript">const mockTasksService = { findAll: () =&gt; [{ id: 1, title: 'mock' }] };
+
+const moduleRef = await Test.createTestingModule({
+  controllers: [TasksController],
+  providers: [{ provide: TasksService, useValue: mockTasksService }],  // fake instead of real
+}).compile();
+</code></pre>
+<p>The controller is none the wiser — it gets <em>something</em> that looks like a <code>TasksService</code>. No database needed to test it. (More in Lesson 13.)</p>
+<p><strong>Shared resources — one database connection.</strong> When you inject a <code>PrismaService</code> (Lesson 6) into five different services, all five share the <strong>same single connection pool</strong>, because it's a singleton. With manual <code>new</code>, you'd open five pools.</p>
+<p><strong>Swappable implementations — config per environment.</strong> Nest's custom providers let one <em>token</em> resolve to different classes:</p>
+<pre><code class="language-typescript">providers: [
+  { provide: ConfigService,
+    useClass: process.env.NODE_ENV === 'prod' ? ProdConfigService : DevConfigService },
+]
+</code></pre>
+<p>Everything that injects <code>ConfigService</code> automatically gets the right one for the environment — without changing any consumer.</p>
+<hr />
+<h2 id="7-deep-dive-custom-providers-scope-good-to-know">7. 🔬 Deep Dive — Custom Providers &amp; Scope (good to know)</h2>
+<p>Most of the time you register a class and you're done. But the container supports richer registration — useful later:</p>
+<table>
+<thead>
+<tr>
+<th>Form</th>
+<th>What it injects</th>
+<th>Use case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>useClass</code></td>
+<td>An instance of a class</td>
+<td>The default; swap implementation by environment</td>
+</tr>
+<tr>
+<td><code>useValue</code></td>
+<td>A literal value/object</td>
+<td>Inject config constants, or <strong>mocks in tests</strong></td>
+</tr>
+<tr>
+<td><code>useFactory</code></td>
+<td>The return of a function</td>
+<td>Build a provider dynamically (e.g. async config, connection)</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-typescript">providers: [
+  TasksService,                                            // shorthand for useClass
+  { provide: 'API_KEY', useValue: process.env.API_KEY },   // useValue (inject with @Inject('API_KEY'))
+  { provide: 'DB', useFactory: async () =&gt; await connect() } // useFactory
+]
+</code></pre>
+<h4 id="how-to-use-inject-these-custom-providers">How to <em>use</em> (inject) these custom providers</h4>
+<p>A class provider (<code>TasksService</code>) is injected <strong>by its type</strong> — Nest figures it out from the constructor parameter, as you've already seen:</p>
+<pre><code class="language-typescript">constructor(private readonly tasksService: TasksService) {}   // by type, no @Inject needed
+</code></pre>
+<p>But <code>'API_KEY'</code> and <code>'DB'</code> are registered under <strong>string tokens</strong>, not class types. A string isn't a type, so Nest can't infer them — you must name the token explicitly with the <strong><code>@Inject('token')</code></strong> decorator on the parameter:</p>
+<pre><code class="language-typescript">import { Injectable, Inject } from '@nestjs/common';
+
+@Injectable()
+export class PaymentService {
+  constructor(
+    private readonly tasksService: TasksService,   // class token → inferred by type
+    @Inject('API_KEY') private readonly apiKey: string,    // string token → @Inject required
+    @Inject('DB') private readonly db: any,                // the value returned by the factory
+  ) {}
+
+  charge() {
+    console.log('using key:', this.apiKey);   // the process.env.API_KEY value
+    return this.db.query('...');              // the connection the factory returned
+  }
+}
+</code></pre>
+<p>The rule in one line: <strong>inject classes by type (no decorator); inject string/symbol tokens with <code>@Inject('token')</code>.</strong></p>
+<p>A few practical notes:</p>
+<ul>
+<li>The injected value is whatever the provider resolved to: for <code>useValue</code> it's the literal value, for <code>useFactory</code> it's the function's <strong>return value</strong> (Nest <code>await</code>s async factories before injecting, so <code>db</code> is the resolved connection, not a Promise).</li>
+<li>A factory can itself <strong>depend on other providers</strong> — list them in <code>inject</code> and they're passed as arguments:</li>
+</ul>
+<p><code>typescript
+  {
+    provide: 'DB',
+    useFactory: async (config: ConfigService) =&gt; connect(config.get('DB_URL')),
+    inject: [ConfigService],          // these get passed into the factory in order
+  }</code></p>
+<ul>
+<li>To inject any custom provider into a class in <strong>another</strong> module, the owning module must <code>export</code> that provider token (covered in Lesson 4).</li>
+<li>A cleaner alternative to magic strings is a typed token via <code>InjectionToken</code>/a constant, but string tokens are fine to start and are common in tutorials.</li>
+</ul>
+<p><strong>Scope</strong> — by default providers are <strong>singleton</strong> (one instance for the whole app lifetime). You can change this:</p>
+<ul>
+<li><strong>Default (singleton)</strong> — created once at startup; shared everywhere. Use almost always.</li>
+<li><strong>Request-scoped</strong> (<code>@Injectable({ scope: Scope.REQUEST })</code>) — a new instance per HTTP request. Useful for per-request state, but <strong>slower</strong> and it <em>bubbles up</em>: anything that injects a request-scoped provider also becomes request-scoped. Use sparingly.</li>
+<li><strong>Transient</strong> — a fresh instance for every consumer that injects it.</li>
+</ul>
+<blockquote>
+<p><strong>Beginner guidance:</strong> stick with the default singleton scope. Reach for request scope only when you genuinely need per-request data, and know it has a performance cost.</p>
+</blockquote>
+<hr />
+<h2 id="8-your-exercise-before-lesson-4">8. Your Exercise (before Lesson 4)</h2>
+<p>In your <code>task-manager</code> project:</p>
+<ol>
+<li>Generate the service: <code>nest g s tasks</code>.</li>
+<li>Move all the task logic out of the controller and into <code>TasksService</code>: keep an in-memory array and implement <code>findAll()</code>, <code>findOne(id)</code>, <code>create(title)</code>, <code>update(id, data)</code>, <code>remove(id)</code>.</li>
+<li>Inject <code>TasksService</code> into <code>TasksController</code> via the constructor, and have each route <strong>delegate</strong> to the service (the controller should contain almost no logic now).</li>
+<li>Confirm it's registered in <code>TasksModule</code>'s <code>providers</code>.</li>
+<li>Test the endpoints again (curl / Thunder Client) — behavior is identical, but the architecture is now correct.</li>
+<li><em>Bonus — prove the singleton:</em> add a <code>console.log('TasksService created')</code> in the service constructor, restart, and hit several routes. You'll see it logged <strong>once</strong>, not per request — that's the singleton at work.</li>
+<li><em>Bonus — feel the error:</em> temporarily remove <code>TasksService</code> from <code>providers</code> and restart. Read the "Nest can't resolve dependencies" message so you recognize it later.</li>
+</ol>
+<hr />
+<h2 id="9-recap">9. Recap</h2>
+<ul>
+<li>A <strong>provider</strong> is a class marked <code>@Injectable()</code> that the container can create and inject — usually a <strong>service</strong> holding logic/state.</li>
+<li><strong>DI</strong> means a class <strong>declares</strong> its dependencies as constructor parameters instead of <code>new</code>-ing them; Nest's <strong>IoC container</strong> creates and supplies them.</li>
+<li>Nest injects <strong>by type</strong>, builds providers as <strong>singletons at startup</strong>, and you register them in a module's <strong><code>providers</code></strong> array.</li>
+<li>DI is what makes Nest code <strong>testable</strong> (swap mocks), <strong>efficient</strong> (shared singletons), and <strong>flexible</strong> (swappable implementations via <code>useClass</code>/<code>useValue</code>/<code>useFactory</code>).</li>
+<li>Default scope is <strong>singleton</strong> — keep it unless you truly need request scope.</li>
+</ul>
+<blockquote>
+<p><strong>Next:</strong> Lesson 4 — Modules &amp; Application Architecture. Now that you've seen <code>providers</code> and <code>controllers</code>, we'll organize features into clean modules and learn <code>imports</code>/<code>exports</code>. Ask me <em>"explain Lesson 4"</em> when ready.</p>
+</blockquote>
+</body></html>

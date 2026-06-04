@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 250" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .b{stroke-width:2;rx:8;}
+    .t{font-size:11px;text-anchor:middle;font-weight:600;fill:#202124;}
+    .s{font-size:9.5px;text-anchor:middle;fill:#5f6368;}
+    .ln{stroke:#5f6368;stroke-width:1.8;fill:none;marker-end:url(#a);}
+    .ok{stroke:#188038;}
+    .bad{stroke:#d93025;stroke-width:1.8;fill:none;marker-end:url(#r);}
+  </style>
+  <defs>
+    <marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker>
+    <marker id="r" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#d93025"/></marker>
+  </defs>
+  <text x="360" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">How ValidationPipe processes a request body</text>
+
+  <rect class="b" x="20" y="70" width="120" height="56" fill="#f1f3f4" stroke="#5f6368"/>
+  <text class="t" x="80" y="93">raw JSON</text><text class="s" x="80" y="110">{ title: "Buy" }</text>
+
+  <rect class="b" x="175" y="70" width="135" height="56" fill="#fef7e0" stroke="#f9ab00"/>
+  <text class="t" x="242" y="90">class-transformer</text><text class="s" x="242" y="108">JSON → DTO instance</text>
+
+  <rect class="b" x="345" y="70" width="135" height="56" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text class="t" x="412" y="90">class-validator</text><text class="s" x="412" y="108">checks @decorators</text>
+
+  <rect class="b" x="540" y="40" width="160" height="50" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="620" y="62">valid → controller</text><text class="s" x="620" y="79">typed DTO passed in</text>
+
+  <rect class="b" x="540" y="135" width="160" height="50" fill="#fce8e6" stroke="#d93025"/>
+  <text class="t" x="620" y="157">invalid → 400</text><text class="s" x="620" y="174">Bad Request, auto reply</text>
+
+  <path class="ln" d="M140,98 H173"/>
+  <path class="ln" d="M310,98 H343"/>
+  <path class="ln ok" d="M480,90 C510,80 510,68 538,66" stroke="#188038"/>
+  <path class="bad" d="M480,106 C510,120 510,150 538,158"/>
+</svg>

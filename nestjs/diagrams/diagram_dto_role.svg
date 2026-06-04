@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 240" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .t{font-size:12px;text-anchor:middle;font-weight:700;fill:#202124;}
+    .s{font-size:10px;text-anchor:middle;fill:#5f6368;}
+    .mono{font-family:SFMono-Regular,Consolas,monospace;font-size:10px;}
+    .b{stroke-width:2;rx:8;}
+  </style>
+  <text x="360" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">whitelist &amp; forbidNonWhitelisted in action</text>
+
+  <rect class="b" x="40" y="55" width="220" height="120" fill="#f1f3f4" stroke="#5f6368"/>
+  <text class="t" x="150" y="76">incoming body</text>
+  <text class="mono" x="150" y="100" text-anchor="middle" fill="#202124">{</text>
+  <text class="mono" x="150" y="116" text-anchor="middle" fill="#188038">  title: "Buy milk",</text>
+  <text class="mono" x="150" y="132" text-anchor="middle" fill="#d93025">  isAdmin: true   ✗</text>
+  <text class="mono" x="150" y="148" text-anchor="middle" fill="#202124">}</text>
+  <text class="s" x="150" y="168">extra field not in DTO</text>
+
+  <rect class="b" x="300" y="80" width="120" height="70" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text class="t" x="360" y="108">ValidationPipe</text>
+  <text class="s" x="360" y="126">whitelist: true</text>
+
+  <rect class="b" x="460" y="40" width="240" height="60" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="580" y="62">whitelist → strips isAdmin</text>
+  <text class="s" x="580" y="80">controller gets { title } only</text>
+
+  <rect class="b" x="460" y="120" width="240" height="60" fill="#fce8e6" stroke="#d93025"/>
+  <text class="t" x="580" y="142">forbidNonWhitelisted → 400</text>
+  <text class="s" x="580" y="160">rejects with "property isAdmin should not exist"</text>
+
+  <line x1="260" y1="115" x2="298" y2="115" stroke="#5f6368" stroke-width="1.8"/>
+  <line x1="420" y1="100" x2="458" y2="75" stroke="#188038" stroke-width="1.8"/>
+  <line x1="420" y1="130" x2="458" y2="150" stroke="#d93025" stroke-width="1.8"/>
+</svg>

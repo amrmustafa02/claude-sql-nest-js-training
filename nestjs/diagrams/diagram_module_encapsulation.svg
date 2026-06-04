@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 330" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .t{font-size:12px;text-anchor:middle;font-weight:700;fill:#202124;}
+    .s{font-size:10px;text-anchor:middle;fill:#5f6368;}
+    .mono{font-family:SFMono-Regular,Consolas,monospace;font-size:10.5px;text-anchor:middle;}
+    .prov{fill:#fff;stroke:#5f6368;stroke-width:1.5;}
+    .exp{fill:#e6f4ea;stroke:#188038;stroke-width:2;}
+    .ln{stroke:#188038;stroke-width:1.8;fill:none;marker-end:url(#g);}
+    .blk{stroke:#d93025;stroke-width:1.8;fill:none;stroke-dasharray:4 3;marker-end:url(#r);}
+  </style>
+  <defs>
+    <marker id="g" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="r" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#d93025"/></marker>
+  </defs>
+  <text x="360" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">Encapsulation: a provider is private unless exported</text>
+
+  <!-- UsersModule box -->
+  <rect x="40" y="50" width="280" height="230" rx="12" fill="#eef3fc" stroke="#1a73e8" stroke-width="2"/>
+  <text x="180" y="72" class="t" fill="#1a73e8">UsersModule</text>
+  <rect class="exp" x="75" y="95" width="210" height="44" rx="7"/>
+  <text class="t" x="180" y="113">UsersService</text>
+  <text class="mono" x="180" y="130" fill="#188038">exports: [UsersService]</text>
+  <rect class="prov" x="75" y="160" width="210" height="44" rx="7"/>
+  <text class="t" x="180" y="178">PasswordHasher</text>
+  <text class="mono" x="180" y="195" fill="#5f6368">(not exported = private)</text>
+
+  <!-- AuthModule box -->
+  <rect x="400" y="50" width="280" height="230" rx="12" fill="#fef7e0" stroke="#f9ab00" stroke-width="2"/>
+  <text x="540" y="72" class="t" fill="#c08401">AuthModule</text>
+  <text x="540" y="100" class="mono" fill="#5f6368">imports: [UsersModule]</text>
+  <rect class="prov" x="435" y="120" width="210" height="44" rx="7"/>
+  <text class="t" x="540" y="144">AuthService</text>
+
+  <!-- allowed -->
+  <path class="ln" d="M285,117 C350,117 370,135 433,140"/>
+  <text x="360" y="120" class="s" fill="#188038">✓ can inject (exported)</text>
+  <!-- blocked -->
+  <path class="blk" d="M285,182 C350,210 380,200 433,158"/>
+  <text x="360" y="225" class="s" fill="#d93025">✗ cannot inject PasswordHasher (private)</text>
+</svg>

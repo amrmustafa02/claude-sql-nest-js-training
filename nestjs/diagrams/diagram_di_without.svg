@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 280" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .b{stroke-width:2;rx:8;}
+    .t{font-size:12px;text-anchor:middle;font-weight:600;fill:#202124;}
+    .s{font-size:10px;text-anchor:middle;fill:#5f6368;}
+    .ln{stroke:#d93025;stroke-width:1.8;fill:none;marker-end:url(#r);}
+    .mono{font-family:SFMono-Regular,Consolas,monospace;font-size:10.5px;fill:#d93025;text-anchor:middle;}
+  </style>
+  <defs><marker id="r" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#d93025"/></marker></defs>
+  <text x="360" y="26" text-anchor="middle" font-size="14" font-weight="700" fill="#d93025">WITHOUT DI — tight coupling (you build dependencies yourself)</text>
+
+  <rect class="b" x="60" y="80" width="180" height="60" rx="8" fill="#fce8e6" stroke="#d93025"/>
+  <text class="t" x="150" y="105">TasksController</text>
+  <text class="mono" x="150" y="125">new TasksService()</text>
+
+  <rect class="b" x="300" y="80" width="160" height="60" rx="8" fill="#fff" stroke="#9aa0a6"/>
+  <text class="t" x="380" y="105">TasksService</text>
+  <text class="mono" x="380" y="125" fill="#5f6368">new Database()</text>
+
+  <rect class="b" x="520" y="80" width="140" height="60" rx="8" fill="#fff" stroke="#9aa0a6"/>
+  <text class="t" x="590" y="113">Database</text>
+
+  <path class="ln" d="M240,110 H298"/>
+  <path class="ln" d="M460,110 H518"/>
+
+  <text x="360" y="195" text-anchor="middle" class="s" fill="#d93025">Each class hard-codes how to build the next one.</text>
+  <text x="360" y="215" text-anchor="middle" class="s" fill="#d93025">Hard to test (can't swap a fake DB), hard to change, duplicated wiring everywhere.</text>
+</svg>

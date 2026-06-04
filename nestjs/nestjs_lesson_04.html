@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 4 — Modules & Architecture</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+</style></head><body>
+<h1 id="lesson-4-modules-application-architecture">Lesson 4 — Modules &amp; Application Architecture</h1>
+<p><em>Module 2 · Day 3 · ~1.5–2 hrs · Verified against NestJS v11 (June 2026)</em></p>
+<blockquote>
+<p><strong>Goal:</strong> understand how modules organize a Nest app, what the four <code>@Module()</code> properties really do, how <strong>encapsulation</strong> (<code>exports</code>/<code>imports</code>) controls which providers are visible across the app, and the patterns you'll actually use: feature modules, shared modules, global modules, and a peek at dynamic modules. Then wrap your tasks code into a proper <code>TasksModule</code>.</p>
+</blockquote>
+<hr />
+<h2 id="1-what-a-module-is-and-why-it-exists">1. What a Module Is and Why It Exists</h2>
+<p>A <strong>module</strong> is a class annotated with <code>@Module()</code> that groups related code — controllers and providers that belong to one feature — into a single, self-contained unit. Every Nest app has at least one: the <strong>root <code>AppModule</code></strong>.</p>
+<p>As an app grows you don't pile everything into <code>AppModule</code>. You split it into <strong>feature modules</strong> (<code>TasksModule</code>, <code>UsersModule</code>, <code>AuthModule</code>…), and the app becomes a <strong>tree of modules</strong> with <code>AppModule</code> at the root.</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .mod{fill:#e8f0fe;stroke:#1a73e8;stroke-width:2;}
+    .root{fill:#fef7e0;stroke:#f9ab00;stroke-width:2.5;}
+    .t{font-size:13px;text-anchor:middle;font-weight:700;fill:#202124;}
+    .s{font-size:10px;text-anchor:middle;fill:#5f6368;}
+    .ln{stroke:#5f6368;stroke-width:1.6;fill:none;marker-end:url(#a);}
+    .lbl{font-size:10px;fill:#5f6368;text-anchor:middle;font-style:italic;}
+  </style>
+  <defs><marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker></defs>
+  <text x="360" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">A NestJS app is a tree of modules</text>
+
+  <rect class="root" x="290" y="45" width="140" height="50" rx="8"/>
+  <text class="t" x="360" y="68">AppModule</text>
+  <text class="s" x="360" y="84">the root</text>
+
+  <rect class="mod" x="60" y="160" width="150" height="64" rx="8"/>
+  <text class="t" x="135" y="184">TasksModule</text>
+  <text class="s" x="135" y="201">controller + service</text>
+
+  <rect class="mod" x="285" y="160" width="150" height="64" rx="8"/>
+  <text class="t" x="360" y="184">UsersModule</text>
+  <text class="s" x="360" y="201">controller + service</text>
+
+  <rect class="mod" x="510" y="160" width="150" height="64" rx="8"/>
+  <text class="t" x="585" y="184">AuthModule</text>
+  <text class="s" x="585" y="201">controller + service</text>
+
+  <rect class="mod" x="285" y="280" width="150" height="56" rx="8" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="360" y="303">PrismaModule</text>
+  <text class="s" x="360" y="320">shared / exported</text>
+
+  <path class="ln" d="M330,95 C250,120 160,135 135,158"/>
+  <path class="ln" d="M360,95 V158"/>
+  <path class="ln" d="M390,95 C470,120 560,135 585,158"/>
+  <text x="200" y="130" class="lbl">imports</text>
+
+  <path class="ln" d="M340,224 C320,250 330,255 350,278"/>
+  <path class="ln" d="M520,224 C470,250 430,258 420,278"/>
+  <path class="ln" d="M150,224 C220,255 270,265 295,295"/>
+  <text x="430" y="252" class="lbl">import PrismaModule</text>
+</svg>
+</div>
+
+<p>Why bother:</p>
+<ul>
+<li><strong>Organization</strong> — each feature's code lives together, so the project scales without becoming a tangle.</li>
+<li><strong>Encapsulation</strong> — a module hides its internals by default; it only exposes what it chooses to (more in §3). This is what keeps a big app maintainable.</li>
+<li><strong>Reusability</strong> — a well-defined module (e.g. <code>PrismaModule</code>) can be imported by many features and shared.</li>
+</ul>
+<blockquote>
+<p><strong>Mental model:</strong> a module is a "box" around a feature. The box has a clear inside (its own controllers/providers) and a small, deliberate "doorway" (its <code>imports</code> and <code>exports</code>) for talking to other boxes.</p>
+</blockquote>
+<hr />
+<h2 id="2-the-four-module-properties-with-examples">2. The Four <code>@Module()</code> Properties — with examples</h2>
+<pre><code class="language-typescript">import { Module } from '@nestjs/common';
+import { TasksController } from './tasks.controller';
+import { TasksService } from './tasks.service';
+import { PrismaModule } from '../prisma/prisma.module';
+
+@Module({
+  imports: [PrismaModule],        // other modules whose exports this module needs
+  controllers: [TasksController], // request handlers belonging to this module
+  providers: [TasksService],      // injectables created &amp; owned by this module
+  exports: [TasksService],        // which of THIS module's providers other modules may use
+})
+export class TasksModule {}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>What it means</th>
+<th>Example use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong><code>controllers</code></strong></td>
+<td>Controllers Nest should instantiate and route to</td>
+<td><code>[TasksController]</code></td>
+</tr>
+<tr>
+<td><strong><code>providers</code></strong></td>
+<td>Injectables created and <strong>owned</strong> by this module (private by default)</td>
+<td><code>[TasksService]</code></td>
+</tr>
+<tr>
+<td><strong><code>imports</code></strong></td>
+<td>Other modules this one depends on — gives access to <em>their</em> exported providers</td>
+<td><code>[PrismaModule]</code></td>
+</tr>
+<tr>
+<td><strong><code>exports</code></strong></td>
+<td>Which of this module's providers are made <strong>public</strong> to importers</td>
+<td><code>[TasksService]</code></td>
+</tr>
+</tbody>
+</table>
+<p>The two that confuse beginners are <code>imports</code> and <code>exports</code> — they're the doorway, and §3 makes them concrete.</p>
+<hr />
+<h2 id="3-deep-dive-encapsulation-the-heart-of-modules">3. 🔬 Deep Dive — Encapsulation (the heart of modules)</h2>
+<p><strong>A provider is private to its module unless you <code>export</code> it.</strong> This is the single most important rule about modules.</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 330" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .t{font-size:12px;text-anchor:middle;font-weight:700;fill:#202124;}
+    .s{font-size:10px;text-anchor:middle;fill:#5f6368;}
+    .mono{font-family:SFMono-Regular,Consolas,monospace;font-size:10.5px;text-anchor:middle;}
+    .prov{fill:#fff;stroke:#5f6368;stroke-width:1.5;}
+    .exp{fill:#e6f4ea;stroke:#188038;stroke-width:2;}
+    .ln{stroke:#188038;stroke-width:1.8;fill:none;marker-end:url(#g);}
+    .blk{stroke:#d93025;stroke-width:1.8;fill:none;stroke-dasharray:4 3;marker-end:url(#r);}
+  </style>
+  <defs>
+    <marker id="g" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="r" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#d93025"/></marker>
+  </defs>
+  <text x="360" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">Encapsulation: a provider is private unless exported</text>
+
+  <!-- UsersModule box -->
+  <rect x="40" y="50" width="280" height="230" rx="12" fill="#eef3fc" stroke="#1a73e8" stroke-width="2"/>
+  <text x="180" y="72" class="t" fill="#1a73e8">UsersModule</text>
+  <rect class="exp" x="75" y="95" width="210" height="44" rx="7"/>
+  <text class="t" x="180" y="113">UsersService</text>
+  <text class="mono" x="180" y="130" fill="#188038">exports: [UsersService]</text>
+  <rect class="prov" x="75" y="160" width="210" height="44" rx="7"/>
+  <text class="t" x="180" y="178">PasswordHasher</text>
+  <text class="mono" x="180" y="195" fill="#5f6368">(not exported = private)</text>
+
+  <!-- AuthModule box -->
+  <rect x="400" y="50" width="280" height="230" rx="12" fill="#fef7e0" stroke="#f9ab00" stroke-width="2"/>
+  <text x="540" y="72" class="t" fill="#c08401">AuthModule</text>
+  <text x="540" y="100" class="mono" fill="#5f6368">imports: [UsersModule]</text>
+  <rect class="prov" x="435" y="120" width="210" height="44" rx="7"/>
+  <text class="t" x="540" y="144">AuthService</text>
+
+  <!-- allowed -->
+  <path class="ln" d="M285,117 C350,117 370,135 433,140"/>
+  <text x="360" y="120" class="s" fill="#188038">✓ can inject (exported)</text>
+  <!-- blocked -->
+  <path class="blk" d="M285,182 C350,210 380,200 433,158"/>
+  <text x="360" y="225" class="s" fill="#d93025">✗ cannot inject PasswordHasher (private)</text>
+</svg>
+</div>
+
+<p>Walk through the diagram:</p>
+<ul>
+<li><code>UsersModule</code> owns two providers: <code>UsersService</code> and <code>PasswordHasher</code>.</li>
+<li>It <strong>exports</strong> <code>UsersService</code> only.</li>
+<li><code>AuthModule</code> <strong>imports</strong> <code>UsersModule</code>. Therefore <code>AuthService</code> <strong>can inject <code>UsersService</code></strong> ✓ — but it <strong>cannot inject <code>PasswordHasher</code></strong> ✗, because that provider was never exported (it stays private to <code>UsersModule</code>).</li>
+</ul>
+<p>In code:</p>
+<pre><code class="language-typescript">// users.module.ts
+@Module({
+  providers: [UsersService, PasswordHasher],
+  exports: [UsersService],          // PasswordHasher stays private
+})
+export class UsersModule {}
+
+// auth.module.ts
+@Module({
+  imports: [UsersModule],           // gain access to UsersModule's EXPORTS
+  providers: [AuthService],
+})
+export class AuthModule {}
+
+// auth.service.ts — works, because UsersService is exported
+@Injectable()
+export class AuthService {
+  constructor(private readonly usersService: UsersService) {}
+}
+</code></pre>
+<p>If you try to inject <code>UsersService</code> in <code>AuthService</code> <strong>without</strong> importing <code>UsersModule</code> (or without <code>UsersModule</code> exporting it), Nest throws at startup:</p>
+<blockquote>
+<p><em>Nest can't resolve dependencies of the AuthService (?). Please make sure that the argument UsersService at index [0] is available in the AuthModule context.</em></p>
+</blockquote>
+<p>That error has two usual causes, and now you know both: <strong>(1)</strong> the owning module didn't <code>export</code> the provider, or <strong>(2)</strong> the consuming module didn't <code>import</code> the owning module.</p>
+<blockquote>
+<p><strong>Why encapsulation matters:</strong> it lets each feature expose a small, intentional public surface and hide its helpers. You can refactor a module's internals freely as long as its exports stay the same — exactly like a well-designed class with private methods.</p>
+</blockquote>
+<hr />
+<h2 id="4-feature-modules-the-everyday-pattern">4. Feature Modules — the everyday pattern</h2>
+<p>A <strong>feature module</strong> bundles everything for one domain area. You generate one with the CLI, which also wires it into <code>AppModule</code>:</p>
+<pre><code class="language-bash">nest g module tasks       # creates tasks.module.ts and imports it in AppModule
+nest g controller tasks   # adds TasksController to TasksModule
+nest g service tasks      # adds TasksService to TasksModule
+</code></pre>
+<p>Result — <code>AppModule</code> just <em>imports</em> the feature, staying clean:</p>
+<pre><code class="language-typescript">@Module({
+  imports: [TasksModule, UsersModule, AuthModule],   // compose features
+})
+export class AppModule {}
+</code></pre>
+<blockquote>
+<p><strong>Best practice:</strong> keep <code>AppModule</code> thin — mostly a list of imported feature modules plus app-wide config. Real logic lives in feature modules.</p>
+</blockquote>
+<hr />
+<h2 id="5-shared-modules-reuse-one-provider-everywhere">5. Shared Modules — reuse one provider everywhere</h2>
+<p>Because exported providers are <strong>singletons shared across importers</strong>, a module is the natural way to share a resource. The classic example is a <code>PrismaModule</code> wrapping the database connection:</p>
+<pre><code class="language-typescript">// prisma.module.ts
+@Module({
+  providers: [PrismaService],
+  exports: [PrismaService],     // make it available to any module that imports this
+})
+export class PrismaModule {}
+</code></pre>
+<p>Now <code>TasksModule</code>, <code>UsersModule</code>, etc. each <code>imports: [PrismaModule]</code> and inject <code>PrismaService</code>. All of them get the <strong>same single instance</strong> — one connection pool, shared. (You'll do exactly this in Lesson 6.)</p>
+<blockquote>
+<p>A module can also <strong>re-export</strong> a module it imports (<code>exports: [PrismaModule]</code>), passing its capabilities further up the chain.</p>
+</blockquote>
+<hr />
+<h2 id="6-global-modules-skip-repetitive-imports">6. Global Modules — skip repetitive imports</h2>
+<p>If a module is needed almost everywhere (config, logging, database), importing it in every feature is tedious. Mark it <strong><code>@Global()</code></strong> and its exports become available app-wide without importing it each time:</p>
+<pre><code class="language-typescript">import { Global, Module } from '@nestjs/common';
+
+@Global()
+@Module({
+  providers: [PrismaService],
+  exports: [PrismaService],
+})
+export class PrismaModule {}
+</code></pre>
+<p>Now any provider in any module can inject <code>PrismaService</code> without listing <code>PrismaModule</code> in its <code>imports</code>.</p>
+<blockquote>
+<p><strong>Use sparingly.</strong> Global modules trade explicitness for convenience — overusing them hides dependencies and makes the app harder to reason about. Reserve <code>@Global()</code> for truly cross-cutting things (config, DB). You still register the global module <strong>once</strong>, typically in <code>AppModule</code>.</p>
+</blockquote>
+<hr />
+<h2 id="7-deep-dive-dynamic-modules-configurable-modules">7. 🔬 Deep Dive — Dynamic Modules (configurable modules)</h2>
+<p>Sometimes a module needs <strong>configuration</strong> when it's imported — e.g. a <code>ConfigModule</code> told which <code>.env</code> file to read, or a database module given a connection URL. A <strong>dynamic module</strong> is a module that exposes a static method returning its configuration at import time.</p>
+<p>You've already used these, even if you didn't notice — <code>ConfigModule.forRoot()</code> and <code>JwtModule.register({...})</code> are dynamic modules:</p>
+<pre><code class="language-typescript">@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),       // forRoot/register = dynamic module call
+    JwtModule.register({ secret: process.env.JWT_SECRET, signOptions: { expiresIn: '1h' } }),
+  ],
+})
+export class AppModule {}
+</code></pre>
+<p>A bare <code>imports: [SomeModule]</code> imports a <em>static</em> module as-is. A call like <code>SomeModule.forRoot(options)</code> returns a <strong><code>DynamicModule</code></strong> — the same module <em>plus</em> providers built from your <code>options</code>. Here's the shape of one you'd write:</p>
+<pre><code class="language-typescript">@Module({})
+export class ConfigModule {
+  static forRoot(options: { folder: string }): DynamicModule {
+    return {
+      module: ConfigModule,
+      providers: [{ provide: 'CONFIG_OPTIONS', useValue: options }, ConfigService],
+      exports: [ConfigService],
+    };
+  }
+}
+</code></pre>
+<p>Naming convention you'll see: <strong><code>forRoot()</code></strong> (configure once, app-wide), <strong><code>forFeature()</code></strong> (per-feature config), <strong><code>register()</code></strong> (general). You'll mostly <em>consume</em> dynamic modules from libraries rather than write your own early on — but recognizing <code>forRoot</code>/<code>register</code> as "a module being configured" is the key takeaway.</p>
+<hr />
+<h2 id="8-your-exercise-before-lesson-5">8. Your Exercise (before Lesson 5)</h2>
+<p>In your <code>task-manager</code> project:</p>
+<ol>
+<li>If you haven't already, generate <code>nest g module tasks</code> and make sure <code>TasksController</code> and <code>TasksService</code> are listed in <code>TasksModule</code>.</li>
+<li>Confirm <code>AppModule</code> now simply <code>imports: [TasksModule]</code> (and no longer declares the tasks controller/service directly).</li>
+<li><strong>Feel encapsulation:</strong> generate a second feature — <code>nest g module users</code>, <code>nest g service users</code>. In <code>UsersService</code> add a method <code>findById(id)</code>. Now try to inject <code>UsersService</code> into <code>TasksService</code> and call it.
+   - First <em>without</em> exporting/importing → observe the "can't resolve dependencies" error.
+   - Then <strong><code>exports: [UsersService]</code></strong> in <code>UsersModule</code> and <strong><code>imports: [UsersModule]</code></strong> in <code>TasksModule</code> → it works.</li>
+<li><em>Bonus:</em> make a tiny <code>LoggerModule</code> with a <code>LoggerService</code>, mark it <code>@Global()</code>, export the service, and inject it in both <code>TasksService</code> and <code>UsersService</code> <strong>without</strong> importing <code>LoggerModule</code> in either — see global scope in action.</li>
+</ol>
+<hr />
+<h2 id="9-recap">9. Recap</h2>
+<ul>
+<li>A <strong>module</strong> (<code>@Module()</code>) groups a feature's controllers and providers; an app is a <strong>tree of modules</strong> rooted at <code>AppModule</code>.</li>
+<li>The four properties: <strong><code>controllers</code></strong>, <strong><code>providers</code></strong> (owned, private by default), <strong><code>imports</code></strong> (depend on other modules), <strong><code>exports</code></strong> (make your providers public).</li>
+<li><strong>Encapsulation is the core rule:</strong> a provider is private unless <code>export</code>ed; to use it elsewhere, the consumer must <code>import</code> the owning module.</li>
+<li>Patterns: <strong>feature modules</strong> (organize by domain), <strong>shared modules</strong> (export a provider to reuse one singleton), <strong>global modules</strong> (<code>@Global()</code> for cross-cutting concerns), and <strong>dynamic modules</strong> (<code>forRoot</code>/<code>register</code> to configure a module at import).</li>
+<li>Keep <code>AppModule</code> thin — mostly a list of imported feature modules.</li>
+</ul>
+<blockquote>
+<p><strong>Next:</strong> Lesson 5 — DTOs, Validation &amp; Pipes. We'll shape and validate incoming request data so your endpoints reject bad input automatically. Ask me <em>"explain Lesson 5"</em> when ready.</p>
+</blockquote>
+</body></html>

@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 5 — DTOs, Validation & Pipes</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+</style></head><body>
+<h1 id="lesson-5-dtos-validation-pipes">Lesson 5 — DTOs, Validation &amp; Pipes</h1>
+<p><em>Module 2 · Day 3 · ~2 hrs · Verified against NestJS v11 (June 2026)</em></p>
+<blockquote>
+<p><strong>Goal:</strong> stop trusting incoming data. You'll define the <strong>shape</strong> of request bodies with DTOs, <strong>validate</strong> them declaratively with <code>class-validator</code>, and have NestJS <strong>automatically reject</strong> bad input with a 400 — before your controller ever runs. You'll also understand pipes (the mechanism behind it) and auto-transformation.</p>
+</blockquote>
+<hr />
+<h2 id="1-the-problem-never-trust-the-client">1. The Problem — never trust the client</h2>
+<p>In Lesson 2 your <code>create</code> handler took <code>@Body() body: { title: string }</code>. But that type is a <strong>compile-time lie</strong> — at runtime the client can send anything:</p>
+<pre><code class="language-jsonc">POST /tasks
+{ &quot;title&quot;: 123, &quot;isAdmin&quot;: true }     // wrong type + an extra field you never wanted
+</code></pre>
+<p>TypeScript types vanish at runtime, so nothing stops this. Without validation you get corrupt data, security holes (mass-assignment of fields like <code>isAdmin</code>), and crashes deep in your logic. The fix is to validate <strong>at the boundary</strong> — the moment data arrives.</p>
+<hr />
+<h2 id="2-dtos-describing-the-shape-of-data">2. DTOs — describing the shape of data</h2>
+<p>A <strong>DTO (Data Transfer Object)</strong> is a class that describes the structure of data moving in or out of your API. For input, it defines exactly which fields a request may contain and their types.</p>
+<pre><code class="language-typescript">// dto/create-task.dto.ts
+export class CreateTaskDto {
+  title: string;
+  description?: string;
+}
+</code></pre>
+<p>Why a <strong>class</strong>, not an interface? Because interfaces disappear at runtime, but a class <strong>survives</strong> — and validation decorators attach to it. DTOs are the foundation everything else builds on.</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 240" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .t{font-size:12px;text-anchor:middle;font-weight:700;fill:#202124;}
+    .s{font-size:10px;text-anchor:middle;fill:#5f6368;}
+    .mono{font-family:SFMono-Regular,Consolas,monospace;font-size:10px;}
+    .b{stroke-width:2;rx:8;}
+  </style>
+  <text x="360" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">whitelist &amp; forbidNonWhitelisted in action</text>
+
+  <rect class="b" x="40" y="55" width="220" height="120" fill="#f1f3f4" stroke="#5f6368"/>
+  <text class="t" x="150" y="76">incoming body</text>
+  <text class="mono" x="150" y="100" text-anchor="middle" fill="#202124">{</text>
+  <text class="mono" x="150" y="116" text-anchor="middle" fill="#188038">  title: "Buy milk",</text>
+  <text class="mono" x="150" y="132" text-anchor="middle" fill="#d93025">  isAdmin: true   ✗</text>
+  <text class="mono" x="150" y="148" text-anchor="middle" fill="#202124">}</text>
+  <text class="s" x="150" y="168">extra field not in DTO</text>
+
+  <rect class="b" x="300" y="80" width="120" height="70" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text class="t" x="360" y="108">ValidationPipe</text>
+  <text class="s" x="360" y="126">whitelist: true</text>
+
+  <rect class="b" x="460" y="40" width="240" height="60" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="580" y="62">whitelist → strips isAdmin</text>
+  <text class="s" x="580" y="80">controller gets { title } only</text>
+
+  <rect class="b" x="460" y="120" width="240" height="60" fill="#fce8e6" stroke="#d93025"/>
+  <text class="t" x="580" y="142">forbidNonWhitelisted → 400</text>
+  <text class="s" x="580" y="160">rejects with "property isAdmin should not exist"</text>
+
+  <line x1="260" y1="115" x2="298" y2="115" stroke="#5f6368" stroke-width="1.8"/>
+  <line x1="420" y1="100" x2="458" y2="75" stroke="#188038" stroke-width="1.8"/>
+  <line x1="420" y1="130" x2="458" y2="150" stroke="#d93025" stroke-width="1.8"/>
+</svg>
+</div>
+
+<hr />
+<h2 id="3-adding-validation-rules-with-class-validator">3. Adding Validation Rules with <code>class-validator</code></h2>
+<p>Install the two libraries (the CLI projects don't include them by default):</p>
+<pre><code class="language-bash">npm install class-validator class-transformer
+</code></pre>
+<p>Now decorate each DTO field with the rules it must satisfy:</p>
+<pre><code class="language-typescript">import { IsString, IsNotEmpty, IsOptional, MaxLength, IsInt, Min } from 'class-validator';
+
+export class CreateTaskDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  title: string;
+
+  @IsOptional()          // field may be omitted
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  priority?: number;
+}
+</code></pre>
+<p>Common decorators you'll reach for:</p>
+<table>
+<thead>
+<tr>
+<th>Decorator</th>
+<th>Checks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>@IsString()</code> / <code>@IsInt()</code> / <code>@IsBoolean()</code></td>
+<td>type</td>
+</tr>
+<tr>
+<td><code>@IsNotEmpty()</code></td>
+<td>not empty / not missing</td>
+</tr>
+<tr>
+<td><code>@IsOptional()</code></td>
+<td>field may be absent (skips other checks if undefined)</td>
+</tr>
+<tr>
+<td><code>@IsEmail()</code></td>
+<td>valid email</td>
+</tr>
+<tr>
+<td><code>@MinLength(n)</code> / <code>@MaxLength(n)</code></td>
+<td>string length</td>
+</tr>
+<tr>
+<td><code>@Min(n)</code> / <code>@Max(n)</code></td>
+<td>numeric range</td>
+</tr>
+<tr>
+<td><code>@IsEnum(MyEnum)</code></td>
+<td>one of allowed values</td>
+</tr>
+<tr>
+<td><code>@IsUUID()</code> / <code>@IsDateString()</code></td>
+<td>format</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>The decorators are <em>declarative</em> — you describe <strong>what valid looks like</strong>, and the framework enforces it. No manual <code>if (!body.title) throw...</code> code.</p>
+</blockquote>
+<hr />
+<h2 id="4-turning-it-on-the-global-validationpipe">4. Turning It On — the global <code>ValidationPipe</code></h2>
+<p>Decorators alone do nothing until a <strong><code>ValidationPipe</code></strong> runs them. Enable it once, globally, in <code>main.ts</code>:</p>
+<pre><code class="language-typescript">import { ValidationPipe } from '@nestjs/common';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+
+  app.useGlobalPipes(new ValidationPipe({
+    whitelist: true,              // strip properties not in the DTO
+    forbidNonWhitelisted: true,   // OR reject the request if extra props are sent
+    transform: true,              // convert payloads into real DTO class instances + coerce types
+  }));
+
+  await app.listen(3000);
+}
+bootstrap();
+</code></pre>
+<p>Wire the DTO into your controller by <strong>typing the <code>@Body()</code></strong> with it:</p>
+<pre><code class="language-typescript">@Post()
+create(@Body() dto: CreateTaskDto) {     // ← typed with the DTO triggers validation
+  return this.tasksService.create(dto);
+}
+</code></pre>
+<p>Now invalid input is rejected automatically — your method only runs with clean, valid data.</p>
+<hr />
+<h2 id="5-deep-dive-what-actually-happens-on-each-request">5. 🔬 Deep Dive — what actually happens on each request</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 250" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .b{stroke-width:2;rx:8;}
+    .t{font-size:11px;text-anchor:middle;font-weight:600;fill:#202124;}
+    .s{font-size:9.5px;text-anchor:middle;fill:#5f6368;}
+    .ln{stroke:#5f6368;stroke-width:1.8;fill:none;marker-end:url(#a);}
+    .ok{stroke:#188038;}
+    .bad{stroke:#d93025;stroke-width:1.8;fill:none;marker-end:url(#r);}
+  </style>
+  <defs>
+    <marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker>
+    <marker id="r" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#d93025"/></marker>
+  </defs>
+  <text x="360" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#1a73e8">How ValidationPipe processes a request body</text>
+
+  <rect class="b" x="20" y="70" width="120" height="56" fill="#f1f3f4" stroke="#5f6368"/>
+  <text class="t" x="80" y="93">raw JSON</text><text class="s" x="80" y="110">{ title: "Buy" }</text>
+
+  <rect class="b" x="175" y="70" width="135" height="56" fill="#fef7e0" stroke="#f9ab00"/>
+  <text class="t" x="242" y="90">class-transformer</text><text class="s" x="242" y="108">JSON → DTO instance</text>
+
+  <rect class="b" x="345" y="70" width="135" height="56" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text class="t" x="412" y="90">class-validator</text><text class="s" x="412" y="108">checks @decorators</text>
+
+  <rect class="b" x="540" y="40" width="160" height="50" fill="#e6f4ea" stroke="#188038"/>
+  <text class="t" x="620" y="62">valid → controller</text><text class="s" x="620" y="79">typed DTO passed in</text>
+
+  <rect class="b" x="540" y="135" width="160" height="50" fill="#fce8e6" stroke="#d93025"/>
+  <text class="t" x="620" y="157">invalid → 400</text><text class="s" x="620" y="174">Bad Request, auto reply</text>
+
+  <path class="ln" d="M140,98 H173"/>
+  <path class="ln" d="M310,98 H343"/>
+  <path class="ln ok" d="M480,90 C510,80 510,68 538,66" stroke="#188038"/>
+  <path class="bad" d="M480,106 C510,120 510,150 538,158"/>
+</svg>
+</div>
+
+<p>Step by step, when a body hits a DTO-typed parameter:</p>
+<ol>
+<li><strong><code>class-transformer</code></strong> converts the raw JSON object into an <strong>instance of your DTO class</strong> (this is why DTOs must be classes). With <code>transform: true</code> it also <strong>coerces types</strong> — e.g. a route/query value <code>"5"</code> becomes the number <code>5</code> if the DTO field is typed <code>number</code>.</li>
+<li><strong><code>class-validator</code></strong> runs every decorator on that instance and collects any failures.</li>
+<li><strong>If valid</strong> → the typed DTO instance is passed into your controller method.</li>
+<li><strong>If invalid</strong> → the pipe throws a <code>BadRequestException</code>, and Nest returns <strong>HTTP 400</strong> with a JSON list of what failed — your controller is <strong>never called</strong>.</li>
+</ol>
+<p>A typical 400 response:</p>
+<pre><code class="language-json">{
+  &quot;statusCode&quot;: 400,
+  &quot;message&quot;: [&quot;title must be a string&quot;, &quot;title should not be empty&quot;],
+  &quot;error&quot;: &quot;Bad Request&quot;
+}
+</code></pre>
+<h3 id="the-three-options-that-matter-most">The three options that matter most</h3>
+<ul>
+<li><strong><code>whitelist: true</code></strong> — silently <strong>strips</strong> any field not declared in the DTO. Sending <code>{ title, isAdmin }</code> → only <code>{ title }</code> reaches you. Protects against <em>mass-assignment</em> attacks.</li>
+<li><strong><code>forbidNonWhitelisted: true</code></strong> — instead of stripping, <strong>rejects</strong> the request with 400 if it carries unknown fields. Stricter; good for public APIs.</li>
+<li><strong><code>transform: true</code></strong> — returns real class instances (so methods/getters work) and <strong>type-coerces</strong> primitives. Without it you get plain objects and string-typed params.</li>
+</ul>
+<blockquote>
+<p><strong>Recommended baseline:</strong> <code>{ whitelist: true, forbidNonWhitelisted: true, transform: true }</code> — the standard "secure input contract" for a real API.</p>
+</blockquote>
+<hr />
+<h2 id="6-what-a-pipe-is-the-mechanism">6. What a Pipe Is (the mechanism)</h2>
+<p>A <strong>pipe</strong> is a class that runs <strong>just before</strong> your handler, to <strong>transform</strong> or <strong>validate</strong> the arguments heading into it. <code>ValidationPipe</code> is the built-in one you'll use 95% of the time; Nest also ships small transform pipes:</p>
+<pre><code class="language-typescript">import { ParseIntPipe } from '@nestjs/common';
+
+@Get(':id')
+findOne(@Param('id', ParseIntPipe) id: number) {   // converts &quot;42&quot; → 42, or 400 if not a number
+  return this.tasksService.findOne(id);
+}
+</code></pre>
+<p>This solves the Lesson 2 note that route params are always strings — <code>ParseIntPipe</code> turns <code>id</code> into a real number (and rejects non-numeric input with a clean 400). Pipes sit in the request pipeline right before the controller method (recall the pipeline from Lesson 1: <em>guards → interceptors → pipes → handler</em>).</p>
+<blockquote>
+<p>You can apply a pipe at three levels: a single <strong>parameter</strong> (<code>@Param('id', ParseIntPipe)</code>), a whole <strong>handler/controller</strong> (<code>@UsePipes(...)</code>), or <strong>globally</strong> (<code>app.useGlobalPipes(...)</code>). Validation is almost always global.</p>
+</blockquote>
+<hr />
+<h2 id="7-real-world-patterns">7. Real-World Patterns</h2>
+<p><strong>Reusing DTOs for updates with <code>PartialType</code>.</strong> An update usually allows the same fields as create, but all optional. Don't duplicate — derive it:</p>
+<pre><code class="language-typescript">import { PartialType } from '@nestjs/mapped-types';   // npm i @nestjs/mapped-types
+import { CreateTaskDto } from './create-task.dto';
+
+export class UpdateTaskDto extends PartialType(CreateTaskDto) {}
+// every field of CreateTaskDto, now optional — validations still apply when present
+</code></pre>
+<p><strong>Validating nested objects.</strong> For a DTO containing another DTO, add <code>@ValidateNested()</code> + <code>@Type()</code>:</p>
+<pre><code class="language-typescript">import { ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class CreateOrderDto {
+  @ValidateNested({ each: true })
+  @Type(() =&gt; OrderItemDto)        // tells class-transformer the array's element type
+  items: OrderItemDto[];
+}
+</code></pre>
+<p><strong>Validating query params too.</strong> Type a <code>@Query()</code> with a DTO (e.g. a <code>PaginationDto</code> with <code>@IsInt() @Min(1) page</code>) and <code>transform: true</code> will coerce <code>?page=2</code> into a number and validate it — same machinery as bodies.</p>
+<hr />
+<h2 id="8-your-exercise-before-lesson-6">8. Your Exercise (before Lesson 6)</h2>
+<p>In your <code>task-manager</code> project:</p>
+<ol>
+<li><code>npm install class-validator class-transformer @nestjs/mapped-types</code>.</li>
+<li>Enable the global <code>ValidationPipe</code> in <code>main.ts</code> with <code>{ whitelist: true, forbidNonWhitelisted: true, transform: true }</code>.</li>
+<li>Create <code>CreateTaskDto</code> with <code>@IsString() @IsNotEmpty() @MaxLength(120) title</code> and an optional <code>description</code>.</li>
+<li>Create <code>UpdateTaskDto extends PartialType(CreateTaskDto)</code>.</li>
+<li>Type your <code>create</code>/<code>update</code> handlers with these DTOs.</li>
+<li>Test the rejections:
+   - <code>POST /tasks</code> with <code>{ "title": "" }</code> → expect <strong>400</strong> with "title should not be empty".
+   - <code>POST /tasks</code> with <code>{ "title": "ok", "hacker": true }</code> → expect <strong>400</strong> ("property hacker should not exist").
+   - <code>POST /tasks</code> with a valid <code>{ "title": "Buy milk" }</code> → succeeds.</li>
+<li>Add <code>@Param('id', ParseIntPipe)</code> to <code>findOne</code> and confirm <code>GET /tasks/abc</code> returns 400.</li>
+</ol>
+<hr />
+<h2 id="9-recap">9. Recap</h2>
+<ul>
+<li>Never trust client input — validate at the boundary.</li>
+<li>A <strong>DTO</strong> is a <strong>class</strong> describing the allowed shape of data; it must be a class so validation decorators and transformation can attach.</li>
+<li><strong><code>class-validator</code></strong> decorators (<code>@IsString</code>, <code>@IsNotEmpty</code>, …) declare the rules; <strong><code>ValidationPipe</code></strong> enforces them and auto-returns <strong>400</strong> on failure.</li>
+<li>Key options: <strong><code>whitelist</code></strong> (strip unknown fields), <strong><code>forbidNonWhitelisted</code></strong> (reject them), <strong><code>transform</code></strong> (real DTO instances + type coercion). Use all three.</li>
+<li>A <strong>pipe</strong> transforms/validates arguments before the handler; <code>ParseIntPipe</code> and friends handle simple conversions.</li>
+<li>Reuse with <strong><code>PartialType</code></strong> for updates; validate nested objects with <code>@ValidateNested()</code> + <code>@Type()</code>.</li>
+</ul>
+<blockquote>
+<p><strong>Next:</strong> Lesson 6 — Prisma Setup &amp; Your First Schema. Time to swap the in-memory array for a real PostgreSQL database — and your SQL knowledge starts paying off directly. Ask me <em>"explain Lesson 6"</em> when ready.</p>
+</blockquote>
+</body></html>
