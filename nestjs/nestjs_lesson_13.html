@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 13 — Config &amp; Environment</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn { border-left:4px solid #e8710a; background:#fff8f1; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip  { border-left:4px solid #188038; background:#f0faf4; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+</style></head><body>
+
+<h1>Lesson 13 — Config &amp; Environment</h1>
+<p><em>Module 4 · Day 11 · ~2–2.5 hrs · Verified against NestJS v11 + @nestjs/config v3 (June 2026)</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> replace every raw <code>process.env.SOMETHING</code> call in the codebase with a typed, validated, injected configuration system. When the app starts with a missing or malformed environment variable, it will fail <em>immediately with a clear error</em> instead of silently crashing later at runtime.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. The Problem with Raw <code>process.env</code></h2>
+
+<p>Right now your app reads environment variables in at least three places: <code>prisma.service.ts</code>, <code>jwt.strategy.ts</code>, and <code>auth.module.ts</code>. Each access is a naked string that could be <code>undefined</code> — and you only find out at runtime, often under load in production.</p>
+
+<!-- DIAGRAM 1: scattered process.env problem -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 235" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#c62828">The Problem — process.env scattered everywhere, no validation</text>
+
+  <!-- Files -->
+  <rect x="20"  y="40" width="200" height="55" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="120" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">prisma.service.ts</text>
+  <text x="120" y="79" text-anchor="middle" font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">process.env.DATABASE_URL</text>
+
+  <rect x="280" y="40" width="200" height="55" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="380" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">jwt.strategy.ts</text>
+  <text x="380" y="79" text-anchor="middle" font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">process.env.JWT_SECRET</text>
+
+  <rect x="540" y="40" width="200" height="55" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="640" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">auth.module.ts</text>
+  <text x="640" y="79" text-anchor="middle" font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">process.env.JWT_EXPIRES_IN</text>
+
+  <!-- Problems -->
+  <rect x="20"  y="120" width="720" height="100" rx="8" fill="#fff3f2" stroke="#c62828" stroke-width="1.5"/>
+  <text x="380" y="142" text-anchor="middle" font-size="12" font-weight="700" fill="#c62828">Problems with this approach</text>
+  <text x="40"  y="162" font-size="11" fill="#202124">❌  No type safety — process.env always returns <tspan font-family="SFMono-Regular,Consolas,monospace">string | undefined</tspan>, never a number or boolean</text>
+  <text x="40"  y="180" font-size="11" fill="#202124">❌  No validation — missing JWT_SECRET silently becomes <tspan font-family="SFMono-Regular,Consolas,monospace">undefined</tspan>, app starts and crashes later</text>
+  <text x="40"  y="198" font-size="11" fill="#202124">❌  No central registry — config is scattered, hard to audit what env vars the app needs</text>
+  <text x="40"  y="216" font-size="11" fill="#202124">❌  No defaults — every access needs its own fallback logic</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>2. Install <code>@nestjs/config</code></h2>
+
+<pre><code class="language-bash">npm install @nestjs/config joi
+</code></pre>
+
+<table>
+<thead><tr><th>Package</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>@nestjs/config</code></td><td>Loads <code>.env</code>, provides <code>ConfigModule</code> + <code>ConfigService</code>, supports namespaced config</td></tr>
+<tr><td><code>joi</code></td><td>Schema validation library — validates the shape and types of env vars at startup</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>3. <code>ConfigModule.forRoot()</code> — The Foundation</h2>
+
+<p>Register <code>ConfigModule</code> once in <code>AppModule</code>. Everything else in the app can then inject <code>ConfigService</code>.</p>
+
+<pre><code class="language-typescript">// src/app.module.ts
+import { Module }       from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal:   true,    // no need to import ConfigModule in every feature module
+      envFilePath: '.env', // default — loads .env from project root
+    }),
+    // ... other modules
+  ],
+})
+export class AppModule {}
+</code></pre>
+
+<p>With <code>isGlobal: true</code>, any service or guard in any module can inject <code>ConfigService</code> without importing <code>ConfigModule</code> again.</p>
+
+<!-- DIAGRAM 2: ConfigModule flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 195" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="arrg" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">ConfigModule — loads, validates, then makes values available everywhere</text>
+
+  <!-- .env file -->
+  <rect x="20" y="50" width="130" height="115" rx="6" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="85" y="70" text-anchor="middle" font-size="11" font-weight="700" fill="#5f6368">.env file</text>
+  <text x="30" y="90"  font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">DATABASE_URL=…</text>
+  <text x="30" y="106" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">JWT_SECRET=…</text>
+  <text x="30" y="122" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">JWT_EXPIRES_IN=7d</text>
+  <text x="30" y="138" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">PORT=3000</text>
+
+  <!-- ConfigModule -->
+  <rect x="210" y="45" width="170" height="125" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="295" y="68" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">ConfigModule</text>
+  <text x="295" y="88" text-anchor="middle" font-size="10" fill="#202124">① parse .env</text>
+  <text x="295" y="105" text-anchor="middle" font-size="10" fill="#202124">② run Joi validation</text>
+  <text x="295" y="122" text-anchor="middle" font-size="10" fill="#202124">③ merge with process.env</text>
+  <text x="295" y="139" text-anchor="middle" font-size="10" fill="#202124">④ register ConfigService</text>
+  <text x="295" y="156" text-anchor="middle" font-size="9" fill="#c62828">⚡ fails fast if invalid</text>
+
+  <!-- ConfigService -->
+  <rect x="450" y="50" width="155" height="50" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="528" y="72" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">ConfigService</text>
+  <text x="528" y="90" text-anchor="middle" font-size="10" fill="#5f6368">injectable DI token</text>
+
+  <!-- consumers -->
+  <rect x="450" y="120" width="155" height="50" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="528" y="140" text-anchor="middle" font-size="11" fill="#202124">Any service, guard,</text>
+  <text x="528" y="157" text-anchor="middle" font-size="11" fill="#202124">strategy, module</text>
+
+  <rect x="640" y="80" width="100" height="30" rx="6" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.2"/>
+  <text x="690" y="100" text-anchor="middle" font-size="10" fill="#5f6368">get('JWT_SECRET')</text>
+
+  <!-- arrows -->
+  <path d="M150,107 H208" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+  <path d="M380,90 H448" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#arrg)"/>
+  <path d="M528,100 L528,118" stroke="#f9ab00" stroke-width="1.3" fill="none" marker-end="url(#arr)"/>
+  <path d="M605,145 L638,95" stroke="#5f6368" stroke-width="1.3" fill="none" marker-end="url(#arr)"/>
+</svg>
+</div>
+
+<hr />
+
+<h2>4. <code>ConfigService</code> — Reading Values with Types</h2>
+
+<p><code>ConfigService.get()</code> reads a key from the loaded environment. Pass a TypeScript generic to get a typed return value.</p>
+
+<pre><code class="language-typescript">import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+
+@Injectable()
+export class SomeService {
+  constructor(private readonly config: ConfigService) {}
+
+  doSomething() {
+    const secret  = this.config.get&lt;string&gt;('JWT_SECRET');    // string | undefined
+    const port    = this.config.get&lt;number&gt;('PORT');          // number | undefined
+    const isProd  = this.config.get&lt;boolean&gt;('IS_PRODUCTION');
+
+    // Safe non-null assertion (use after validation ensures it exists)
+    const secret2 = this.config.getOrThrow&lt;string&gt;('JWT_SECRET');  // throws if missing
+  }
+}
+</code></pre>
+
+<blockquote>
+<p><strong><code>get()</code> vs <code>getOrThrow()</code>.</strong> Use <code>get()</code> when a value has a reasonable default. Use <code>getOrThrow()</code> for required values — it throws <code>InternalServerErrorException</code> if the key is missing, which is better than silently getting <code>undefined</code>. In practice, if you validate at startup (Section 6), every required value is guaranteed to exist and you can use <code>get()</code> confidently.</p>
+</blockquote>
+
+<hr />
+
+<h2>5. Namespaced Config with <code>registerAs</code></h2>
+
+<p>Flat keys like <code>'JWT_SECRET'</code> work but don't scale. <code>registerAs</code> lets you group related variables into a typed namespace — a factory function that returns a config object.</p>
+
+<pre><code class="language-typescript">// src/config/database.config.ts
+import { registerAs } from '@nestjs/config';
+
+export default registerAs('database', () => ({
+  url:             process.env.DATABASE_URL!,
+  // Add other DB-related vars here
+}));
+
+// src/config/jwt.config.ts
+import { registerAs } from '@nestjs/config';
+
+export default registerAs('jwt', () => ({
+  secret:    process.env.JWT_SECRET!,
+  expiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
+}));
+
+// src/config/app.config.ts
+import { registerAs } from '@nestjs/config';
+
+export default registerAs('app', () => ({
+  port:        parseInt(process.env.PORT ?? '3000', 10),
+  nodeEnv:     process.env.NODE_ENV ?? 'development',
+  isProduction: process.env.NODE_ENV === 'production',
+}));
+</code></pre>
+
+<p>Register all config factories in <code>AppModule</code>:</p>
+<pre><code class="language-typescript">// src/app.module.ts
+import { ConfigModule }   from '@nestjs/config';
+import databaseConfig     from './config/database.config';
+import jwtConfig          from './config/jwt.config';
+import appConfig          from './config/app.config';
+
+ConfigModule.forRoot({
+  isGlobal: true,
+  load: [databaseConfig, jwtConfig, appConfig],   // ← register all namespaced configs
+})
+</code></pre>
+
+<!-- DIAGRAM 3: namespaced config structure -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 210" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Namespaced config — organised by concern</text>
+
+  <!-- Namespace boxes -->
+  <rect x="20"  y="40" width="210" height="145" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="125" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">database</text>
+  <text x="36"  y="84"  font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">url: "postgresql://…"</text>
+  <text x="125" y="175" text-anchor="middle" font-size="9" fill="#5f6368">get('database.url')</text>
+
+  <rect x="275" y="40" width="210" height="145" rx="8" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="380" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="#f9ab00">jwt</text>
+  <text x="291" y="84"  font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">secret: "abc123…"</text>
+  <text x="291" y="101" font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">expiresIn: "7d"</text>
+  <text x="380" y="175" text-anchor="middle" font-size="9" fill="#5f6368">get('jwt.secret')</text>
+
+  <rect x="530" y="40" width="210" height="145" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="635" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="#188038">app</text>
+  <text x="546" y="84"  font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">port: 3000</text>
+  <text x="546" y="101" font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">nodeEnv: "development"</text>
+  <text x="546" y="118" font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">isProduction: false</text>
+  <text x="635" y="175" text-anchor="middle" font-size="9" fill="#5f6368">get('app.port')</text>
+</svg>
+</div>
+
+<p>Reading namespaced values uses dot notation:</p>
+<pre><code class="language-typescript">// Flat key
+this.config.get&lt;string&gt;('JWT_SECRET')
+
+// Namespaced key — cleaner and grouped
+this.config.get&lt;string&gt;('jwt.secret')
+this.config.get&lt;number&gt;('app.port')
+this.config.get&lt;string&gt;('database.url')
+</code></pre>
+
+<hr />
+
+<h2>6. Validating Environment Variables with Joi</h2>
+
+<p>This is the most important part. Define a Joi schema that describes every required env var — its type, constraints, and whether it's required or has a default. <code>ConfigModule</code> runs this validation <strong>before the app starts</strong>.</p>
+
+<pre><code class="language-typescript">// src/config/env.validation.ts
+import * as Joi from 'joi';
+
+export const envValidationSchema = Joi.object({
+  // Database
+  DATABASE_URL: Joi.string().uri().required(),
+
+  // JWT
+  JWT_SECRET: Joi.string().min(16).required(),
+  JWT_EXPIRES_IN: Joi.string().default('7d'),
+
+  // App
+  PORT:     Joi.number().integer().min(1).max(65535).default(3000),
+  NODE_ENV: Joi.string()
+    .valid('development', 'test', 'production')
+    .default('development'),
+});
+</code></pre>
+
+<p>Pass it to <code>ConfigModule.forRoot()</code>:</p>
+<pre><code class="language-typescript">ConfigModule.forRoot({
+  isGlobal:         true,
+  load:             [databaseConfig, jwtConfig, appConfig],
+  validationSchema: envValidationSchema,
+  validationOptions: {
+    abortEarly: false,   // report ALL invalid vars at once, not just the first
+    allowUnknown: true,  // allow extra vars not in the schema (e.g. PATH, HOME)
+  },
+})
+</code></pre>
+
+<!-- DIAGRAM 4: validation flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a3" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a4" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="a5" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Startup validation — fail fast before the app handles any request</text>
+
+  <rect x="20" y="50" width="130" height="120" rx="6" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="85" y="70" text-anchor="middle" font-size="11" font-weight="700" fill="#5f6368">npm start</text>
+  <text x="85" y="90" text-anchor="middle" font-size="10" fill="#5f6368">loads .env</text>
+
+  <rect x="210" y="45" width="180" height="130" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="300" y="68" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">Joi validation</text>
+  <text x="300" y="88" text-anchor="middle" font-size="10" fill="#202124">DATABASE_URL: required ✓</text>
+  <text x="300" y="104" text-anchor="middle" font-size="10" fill="#202124">JWT_SECRET: min 16 chars ✓</text>
+  <text x="300" y="120" text-anchor="middle" font-size="10" fill="#202124">PORT: integer, default 3000 ✓</text>
+  <text x="300" y="152" text-anchor="middle" font-size="9" fill="#5f6368">runs synchronously at bootstrap</text>
+
+  <!-- valid path -->
+  <rect x="470" y="45" width="150" height="55" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="545" y="68" text-anchor="middle" font-size="11" fill="#188038">Valid ✓</text>
+  <text x="545" y="86" text-anchor="middle" font-size="10" fill="#5f6368">App starts normally</text>
+
+  <!-- invalid path -->
+  <rect x="470" y="125" width="270" height="55" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="605" y="148" text-anchor="middle" font-size="11" fill="#c62828">Invalid ✗ — process exits</text>
+  <text x="605" y="166" text-anchor="middle" font-size="10" fill="#c62828">"JWT_SECRET" must be at least 16 chars</text>
+
+  <path d="M150,110 H208" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a3)"/>
+  <path d="M390,80  L468,72"  stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#a5)"/>
+  <path d="M390,140 L468,152" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#a4)"/>
+  <text x="430" y="70" font-size="9" fill="#188038">pass</text>
+  <text x="430" y="152" font-size="9" fill="#c62828">fail</text>
+</svg>
+</div>
+
+<p>A real startup failure looks like this in the terminal — clear and actionable before any request is served:</p>
+<pre><code class="language-bash">Error: Config validation error:
+  "JWT_SECRET" is required
+  "DATABASE_URL" must be a valid uri
+</code></pre>
+
+<hr />
+
+<h2>7. Updating PrismaService to Use ConfigService</h2>
+
+<pre><code class="language-typescript">// src/prisma.service.ts
+import { Injectable, OnModuleInit } from '@nestjs/common';
+import { ConfigService }            from '@nestjs/config';
+import { PrismaClient }             from './generated/prisma/client';
+import { PrismaPg }                 from '@prisma/adapter-pg';
+
+@Injectable()
+export class PrismaService extends PrismaClient implements OnModuleInit {
+  constructor(private readonly config: ConfigService) {
+    const adapter = new PrismaPg({
+      connectionString: config.getOrThrow&lt;string&gt;('database.url'),
+      // ↑ reads from the 'database' namespace, key 'url'
+      // throws immediately if missing — no silent undefined
+    });
+    super({ adapter });
+  }
+
+  async onModuleInit() {
+    await this.$connect();
+  }
+}
+</code></pre>
+
+<blockquote>
+<p><strong>Why <code>getOrThrow</code> here?</strong> <code>PrismaService</code> is constructed at module initialisation, before any requests arrive. If <code>DATABASE_URL</code> is missing, we want a loud error right at startup — not a cryptic <code>TypeError: Cannot read properties of undefined</code> somewhere in a request handler.</p>
+</blockquote>
+
+<hr />
+
+<h2>8. Updating <code>AuthModule</code> and <code>JwtStrategy</code></h2>
+
+<p>Instead of <code>process.env.JWT_SECRET</code> in two places, config flows through <code>ConfigService</code> everywhere.</p>
+
+<h3>AuthModule — dynamic JwtModule registration</h3>
+
+<pre><code class="language-typescript">// src/auth/auth.module.ts
+import { Module }         from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { JwtModule }      from '@nestjs/jwt';
+import { PassportModule } from '@nestjs/passport';
+import { UsersModule }    from '../users/users.module';
+import { AuthService }    from './auth.service';
+import { AuthController } from './auth.controller';
+import { LocalStrategy }  from './strategies/local.strategy';
+import { JwtStrategy }    from './strategies/jwt.strategy';
+
+@Module({
+  imports: [
+    UsersModule,
+    PassportModule,
+    ConfigModule,                          // needed so ConfigService is available here
+    JwtModule.registerAsync({              // ← registerAsync reads config at runtime
+      imports:    [ConfigModule],
+      inject:     [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        secret:      config.getOrThrow&lt;string&gt;('jwt.secret'),
+        signOptions: { expiresIn: config.get&lt;string&gt;('jwt.expiresIn', '7d') },
+      }),
+    }),
+  ],
+  controllers: [AuthController],
+  providers:   [AuthService, LocalStrategy, JwtStrategy],
+  exports:     [JwtModule],
+})
+export class AuthModule {}
+</code></pre>
+
+<h3>JwtStrategy — inject ConfigService</h3>
+
+<pre><code class="language-typescript">// src/auth/strategies/jwt.strategy.ts
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConfigService }  from '@nestjs/config';
+import { PassportStrategy } from '@nestjs/passport';
+import { ExtractJwt, Strategy } from 'passport-jwt';
+import { UsersService }   from '../../users/users.service';
+
+@Injectable()
+export class JwtStrategy extends PassportStrategy(Strategy) {
+  constructor(
+    config: ConfigService,
+    private readonly usersService: UsersService,
+  ) {
+    super({
+      jwtFromRequest:   ExtractJwt.fromAuthHeaderAsBearerToken(),
+      ignoreExpiration: false,
+      secretOrKey:      config.getOrThrow&lt;string&gt;('jwt.secret'),
+      // ↑ no more process.env.JWT_SECRET — consistent with everywhere else
+    });
+  }
+
+  async validate(payload: { sub: number; email: string }) {
+    const user = await this.usersService.findById(payload.sub);
+    if (!user) throw new UnauthorizedException();
+    return { id: user.id, email: user.email, role: user.role };
+  }
+}
+</code></pre>
+
+<hr />
+
+<h2>9. Updating <code>main.ts</code> — Reading Port from Config</h2>
+
+<pre><code class="language-typescript">// src/main.ts
+import { NestFactory }           from '@nestjs/core';
+import { AppModule }             from './app.module';
+import { ConfigService }         from '@nestjs/config';
+import { ValidationPipe }        from '@nestjs/common';
+import { HttpExceptionFilter }   from './common/filters/http-exception.filter';
+import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
+import { AllExceptionsFilter }   from './common/filters/all-exceptions.filter';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+
+  // Get ConfigService from the DI container
+  const config = app.get(ConfigService);
+  const port   = config.get&lt;number&gt;('app.port', 3000);
+
+  // Global pipes
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+
+  // Global filters (Lesson 10)
+  app.useGlobalFilters(
+    new PrismaExceptionFilter(),
+    new HttpExceptionFilter(),
+    new AllExceptionsFilter(),
+  );
+
+  await app.listen(port);
+  console.log(`Application running on http://localhost:${port}`);
+}
+bootstrap();
+</code></pre>
+
+<hr />
+
+<h2>10. 🔬 <code>registerAs</code> Deep Dive — How Namespacing Works</h2>
+
+<p><code>registerAs(namespace, factory)</code> creates a <strong>config factory token</strong>. When you call <code>config.get('jwt.secret')</code>, NestJS looks up the factory registered under the namespace <code>'jwt'</code>, calls it, and retrieves <code>secret</code> from the returned object. You can also inject the entire namespace object directly using the factory token:</p>
+
+<pre><code class="language-typescript">import { Inject, Injectable } from '@nestjs/common';
+import { ConfigType }         from '@nestjs/config';
+import jwtConfig              from '../config/jwt.config';
+
+@Injectable()
+export class SomeService {
+  constructor(
+    // Inject the entire jwt config object — fully typed!
+    @Inject(jwtConfig.KEY)
+    private readonly jwt: ConfigType&lt;typeof jwtConfig&gt;,
+  ) {}
+
+  getSecret() {
+    return this.jwt.secret;      // TypeScript knows this is a string
+    // vs config.get('jwt.secret') — which is string | undefined
+  }
+}
+</code></pre>
+
+<!-- DIAGRAM 5: registerAs token injection -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 195" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a6" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Two ways to access namespaced config</text>
+
+  <!-- Method A -->
+  <rect x="20" y="40" width="340" height="135" rx="8" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="190" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="#e8710a">A — ConfigService.get() (dot notation)</text>
+  <text x="36"  y="84"  font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">config.get&lt;string&gt;('jwt.secret')</text>
+  <text x="36"  y="102" font-size="10.5" fill="#202124">• Returns <tspan font-family="SFMono-Regular,Consolas,monospace">string | undefined</tspan></text>
+  <text x="36"  y="118" font-size="10.5" fill="#202124">• Simple to use anywhere</text>
+  <text x="36"  y="134" font-size="10.5" fill="#202124">• Loose type — cast required</text>
+  <text x="190" y="162" text-anchor="middle" font-size="10" fill="#5f6368">Good for: quick reads, single values</text>
+
+  <!-- Method B -->
+  <rect x="400" y="40" width="340" height="135" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="570" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="#188038">B — @Inject(config.KEY) (typed token)</text>
+  <text x="416" y="84"  font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">@Inject(jwtConfig.KEY)</text>
+  <text x="416" y="100" font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">private jwt: ConfigType&lt;typeof jwtConfig&gt;</text>
+  <text x="416" y="118" font-size="10.5" fill="#202124">• Fully typed — <tspan font-family="SFMono-Regular,Consolas,monospace">jwt.secret</tspan> is <tspan font-family="SFMono-Regular,Consolas,monospace">string</tspan></text>
+  <text x="416" y="134" font-size="10.5" fill="#202124">• Autocomplete on all keys</text>
+  <text x="570" y="162" text-anchor="middle" font-size="10" fill="#5f6368">Good for: services heavily using one namespace</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>11. Multiple <code>.env</code> Files — Development vs Production</h2>
+
+<p>You often want different values per environment. <code>ConfigModule</code> supports multiple env files with a priority order (first file wins for a given key):</p>
+
+<pre><code class="language-typescript">ConfigModule.forRoot({
+  isGlobal: true,
+  envFilePath: [
+    `.env.${process.env.NODE_ENV}`,  // e.g. .env.development or .env.production
+    '.env',                          // fallback for shared values
+  ],
+  load: [databaseConfig, jwtConfig, appConfig],
+  validationSchema: envValidationSchema,
+})
+</code></pre>
+
+<pre><code class="language-bash"># .env                          — shared, committed to git (no secrets)
+NODE_ENV=development
+PORT=3000
+JWT_EXPIRES_IN=7d
+
+# .env.development              — local overrides, NOT committed
+DATABASE_URL=postgresql://postgres:password@localhost:5432/taskmanager_dev
+JWT_SECRET=dev-secret-at-least-16-chars
+
+# .env.production               — production values, managed by platform secrets
+DATABASE_URL=postgresql://prod-user:prod-pass@prod-host:5432/taskmanager
+JWT_SECRET=super-long-random-production-secret-from-vault
+</code></pre>
+
+<div class="warn">
+<p>⚠️ <strong><code>.gitignore</code> is critical.</strong> Add all <code>.env*</code> files that contain real secrets to <code>.gitignore</code>. Only commit a <code>.env.example</code> file with placeholder values to document what vars the app needs:</p>
+<pre><code class="language-bash"># .gitignore
+.env
+.env.development
+.env.production
+.env.test
+
+# .env.example  ← commit this
+DATABASE_URL=postgresql://user:password@localhost:5432/mydb
+JWT_SECRET=change-me-to-at-least-16-random-characters
+JWT_EXPIRES_IN=7d
+PORT=3000
+NODE_ENV=development</code></pre>
+</div>
+
+<hr />
+
+<h2>12. 🔬 Using Config in the <code>PrismaModule</code></h2>
+
+<p>If you have a dedicated <code>PrismaModule</code> (which you should for cleanliness), here's how to make it work with <code>ConfigService</code>:</p>
+
+<pre><code class="language-typescript">// src/prisma/prisma.module.ts
+import { Global, Module } from '@nestjs/common';
+import { ConfigModule }   from '@nestjs/config';
+import { PrismaService }  from './prisma.service';
+
+@Global()
+@Module({
+  imports:   [ConfigModule],    // make ConfigService available inside this module
+  providers: [PrismaService],
+  exports:   [PrismaService],
+})
+export class PrismaModule {}
+</code></pre>
+
+<pre><code class="language-typescript">// src/prisma/prisma.service.ts
+import { Injectable, OnModuleInit } from '@nestjs/common';
+import { ConfigService }            from '@nestjs/config';
+import { PrismaClient }             from '../generated/prisma/client';
+import { PrismaPg }                 from '@prisma/adapter-pg';
+
+@Injectable()
+export class PrismaService extends PrismaClient implements OnModuleInit {
+  constructor(config: ConfigService) {
+    const connectionString = config.getOrThrow&lt;string&gt;('database.url');
+    super({ adapter: new PrismaPg({ connectionString }) });
+  }
+
+  async onModuleInit() { await this.$connect(); }
+}
+</code></pre>
+
+<hr />
+
+<h2>13. Complete File Structure After This Lesson</h2>
+
+<pre><code class="language-bash">src/
+├── config/
+│   ├── app.config.ts           # registerAs('app', …)
+│   ├── database.config.ts      # registerAs('database', …)
+│   ├── jwt.config.ts           # registerAs('jwt', …)
+│   └── env.validation.ts       # Joi schema
+├── prisma/
+│   ├── prisma.module.ts
+│   └── prisma.service.ts       # uses ConfigService
+├── auth/
+│   ├── auth.module.ts          # JwtModule.registerAsync(…)
+│   └── strategies/
+│       └── jwt.strategy.ts     # uses ConfigService
+└── main.ts                     # reads PORT from ConfigService
+</code></pre>
+
+<!-- DIAGRAM 6: full config wiring -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 225" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a7" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Config flows through the whole app — one validated source of truth</text>
+
+  <!-- .env -->
+  <rect x="20" y="50" width="120" height="145" rx="6" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="80" y="72" text-anchor="middle" font-size="11" font-weight="700" fill="#5f6368">.env</text>
+  <text x="30" y="92"  font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">DATABASE_URL</text>
+  <text x="30" y="108" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">JWT_SECRET</text>
+  <text x="30" y="124" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">JWT_EXPIRES_IN</text>
+  <text x="30" y="140" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">PORT</text>
+  <text x="30" y="156" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">NODE_ENV</text>
+
+  <!-- ConfigModule -->
+  <rect x="195" y="65" width="150" height="115" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="270" y="87" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">ConfigModule</text>
+  <text x="270" y="105" text-anchor="middle" font-size="10" fill="#202124">+ Joi validation</text>
+  <text x="270" y="121" text-anchor="middle" font-size="10" fill="#202124">+ registerAs factories</text>
+  <text x="270" y="137" text-anchor="middle" font-size="10" fill="#202124">→ ConfigService</text>
+  <text x="270" y="168" text-anchor="middle" font-size="9" fill="#5f6368">isGlobal: true</text>
+
+  <!-- Consumers -->
+  <rect x="415" y="45" width="150" height="45" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="490" y="72" text-anchor="middle" font-size="11" fill="#188038">PrismaService</text>
+
+  <rect x="415" y="105" width="150" height="45" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="490" y="132" text-anchor="middle" font-size="11" fill="#202124">JwtModule / JwtStrategy</text>
+
+  <rect x="415" y="165" width="150" height="45" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="490" y="192" text-anchor="middle" font-size="11" fill="#1a73e8">main.ts (PORT)</text>
+
+  <!-- arrows -->
+  <path d="M140,122 H193" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a7)"/>
+  <path d="M345,85  H413" stroke="#5f6368" stroke-width="1.3" fill="none" marker-end="url(#a7)"/>
+  <path d="M345,122 H413" stroke="#5f6368" stroke-width="1.3" fill="none" marker-end="url(#a7)"/>
+  <path d="M345,160 H413" stroke="#5f6368" stroke-width="1.3" fill="none" marker-end="url(#a7)"/>
+
+  <text x="610" y="65" font-size="10" fill="#5f6368">config.get('database.url')</text>
+  <text x="610" y="128" font-size="10" fill="#5f6368">config.get('jwt.secret')</text>
+  <text x="610" y="188" font-size="10" fill="#5f6368">config.get('app.port')</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>14. Quick Reference — Common Joi Rules</h2>
+
+<table>
+<thead><tr><th>Joi rule</th><th>What it validates</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td><code>Joi.string().required()</code></td><td>Non-empty string, must exist</td><td><code>JWT_SECRET</code></td></tr>
+<tr><td><code>Joi.string().min(16)</code></td><td>String at least 16 chars long</td><td><code>JWT_SECRET</code> length</td></tr>
+<tr><td><code>Joi.string().uri()</code></td><td>Valid URI format</td><td><code>DATABASE_URL</code></td></tr>
+<tr><td><code>Joi.number().integer().min(1).max(65535)</code></td><td>Valid port number</td><td><code>PORT</code></td></tr>
+<tr><td><code>Joi.string().valid('dev','prod','test')</code></td><td>One of an allowlist</td><td><code>NODE_ENV</code></td></tr>
+<tr><td><code>Joi.string().default('7d')</code></td><td>Optional with fallback</td><td><code>JWT_EXPIRES_IN</code></td></tr>
+<tr><td><code>Joi.boolean()</code></td><td>Boolean (truthy strings work too)</td><td><code>ENABLE_CORS</code></td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>15. Your Exercise (before Lesson 14)</h2>
+
+<ol>
+  <li>Install <code>@nestjs/config</code> and <code>joi</code>.</li>
+  <li>Create the three config factory files: <code>app.config.ts</code>, <code>database.config.ts</code>, <code>jwt.config.ts</code>.</li>
+  <li>Create <code>env.validation.ts</code> with a Joi schema covering all required env vars.</li>
+  <li>Update <code>AppModule</code> to use <code>ConfigModule.forRoot()</code> with <code>isGlobal: true</code>, all three factories, and the validation schema.</li>
+  <li>Update <code>PrismaService</code> to inject <code>ConfigService</code> and read <code>'database.url'</code>.</li>
+  <li>Update <code>AuthModule</code> to use <code>JwtModule.registerAsync()</code> with <code>ConfigService</code>.</li>
+  <li>Update <code>JwtStrategy</code> to inject <code>ConfigService</code> and read <code>'jwt.secret'</code>.</li>
+  <li>Update <code>main.ts</code> to read <code>PORT</code> from <code>ConfigService</code>.</li>
+  <li>Test the validation: temporarily remove <code>JWT_SECRET</code> from <code>.env</code>, start the app, and confirm it refuses to start with a clear error message.</li>
+  <li>Create a <code>.env.example</code> file and add it to git. Add the real <code>.env</code> to <code>.gitignore</code>.</li>
+  <li><em>Bonus:</em> use <code>@Inject(jwtConfig.KEY)</code> with <code>ConfigType</code> in <code>JwtStrategy</code> instead of <code>ConfigService.get()</code> and notice the improved type safety.</li>
+</ol>
+
+<hr />
+
+<h2>16. Recap</h2>
+
+<ul>
+  <li>Raw <code>process.env</code> gives you <code>string | undefined</code> with no validation and no central registry — use <code>@nestjs/config</code> instead.</li>
+  <li><code>ConfigModule.forRoot({ isGlobal: true })</code> loads <code>.env</code>, validates it, and makes <code>ConfigService</code> available everywhere in the app.</li>
+  <li><strong>Joi <code>validationSchema</code></strong> runs at startup — the app refuses to start if required vars are missing or malformed. No more silent <code>undefined</code> in production.</li>
+  <li><strong><code>registerAs(namespace, factory)</code></strong> groups related vars (all JWT vars under <code>'jwt'</code>, all DB vars under <code>'database'</code>). Access with dot notation: <code>config.get('jwt.secret')</code>.</li>
+  <li><strong><code>@Inject(config.KEY)</code> + <code>ConfigType</code></strong> gives fully-typed access to a whole namespace — no casting, full autocomplete.</li>
+  <li><strong><code>JwtModule.registerAsync()</code></strong> is how you use <code>ConfigService</code> inside a module's <code>imports</code> array — the factory receives <code>ConfigService</code> by injection.</li>
+  <li>Use <code>.env.example</code> (committed) to document required vars. Never commit real <code>.env</code> files.</li>
+</ul>
+
+<blockquote>
+<p><strong>Next:</strong> Lesson 14 — Testing. Your app has real business logic, auth, and a database. Lesson 14 covers unit testing services (mocking Prisma), integration testing controllers with <code>supertest</code>, and end-to-end testing the full HTTP stack — so you can refactor with confidence. Ask me <em>"explain Lesson 14"</em> when ready.</p>
+</blockquote>
+
+</body></html>

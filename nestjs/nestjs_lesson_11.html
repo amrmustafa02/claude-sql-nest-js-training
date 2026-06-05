@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 11 — JWT Authentication ⭐</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn { border-left:4px solid #e8710a; background:#fff8f1; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip  { border-left:4px solid #188038; background:#f0faf4; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+</style></head><body>
+
+<h1>Lesson 11 — JWT Authentication ⭐</h1>
+<p><em>Module 4 · Day 10 · ~3–3.5 hrs · Verified against NestJS v11 + Prisma 7 + @nestjs/jwt v10 (June 2026)</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> replace the hardcoded <code>userId = 1</code> with real authentication. Users will register with an email + password, log in to receive a JWT, and include that token on every request. A guard will verify the token and inject the real user identity — no more fake IDs anywhere in the codebase.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. The Big Picture — How JWT Auth Works</h2>
+
+<p>JWT (JSON Web Token) auth has two separate flows that you need to understand before writing any code:</p>
+
+<!-- DIAGRAM 1: full JWT auth flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 340" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="arrg" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="arro" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#f9ab00"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Two flows: Registration/Login  ·  Protected Request</text>
+
+  <!-- ── FLOW A: Register / Login ── -->
+  <text x="30" y="50" font-size="11" font-weight="700" fill="#1a73e8">Flow A — Register or Login (gets a token)</text>
+
+  <rect x="20"  y="60" width="100" height="40" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="70"  y="85" text-anchor="middle" font-size="11" fill="#202124">Client</text>
+
+  <rect x="200" y="60" width="160" height="40" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="280" y="78" text-anchor="middle" font-size="11" fill="#202124">POST /auth/login</text>
+  <text x="280" y="93" text-anchor="middle" font-size="10" fill="#5f6368">&#123;email, password&#125;</text>
+
+  <rect x="440" y="60" width="170" height="40" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="525" y="78" text-anchor="middle" font-size="11" fill="#202124">AuthService</text>
+  <text x="525" y="93" text-anchor="middle" font-size="10" fill="#5f6368">bcrypt.compare → sign JWT</text>
+
+  <rect x="680" y="60" width="70" height="40" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="715" y="85" text-anchor="middle" font-size="11" fill="#c62828">DB</text>
+
+  <path d="M120,80 H198"  stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+  <path d="M360,80 H438"  stroke="#f9ab00" stroke-width="1.5" fill="none" marker-end="url(#arro)"/>
+  <path d="M610,80 H678"  stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#arrg)"/>
+
+  <!-- token response back -->
+  <path d="M440,90 C350,120 200,120 122,90" stroke="#188038" stroke-width="1.5" fill="none" stroke-dasharray="4 2" marker-end="url(#arrg)"/>
+  <text x="280" y="133" text-anchor="middle" font-size="10" fill="#188038">&#123; access_token: "eyJhb…" &#125;</text>
+
+  <!-- ── FLOW B: Protected Request ── -->
+  <text x="30" y="180" font-size="11" font-weight="700" fill="#9c27b0">Flow B — Every subsequent request (uses the token)</text>
+
+  <rect x="20"  y="190" width="100" height="50" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="70"  y="212" text-anchor="middle" font-size="11" fill="#202124">Client</text>
+  <text x="70"  y="228" text-anchor="middle" font-size="9" fill="#5f6368">Bearer token</text>
+
+  <rect x="180" y="190" width="140" height="50" rx="6" fill="#fce8e6" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="250" y="212" text-anchor="middle" font-size="11" fill="#9c27b0">JwtAuthGuard</text>
+  <text x="250" y="228" text-anchor="middle" font-size="10" fill="#5f6368">verify signature</text>
+  <text x="250" y="242" text-anchor="middle" font-size="10" fill="#5f6368">decode payload</text>
+
+  <rect x="380" y="190" width="140" height="50" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="450" y="212" text-anchor="middle" font-size="11" fill="#1a73e8">Controller</text>
+  <text x="450" y="228" text-anchor="middle" font-size="10" fill="#5f6368">@GetUser() injects</text>
+  <text x="450" y="242" text-anchor="middle" font-size="10" fill="#5f6368">real userId</text>
+
+  <rect x="580" y="190" width="140" height="50" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="650" y="212" text-anchor="middle" font-size="11" fill="#202124">Service</text>
+  <text x="650" y="228" text-anchor="middle" font-size="10" fill="#5f6368">queries scoped</text>
+  <text x="650" y="242" text-anchor="middle" font-size="10" fill="#5f6368">to real userId</text>
+
+  <path d="M120,215 H178" stroke="#1a73e8"  stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+  <path d="M320,215 H378" stroke="#9c27b0"  stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+  <path d="M520,215 H578" stroke="#f9ab00"  stroke-width="1.5" fill="none" marker-end="url(#arro)"/>
+
+  <!-- 401 path -->
+  <rect x="180" y="275" width="140" height="35" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5" stroke-dasharray="4 2"/>
+  <text x="250" y="297" text-anchor="middle" font-size="10" fill="#c62828">invalid/missing token → 401</text>
+  <path d="M250,240 L250,273" stroke="#c62828" stroke-width="1.3" fill="none" stroke-dasharray="3 2" marker-end="url(#arr)"/>
+
+  <text x="380" y="330" text-anchor="middle" font-size="10" fill="#5f6368">Token is never stored on the server — the signature proves it's authentic. No session table needed.</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>2. 🔬 What Is a JWT?</h2>
+
+<p>A JWT is a base64-encoded string with three dot-separated parts: <strong>Header</strong>, <strong>Payload</strong>, <strong>Signature</strong>.</p>
+
+<!-- DIAGRAM 2: JWT structure -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 230" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">JWT Structure — eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOjEsImVtYWlsIjoi…</text>
+
+  <!-- Header -->
+  <rect x="15" y="38" width="220" height="115" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="125" y="58" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">Header (red part)</text>
+  <text x="125" y="76" text-anchor="middle" font-size="10" fill="#c62828" font-family="SFMono-Regular,Consolas,monospace">eyJhbGciOiJIUzI1NiIs…</text>
+  <text x="30"  y="96" font-size="10" fill="#202124">Decoded:</text>
+  <text x="30"  y="112" font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">&#123; "alg": "HS256",</text>
+  <text x="30"  y="127" font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">  "typ": "JWT" &#125;</text>
+  <text x="125" y="145" text-anchor="middle" font-size="9" fill="#5f6368">algorithm used to sign</text>
+
+  <!-- Payload -->
+  <rect x="255" y="38" width="240" height="115" rx="8" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="375" y="58" text-anchor="middle" font-size="11" font-weight="700" fill="#f9ab00">Payload (purple part)</text>
+  <text x="375" y="76" text-anchor="middle" font-size="10" fill="#9c27b0" font-family="SFMono-Regular,Consolas,monospace">eyJzdWIiOjEsImVtYWlsIjoi…</text>
+  <text x="270" y="96" font-size="10" fill="#202124">Decoded:</text>
+  <text x="270" y="112" font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">&#123; "sub": 1,</text>
+  <text x="270" y="127" font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">  "email": "alice@…",</text>
+  <text x="270" y="142" font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">  "iat": 1717…, "exp": 1718… &#125;</text>
+  <text x="375" y="162" text-anchor="middle" font-size="9" fill="#5f6368">your data — readable by anyone</text>
+
+  <!-- Signature -->
+  <rect x="515" y="38" width="230" height="115" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="630" y="58" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">Signature (blue part)</text>
+  <text x="630" y="76" text-anchor="middle" font-size="10" fill="#1a73e8" font-family="SFMono-Regular,Consolas,monospace">SflKxwRJSMeKKF2QT4fw…</text>
+  <text x="530" y="96" font-size="10" fill="#202124">= HMACSHA256(</text>
+  <text x="530" y="112" font-size="10" fill="#202124">  base64(header) + "." +</text>
+  <text x="530" y="127" font-size="10" fill="#202124">  base64(payload),</text>
+  <text x="530" y="142" font-size="10" fill="#c62828" font-weight="600">  JWT_SECRET         )</text>
+  <text x="630" y="162" text-anchor="middle" font-size="9" fill="#5f6368">tamper-proof — only server can create</text>
+
+  <text x="380" y="192" text-anchor="middle" font-size="11" font-weight="700" fill="#202124">Key insight: the payload is NOT encrypted — anyone can read it. The signature is what makes it trustworthy.</text>
+  <text x="380" y="212" text-anchor="middle" font-size="10" fill="#e8710a" font-weight="600">⚠ Never put a password or sensitive secret in the payload.</text>
+</svg>
+</div>
+
+<p>When a request arrives, NestJS takes the token from the <code>Authorization: Bearer &lt;token&gt;</code> header, verifies the signature using your <code>JWT_SECRET</code>, and decodes the payload. If the signature is valid, the request is authenticated. <strong>No database lookup needed for each request</strong> — that's why JWTs are fast.</p>
+
+<hr />
+
+<h2>3. Install Dependencies</h2>
+
+<pre><code class="language-bash">npm install @nestjs/passport @nestjs/jwt passport passport-jwt passport-local bcryptjs
+npm install -D @types/passport-jwt @types/passport-local @types/bcryptjs
+</code></pre>
+
+<table>
+<thead><tr><th>Package</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>@nestjs/passport</code></td><td>NestJS wrapper around Passport.js — provides <code>AuthGuard</code>, <code>PassportStrategy</code></td></tr>
+<tr><td><code>@nestjs/jwt</code></td><td>NestJS wrapper around <code>jsonwebtoken</code> — provides <code>JwtService</code> (sign/verify)</td></tr>
+<tr><td><code>passport-local</code></td><td>Passport strategy that handles email/password login</td></tr>
+<tr><td><code>passport-jwt</code></td><td>Passport strategy that reads and verifies the JWT from the header</td></tr>
+<tr><td><code>bcryptjs</code></td><td>Password hashing (pure JS — no native build needed)</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>4. Hashing Passwords with bcrypt</h2>
+
+<p>Passwords must <strong>never</strong> be stored as plain text. <code>bcryptjs</code> runs a deliberately slow one-way hash so that even if the database is breached, raw passwords can't be recovered.</p>
+
+<pre><code class="language-typescript">import * as bcrypt from 'bcryptjs';
+
+// Hashing (registration) — slow by design
+const hash = await bcrypt.hash(plainPassword, 12);   // 12 = cost factor (rounds)
+// hash looks like: $2b$12$X9O3P…  (stored in DB)
+
+// Verifying (login) — returns true/false
+const isMatch = await bcrypt.compare(plainPassword, hashFromDb);
+</code></pre>
+
+<!-- DIAGRAM 3: bcrypt one-way flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 180" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a3" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="a4" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">bcrypt — registration vs login</text>
+
+  <!-- Registration -->
+  <rect x="20"  y="45" width="110" height="45" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="75"  y="73" text-anchor="middle" font-size="11" fill="#202124">"secret123"</text>
+
+  <rect x="175" y="45" width="130" height="45" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="240" y="63" text-anchor="middle" font-size="11" fill="#202124">bcrypt.hash()</text>
+  <text x="240" y="80" text-anchor="middle" font-size="10" fill="#5f6368">cost=12 · adds salt</text>
+
+  <rect x="355" y="45" width="200" height="45" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="455" y="63" text-anchor="middle" font-size="11" fill="#188038">$2b$12$X9O3Pf…</text>
+  <text x="455" y="80" text-anchor="middle" font-size="10" fill="#5f6368">stored in DB password column</text>
+
+  <path d="M130,67 H173"  stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+  <path d="M305,67 H353"  stroke="#f9ab00" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+  <text x="600" y="60" font-size="10" fill="#c62828" font-weight="600">⚠ one-way — cannot reverse</text>
+
+  <!-- Login -->
+  <rect x="20"  y="115" width="110" height="45" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="75"  y="143" text-anchor="middle" font-size="11" fill="#202124">"secret123"</text>
+
+  <rect x="175" y="115" width="130" height="45" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="240" y="133" text-anchor="middle" font-size="11" fill="#202124">bcrypt.compare(</text>
+  <text x="240" y="150" text-anchor="middle" font-size="10" fill="#5f6368">plain, hashFromDb)</text>
+
+  <rect x="355" y="115" width="200" height="45" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="455" y="143" text-anchor="middle" font-size="11" fill="#188038">true / false</text>
+
+  <path d="M130,137 H173"  stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+  <path d="M305,137 H353"  stroke="#f9ab00" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+  <text x="600" y="143" font-size="10" fill="#188038" font-weight="600">re-hashes and compares</text>
+</svg>
+</div>
+
+<div class="warn">
+<p>⚠️ <strong>Cost factor matters.</strong> A cost of <code>12</code> means bcrypt runs 2¹² = 4096 rounds of hashing. It takes ~200–300ms on a modern CPU — fast enough for real users, slow enough to make brute-force attacks impractical. Never use cost &lt; 10 in production.</p>
+</div>
+
+<hr />
+
+<h2>5. Project Structure for Auth</h2>
+
+<pre><code class="language-bash">nest g module  auth
+nest g service auth
+nest g controller auth
+</code></pre>
+
+<pre><code class="language-bash">src/
+├── auth/
+│   ├── auth.module.ts
+│   ├── auth.service.ts
+│   ├── auth.controller.ts
+│   ├── strategies/
+│   │   ├── local.strategy.ts      # validates email+password on login
+│   │   └── jwt.strategy.ts        # validates JWT on every protected route
+│   ├── guards/
+│   │   ├── local-auth.guard.ts    # triggers local strategy
+│   │   └── jwt-auth.guard.ts      # triggers JWT strategy
+│   └── decorators/
+│       └── get-user.decorator.ts  # @GetUser() — extracts user from request
+├── users/
+│   ├── users.module.ts
+│   └── users.service.ts
+</code></pre>
+
+<hr />
+
+<h2>6. Environment Variables — JWT Secret</h2>
+
+<p>Add to your <code>.env</code> file:</p>
+<pre><code class="language-ini">DATABASE_URL="postgresql://…"
+JWT_SECRET="change-me-to-something-long-and-random-in-production"
+JWT_EXPIRES_IN="7d"
+</code></pre>
+
+<div class="warn">
+<p>⚠️ <strong>Never commit your <code>JWT_SECRET</code> to git.</strong> Anyone who has it can forge valid tokens for any user. Use a random 32+ character string in production (e.g. from <code>openssl rand -hex 32</code>). <code>.env</code> must be in <code>.gitignore</code>.</p>
+</div>
+
+<hr />
+
+<h2>7. AuthService — Register &amp; Login</h2>
+
+<pre><code class="language-typescript">// src/auth/auth.service.ts
+import { Injectable, UnauthorizedException, ConflictException } from '@nestjs/common';
+import { JwtService }   from '@nestjs/jwt';
+import { UsersService } from '../users/users.service';
+import * as bcrypt      from 'bcryptjs';
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly jwtService:   JwtService,
+  ) {}
+
+  // ─── Registration ───────────────────────────────────────────────
+  async register(email: string, password: string, name?: string) {
+    const existing = await this.usersService.findByEmail(email);
+    if (existing) throw new ConflictException('Email already registered');
+
+    const hash = await bcrypt.hash(password, 12);    // NEVER store plain text
+    const user = await this.usersService.create(email, hash, name);
+
+    // Return the token immediately so the user is logged in after registering
+    return this.signToken(user.id, user.email);
+  }
+
+  // ─── Validate email + password (called by LocalStrategy) ────────
+  async validateUser(email: string, password: string) {
+    const user = await this.usersService.findByEmail(email);
+    if (!user) throw new UnauthorizedException('Invalid credentials');
+
+    const passwordMatch = await bcrypt.compare(password, user.password);
+    if (!passwordMatch) throw new UnauthorizedException('Invalid credentials');
+
+    // Return the user WITHOUT the password — Passport attaches this to req.user
+    const { password: _pw, ...safeUser } = user;
+    return safeUser;
+  }
+
+  // ─── Login — called AFTER validateUser succeeds ──────────────────
+  async login(user: { id: number; email: string }) {
+    return this.signToken(user.id, user.email);
+  }
+
+  // ─── Private helper ──────────────────────────────────────────────
+  private signToken(userId: number, email: string) {
+    const payload = { sub: userId, email };            // sub = "subject" = user id
+    return {
+      access_token: this.jwtService.sign(payload),     // signs with JWT_SECRET
+    };
+  }
+}
+</code></pre>
+
+<blockquote>
+<p><strong>Always return the same error message for both "user not found" and "wrong password".</strong> If you return different messages, an attacker can use the difference to enumerate valid email addresses. <code>"Invalid credentials"</code> for both is the correct practice.</p>
+</blockquote>
+
+<hr />
+
+<h2>8. Strategies — The Two Passport Strategies</h2>
+
+<p>A <strong>Passport strategy</strong> is a pluggable authentication mechanism. NestJS wraps Passport strategies in classes. You extend the strategy class and implement <code>validate()</code>.</p>
+
+<!-- DIAGRAM 4: local vs JWT strategy -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Two strategies — each handles a different authentication step</text>
+
+  <rect x="20" y="38" width="340" height="145" rx="8" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="190" y="60" text-anchor="middle" font-size="12" font-weight="700" fill="#e8710a">LocalStrategy</text>
+  <text x="36"  y="80"  font-size="11" fill="#202124">• Used on <tspan font-weight="700">POST /auth/login only</tspan></text>
+  <text x="36"  y="97"  font-size="11" fill="#202124">• Reads email+password from request body</text>
+  <text x="36"  y="114" font-size="11" fill="#202124">• Calls authService.validateUser()</text>
+  <text x="36"  y="131" font-size="11" fill="#202124">• On success: attaches user to req.user</text>
+  <text x="190" y="172" text-anchor="middle" font-size="10" fill="#5f6368" font-style="italic">Think of it as: "check the password once"</text>
+
+  <rect x="400" y="38" width="340" height="145" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="570" y="60" text-anchor="middle" font-size="12" font-weight="700" fill="#188038">JwtStrategy</text>
+  <text x="416" y="80"  font-size="11" fill="#202124">• Used on <tspan font-weight="700">every protected route</tspan></text>
+  <text x="416" y="97"  font-size="11" fill="#202124">• Reads JWT from Authorization header</text>
+  <text x="416" y="114" font-size="11" fill="#202124">• Verifies signature with JWT_SECRET</text>
+  <text x="416" y="131" font-size="11" fill="#202124">• On success: attaches decoded payload to req.user</text>
+  <text x="570" y="172" text-anchor="middle" font-size="10" fill="#5f6368" font-style="italic">Think of it as: "trust the token, no DB call"</text>
+</svg>
+</div>
+
+<h3>LocalStrategy</h3>
+<pre><code class="language-typescript">// src/auth/strategies/local.strategy.ts
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { PassportStrategy } from '@nestjs/passport';
+import { Strategy }         from 'passport-local';
+import { AuthService }      from '../auth.service';
+
+@Injectable()
+export class LocalStrategy extends PassportStrategy(Strategy) {
+  constructor(private readonly authService: AuthService) {
+    super({ usernameField: 'email' });   // tell passport-local to use 'email' not 'username'
+  }
+
+  // validate() is called automatically by Passport when the guard runs
+  async validate(email: string, password: string) {
+    const user = await this.authService.validateUser(email, password);
+    // validateUser throws UnauthorizedException on failure
+    // On success it returns the user object → Passport attaches it to req.user
+    return user;
+  }
+}
+</code></pre>
+
+<h3>JwtStrategy</h3>
+<pre><code class="language-typescript">// src/auth/strategies/jwt.strategy.ts
+import { Injectable } from '@nestjs/common';
+import { PassportStrategy } from '@nestjs/passport';
+import { ExtractJwt, Strategy } from 'passport-jwt';
+
+@Injectable()
+export class JwtStrategy extends PassportStrategy(Strategy) {
+  constructor() {
+    super({
+      jwtFromRequest:   ExtractJwt.fromAuthHeaderAsBearerToken(),
+      // ↑ reads the JWT from  Authorization: Bearer <token>
+      ignoreExpiration: false,              // reject expired tokens
+      secretOrKey:      process.env.JWT_SECRET!,
+    });
+  }
+
+  // Called after signature is verified — payload is the decoded JWT body
+  async validate(payload: { sub: number; email: string }) {
+    // Return whatever you want attached to req.user on every protected request
+    return { id: payload.sub, email: payload.email };
+  }
+}
+</code></pre>
+
+<blockquote>
+<p><strong>Why no DB call in JwtStrategy.validate()?</strong> The signature verification already proves the token was issued by your server. Hitting the database on every request would defeat the performance benefit of JWTs. The only reason to add a DB call here is if you need to support token revocation (blocklisting) — which is an advanced topic beyond this course.</p>
+</blockquote>
+
+<hr />
+
+<h2>9. Guards — Protecting Routes</h2>
+
+<p>A guard is a class that decides whether a request is allowed to continue. Each guard is tied to a strategy.</p>
+
+<pre><code class="language-typescript">// src/auth/guards/local-auth.guard.ts
+import { Injectable } from '@nestjs/common';
+import { AuthGuard }  from '@nestjs/passport';
+
+@Injectable()
+export class LocalAuthGuard extends AuthGuard('local') {}
+// That's it — it delegates everything to LocalStrategy
+
+// src/auth/guards/jwt-auth.guard.ts
+import { Injectable } from '@nestjs/common';
+import { AuthGuard }  from '@nestjs/passport';
+
+@Injectable()
+export class JwtAuthGuard extends AuthGuard('jwt') {}
+// Delegates to JwtStrategy
+</code></pre>
+
+<!-- DIAGRAM 5: guard pipeline -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a5" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a6" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="a7" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">JwtAuthGuard — what happens on every protected request</text>
+
+  <rect x="20"  y="50" width="110" height="50" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="75"  y="73" text-anchor="middle" font-size="11" fill="#202124">Request</text>
+  <text x="75"  y="90" text-anchor="middle" font-size="9"  fill="#5f6368">Bearer eyJ…</text>
+
+  <rect x="175" y="50" width="130" height="50" rx="6" fill="#fce8e6" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="240" y="68" text-anchor="middle" font-size="11" fill="#9c27b0">JwtAuthGuard</text>
+  <text x="240" y="83" text-anchor="middle" font-size="10" fill="#5f6368">calls JwtStrategy</text>
+  <text x="240" y="97" text-anchor="middle" font-size="10" fill="#5f6368">.validate(payload)</text>
+
+  <!-- valid path -->
+  <rect x="370" y="35" width="160" height="40" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="450" y="53" text-anchor="middle" font-size="11" fill="#188038">req.user set</text>
+  <text x="450" y="68" text-anchor="middle" font-size="10" fill="#5f6368">&#123;id:1, email:"…"&#125;</text>
+
+  <rect x="570" y="35" width="170" height="40" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="655" y="53" text-anchor="middle" font-size="11" fill="#1a73e8">Controller handler</text>
+  <text x="655" y="68" text-anchor="middle" font-size="10" fill="#5f6368">runs normally</text>
+
+  <!-- invalid path -->
+  <rect x="370" y="115" width="160" height="40" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="450" y="133" text-anchor="middle" font-size="11" fill="#c62828">Guard returns false</text>
+  <text x="450" y="150" text-anchor="middle" font-size="10" fill="#c62828">→ 401 Unauthorized</text>
+
+  <!-- arrows -->
+  <path d="M130,75 H173" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a5)"/>
+  <path d="M305,68 L368,55" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#a7)"/>
+  <text x="336" y="55" font-size="9" fill="#188038">valid</text>
+  <path d="M530,55 H568" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#a7)"/>
+  <path d="M305,82 L368,135" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#a6)"/>
+  <text x="318" y="125" font-size="9" fill="#c62828">invalid/expired</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>10. AuthController — Register &amp; Login Routes</h2>
+
+<pre><code class="language-typescript">// src/auth/auth.controller.ts
+import { Controller, Post, Body, UseGuards, Req } from '@nestjs/common';
+import { AuthService }    from './auth.service';
+import { LocalAuthGuard } from './guards/local-auth.guard';
+
+export class RegisterDto {
+  email:    string;
+  password: string;
+  name?:    string;
+}
+
+@Controller('auth')
+export class AuthController {
+  constructor(private readonly authService: AuthService) {}
+
+  // POST /auth/register
+  @Post('register')
+  register(@Body() dto: RegisterDto) {
+    return this.authService.register(dto.email, dto.password, dto.name);
+  }
+
+  // POST /auth/login
+  // @UseGuards(LocalAuthGuard) runs LocalStrategy.validate() first
+  // If validate() succeeds → req.user is populated → login() is called
+  // If validate() fails   → 401 is returned before login() is ever called
+  @Post('login')
+  @UseGuards(LocalAuthGuard)
+  login(@Req() req: any) {
+    return this.authService.login(req.user);    // req.user set by LocalStrategy
+  }
+}
+</code></pre>
+
+<hr />
+
+<h2>11. The <code>@GetUser()</code> Custom Decorator</h2>
+
+<p>Instead of writing <code>@Req() req: any</code> and then doing <code>req.user</code> everywhere, create a clean custom parameter decorator that extracts the user directly:</p>
+
+<pre><code class="language-typescript">// src/auth/decorators/get-user.decorator.ts
+import { createParamDecorator, ExecutionContext } from '@nestjs/common';
+
+export const GetUser = createParamDecorator(
+  (data: string | undefined, ctx: ExecutionContext) => {
+    const request = ctx.switchToHttp().getRequest();
+    const user    = request.user;                     // set by JwtStrategy.validate()
+    return data ? user?.[data] : user;                // @GetUser('id') or @GetUser()
+  },
+);
+</code></pre>
+
+<p>Now your controller can do this instead of <code>req.user.id</code>:</p>
+<pre><code class="language-typescript">@Get()
+findAll(@GetUser('id') userId: number, @Query('status') status?: string) {
+  return this.tasksService.findAllForUser(userId, status);
+  // userId is the real decoded JWT subject — no hardcoding
+}
+</code></pre>
+
+<hr />
+
+<h2>12. Protecting Routes — Using <code>JwtAuthGuard</code></h2>
+
+<p>Add <code>@UseGuards(JwtAuthGuard)</code> to any route or whole controller that requires authentication:</p>
+
+<pre><code class="language-typescript">// src/tasks/tasks.controller.ts
+import { Controller, Get, Post, Patch, Delete,
+         Param, Body, Query, ParseIntPipe, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard }  from '../auth/guards/jwt-auth.guard';
+import { GetUser }       from '../auth/decorators/get-user.decorator';
+import { TasksService }  from './tasks.service';
+import { CreateTaskDto } from './dto/create-task.dto';
+import { UpdateTaskDto } from './dto/update-task.dto';
+
+@Controller('tasks')
+@UseGuards(JwtAuthGuard)          // ← protects ALL routes in this controller
+export class TasksController {
+  constructor(private readonly tasksService: TasksService) {}
+
+  @Get()
+  findAll(
+    @GetUser('id') userId: number,          // ← real user from JWT — no more hardcoding!
+    @Query('status') status?: string,
+  ) {
+    return this.tasksService.findAllForUser(userId, status);
+  }
+
+  @Get(':id')
+  findOne(
+    @GetUser('id') userId: number,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.tasksService.findOne(userId, id);
+  }
+
+  @Post()
+  create(
+    @GetUser('id') userId: number,
+    @Body() dto: CreateTaskDto,
+  ) {
+    return this.tasksService.create(userId, dto);
+  }
+
+  @Patch(':id')
+  update(
+    @GetUser('id') userId: number,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateTaskDto,
+  ) {
+    return this.tasksService.update(userId, id, dto);
+  }
+
+  @Delete(':id')
+  remove(
+    @GetUser('id') userId: number,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.tasksService.remove(userId, id);
+  }
+}
+</code></pre>
+
+<hr />
+
+<h2>13. AuthModule — Wiring It All Together</h2>
+
+<pre><code class="language-typescript">// src/auth/auth.module.ts
+import { Module }        from '@nestjs/common';
+import { JwtModule }     from '@nestjs/jwt';
+import { PassportModule } from '@nestjs/passport';
+import { UsersModule }   from '../users/users.module';
+import { AuthService }   from './auth.service';
+import { AuthController } from './auth.controller';
+import { LocalStrategy } from './strategies/local.strategy';
+import { JwtStrategy }   from './strategies/jwt.strategy';
+
+@Module({
+  imports: [
+    UsersModule,                           // so AuthService can inject UsersService
+    PassportModule,
+    JwtModule.register({
+      secret:      process.env.JWT_SECRET,
+      signOptions: { expiresIn: process.env.JWT_EXPIRES_IN ?? '7d' },
+    }),
+  ],
+  controllers: [AuthController],
+  providers:   [AuthService, LocalStrategy, JwtStrategy],
+  exports:     [JwtModule],                // export so other modules can use JwtService
+})
+export class AuthModule {}
+</code></pre>
+
+<p>And make sure <code>UsersModule</code> exports <code>UsersService</code>:</p>
+<pre><code class="language-typescript">// src/users/users.module.ts
+@Module({
+  providers: [UsersService],
+  exports:   [UsersService],   // ← AuthModule can inject it
+})
+export class UsersModule {}
+</code></pre>
+
+<!-- DIAGRAM 6: module dependency graph -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 220" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a8" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Module dependency graph</text>
+
+  <rect x="290" y="40" width="180" height="50" rx="8" fill="#1a73e8" stroke="#1a73e8"/>
+  <text x="380" y="70" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">AppModule</text>
+
+  <rect x="80"  y="130" width="170" height="60" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="165" y="155" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">AuthModule</text>
+  <text x="165" y="174" text-anchor="middle" font-size="10" fill="#5f6368">AuthService, Strategies</text>
+
+  <rect x="300" y="130" width="160" height="60" rx="8" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="380" y="155" text-anchor="middle" font-size="12" font-weight="700" fill="#f9ab00">UsersModule</text>
+  <text x="380" y="174" text-anchor="middle" font-size="10" fill="#5f6368">exports UsersService</text>
+
+  <rect x="510" y="130" width="160" height="60" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="590" y="155" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">TasksModule</text>
+  <text x="590" y="174" text-anchor="middle" font-size="10" fill="#5f6368">imports AuthModule</text>
+
+  <rect x="210" y="130" width="70" height="60" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="245" y="158" text-anchor="middle" font-size="11" fill="#188038">JWT</text>
+  <text x="245" y="174" text-anchor="middle" font-size="11" fill="#188038">Module</text>
+
+  <!-- lines from AppModule -->
+  <path d="M340,90 L200,128" stroke="#5f6368" stroke-width="1.3" fill="none" marker-end="url(#a8)"/>
+  <path d="M380,90 L380,128" stroke="#5f6368" stroke-width="1.3" fill="none" marker-end="url(#a8)"/>
+  <path d="M420,90 L555,128" stroke="#5f6368" stroke-width="1.3" fill="none" marker-end="url(#a8)"/>
+
+  <!-- AuthModule imports UsersModule and JwtModule -->
+  <path d="M250,160 L298,160" stroke="#f9ab00" stroke-width="1.3" fill="none" stroke-dasharray="4 2" marker-end="url(#a8)"/>
+  <text x="272" y="153" text-anchor="middle" font-size="9" fill="#f9ab00">imports</text>
+  <path d="M165,130 L165,120 L245,120 L245,128" stroke="#188038" stroke-width="1.3" fill="none" stroke-dasharray="4 2" marker-end="url(#a8)"/>
+</svg>
+</div>
+
+<hr />
+
+<h2>14. 🔬 Deep Dive — The Full Request Lifecycle with Auth</h2>
+
+<p>Let's trace a complete protected request step by step: <code>GET /tasks</code> with a valid JWT.</p>
+
+<!-- DIAGRAM 7: full lifecycle -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 290" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a9" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">GET /tasks — step-by-step with JWT auth</text>
+
+  <!-- Steps as vertical flow -->
+  <rect x="60" y="40" width="640" height="38" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="80" y="54" font-size="11" font-weight="700" fill="#1a73e8">①</text>
+  <text x="100" y="54" font-size="11" fill="#202124">Request arrives: GET /tasks  with header  Authorization: Bearer eyJhbGci…</text>
+  <text x="100" y="70" font-size="10" fill="#5f6368">NestJS routes it to TasksController.findAll(). Before the handler runs, guards are checked.</text>
+
+  <rect x="60" y="90" width="640" height="38" rx="6" fill="#fce8e6" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="80" y="104" font-size="11" font-weight="700" fill="#9c27b0">②</text>
+  <text x="100" y="104" font-size="11" fill="#202124">JwtAuthGuard runs. It calls JwtStrategy.validate(). Passport extracts the token from the header.</text>
+  <text x="100" y="120" font-size="10" fill="#5f6368">Passport verifies the signature against JWT_SECRET. If invalid or expired → 401, stops here.</text>
+
+  <rect x="60" y="140" width="640" height="38" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="80" y="154" font-size="11" font-weight="700" fill="#188038">③</text>
+  <text x="100" y="154" font-size="11" fill="#202124">Signature is valid. JwtStrategy.validate() returns &#123; id: 1, email: "alice@…" &#125;.</text>
+  <text x="100" y="170" font-size="10" fill="#5f6368">Passport attaches this object to req.user. Guard returns true — request continues.</text>
+
+  <rect x="60" y="190" width="640" height="38" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="80" y="204" font-size="11" font-weight="700" fill="#f9ab00">④</text>
+  <text x="100" y="204" font-size="11" fill="#202124">Handler findAll(@GetUser('id') userId) runs. @GetUser reads req.user.id → userId = 1.</text>
+  <text x="100" y="220" font-size="10" fill="#5f6368">No hardcoded IDs. The real user's id comes straight from the verified token.</text>
+
+  <rect x="60" y="240" width="640" height="38" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="80" y="254" font-size="11" font-weight="700" fill="#1a73e8">⑤</text>
+  <text x="100" y="254" font-size="11" fill="#202124">TasksService.findAllForUser(1) queries DB: SELECT * FROM Task WHERE userId = 1.</text>
+  <text x="100" y="270" font-size="10" fill="#5f6368">Returns only Alice's tasks. 200 JSON response sent.</text>
+
+  <!-- connector lines -->
+  <path d="M380,78 L380,88"  stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a9)"/>
+  <path d="M380,128 L380,138" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a9)"/>
+  <path d="M380,178 L380,188" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a9)"/>
+  <path d="M380,228 L380,238" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a9)"/>
+</svg>
+</div>
+
+<hr />
+
+<h2>15. Testing the Auth Flow</h2>
+
+<h3>1 — Register</h3>
+<pre><code class="language-bash">curl -X POST http://localhost:3000/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"alice@example.com","password":"secret123","name":"Alice"}'
+
+# Response:
+# { "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9…" }
+</code></pre>
+
+<h3>2 — Login</h3>
+<pre><code class="language-bash">curl -X POST http://localhost:3000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"alice@example.com","password":"secret123"}'
+
+# Response:
+# { "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9…" }
+</code></pre>
+
+<h3>3 — Call a protected route</h3>
+<pre><code class="language-bash">TOKEN="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9…"
+
+# With token — should return Alice's tasks (200)
+curl http://localhost:3000/tasks \
+  -H "Authorization: Bearer $TOKEN"
+
+# Without token — should return 401
+curl http://localhost:3000/tasks
+</code></pre>
+
+<div class="tip">
+<p>💡 <strong>Use jwt.io to inspect your token.</strong> Open <a href="https://jwt.io" target="_blank">jwt.io</a> in a browser, paste your token, and see the decoded header and payload. Confirm <code>sub</code> is your user's id and <code>exp</code> is 7 days from now. This is the fastest way to debug JWT issues.</p>
+</div>
+
+<hr />
+
+<h2>16. Common Mistakes &amp; Fixes</h2>
+
+<table>
+<thead><tr><th>Problem</th><th>Symptom</th><th>Fix</th></tr></thead>
+<tbody>
+<tr><td>Wrong field name on login</td><td>401 even with correct credentials</td><td>Check <code>usernameField: 'email'</code> in LocalStrategy constructor</td></tr>
+<tr><td>JWT_SECRET not set</td><td>All tokens fail / app crashes</td><td>Ensure <code>.env</code> is loaded and <code>JWT_SECRET</code> is set</td></tr>
+<tr><td>Missing <code>Authorization:</code> header</td><td>401 "Unauthorized"</td><td>Header must be exactly <code>Authorization: Bearer &lt;token&gt;</code></td></tr>
+<tr><td><code>req.user</code> is undefined</td><td>TypeError in controller</td><td>Ensure <code>@UseGuards(JwtAuthGuard)</code> is on the route/controller</td></tr>
+<tr><td>Token valid but userId wrong</td><td>Wrong user's data returned</td><td>Check payload: <code>sub</code> must be <code>userId</code>, not email</td></tr>
+<tr><td>UsersModule not exported</td><td>Nest DI error on startup</td><td>Add <code>exports: [UsersService]</code> to <code>UsersModule</code></td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>17. Your Exercise (before Lesson 12)</h2>
+
+<ol>
+  <li>Install all packages and scaffold <code>AuthModule</code>, <code>AuthService</code>, <code>AuthController</code>.</li>
+  <li>Create <code>LocalStrategy</code> and <code>JwtStrategy</code> in <code>src/auth/strategies/</code>.</li>
+  <li>Create <code>LocalAuthGuard</code> and <code>JwtAuthGuard</code> in <code>src/auth/guards/</code>.</li>
+  <li>Create the <code>@GetUser()</code> decorator in <code>src/auth/decorators/</code>.</li>
+  <li>Implement <code>AuthService.register()</code> and <code>AuthService.login()</code>.</li>
+  <li>Wire up <code>AuthModule</code> (import <code>UsersModule</code>, <code>PassportModule</code>, <code>JwtModule.register(…)</code>).</li>
+  <li>Update <code>TasksController</code> to use <code>@UseGuards(JwtAuthGuard)</code> and <code>@GetUser('id')</code> — remove the hardcoded <code>CURRENT_USER_ID = 1</code>.</li>
+  <li>Test the full cycle:
+    <ul>
+      <li>Register → receive token.</li>
+      <li>Login → receive token.</li>
+      <li><code>GET /tasks</code> with token → 200 with your tasks.</li>
+      <li><code>GET /tasks</code> without token → 401.</li>
+      <li>Register two users and verify each only sees their own tasks.</li>
+    </ul>
+  </li>
+  <li><em>Bonus:</em> add <code>GET /auth/me</code> — a protected route that returns the current user's profile (use <code>@GetUser()</code> to get the full user object, then fetch from DB).</li>
+  <li><em>Bonus:</em> try modifying the token payload manually (e.g. change <code>sub</code> to another user id) — verify the guard rejects the tampered token with a 401.</li>
+</ol>
+
+<hr />
+
+<h2>18. Recap</h2>
+
+<ul>
+  <li>JWT auth has two flows: <strong>login</strong> (validates password, returns token) and <strong>protected requests</strong> (verifies token, no DB call).</li>
+  <li>A JWT has three parts — header, payload, signature. The payload is readable by anyone; the <strong>signature</strong> is what makes it trustworthy. Never put secrets in the payload.</li>
+  <li><strong>bcryptjs</strong> hashes passwords one-way. Always hash before storing, always use <code>bcrypt.compare()</code> to verify. Cost factor ≥ 10.</li>
+  <li><strong>LocalStrategy</strong> handles email+password login (used once). <strong>JwtStrategy</strong> handles every protected request (verifies token, no DB).</li>
+  <li><strong>Guards</strong> (<code>JwtAuthGuard</code>) protect routes. Add <code>@UseGuards(JwtAuthGuard)</code> to a controller or individual route.</li>
+  <li><strong><code>@GetUser()</code></strong> is a custom decorator that extracts the decoded user from <code>req.user</code> — keeps controllers clean.</li>
+  <li>The hardcoded <code>userId = 1</code> is completely gone. Every request now carries a signed, verified identity.</li>
+</ul>
+
+<blockquote>
+<p><strong>Next:</strong> Lesson 12 — Guards &amp; Authorization. You have authentication (who are you?). Next you'll add authorization (are you <em>allowed</em> to do this?) — role-based access control, custom guards that check ownership, and decorators like <code>@Roles('admin')</code>. Ask me <em>"explain Lesson 12"</em> when ready.</p>
+</blockquote>
+
+</body></html>

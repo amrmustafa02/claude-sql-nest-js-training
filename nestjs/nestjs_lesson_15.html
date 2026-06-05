@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 15 — API Docs &amp; Deployment</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn { border-left:4px solid #e8710a; background:#fff8f1; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip  { border-left:4px solid #188038; background:#f0faf4; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .done { border-left:4px solid #1a73e8; background:#e8f0fe; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+</style></head><body>
+
+<h1>Lesson 15 — API Docs &amp; Deployment 🚀</h1>
+<p><em>Module 5 · Day 12 · ~3 hrs · Verified against NestJS v11 + @nestjs/swagger v8 (June 2026)</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> ship it. Document every endpoint with a live Swagger UI your teammates can explore in a browser, then containerise the app with Docker, wire it to PostgreSQL with docker-compose, and run Prisma migrations automatically on startup — so deploying to any server is a single <code>docker compose up</code>.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. What You've Built</h2>
+
+<p>Before we document and ship, here's the complete app you've assembled across 14 lessons:</p>
+
+<!-- DIAGRAM 1: complete system overview -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 260" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Task Manager API — complete system</text>
+
+  <!-- HTTP layer -->
+  <rect x="10"  y="42" width="740" height="55" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="380" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">HTTP Layer</text>
+  <text x="100" y="83" text-anchor="middle" font-size="10" fill="#202124">POST /auth/register</text>
+  <text x="225" y="83" text-anchor="middle" font-size="10" fill="#202124">POST /auth/login</text>
+  <text x="350" y="83" text-anchor="middle" font-size="10" fill="#202124">GET|POST /tasks</text>
+  <text x="490" y="83" text-anchor="middle" font-size="10" fill="#202124">GET|PATCH|DELETE /tasks/:id</text>
+  <text x="650" y="83" text-anchor="middle" font-size="10" fill="#202124">GET /users  (admin)</text>
+
+  <!-- Pipeline -->
+  <rect x="10"  y="112" width="740" height="50" rx="8" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="60"  y="136" text-anchor="middle" font-size="10" fill="#e8710a">Exception</text>
+  <text x="60"  y="150" text-anchor="middle" font-size="10" fill="#e8710a">Filters (L10)</text>
+  <text x="175" y="136" text-anchor="middle" font-size="10" fill="#e8710a">JwtAuthGuard</text>
+  <text x="175" y="150" text-anchor="middle" font-size="10" fill="#e8710a">(L11)</text>
+  <text x="295" y="136" text-anchor="middle" font-size="10" fill="#e8710a">RolesGuard</text>
+  <text x="295" y="150" text-anchor="middle" font-size="10" fill="#e8710a">(L12)</text>
+  <text x="415" y="136" text-anchor="middle" font-size="10" fill="#e8710a">ValidationPipe</text>
+  <text x="415" y="150" text-anchor="middle" font-size="10" fill="#e8710a">(L6)</text>
+  <text x="545" y="136" text-anchor="middle" font-size="10" fill="#e8710a">ConfigService</text>
+  <text x="545" y="150" text-anchor="middle" font-size="10" fill="#e8710a">(L13)</text>
+  <text x="665" y="136" text-anchor="middle" font-size="10" fill="#e8710a">JWT + bcrypt</text>
+  <text x="665" y="150" text-anchor="middle" font-size="10" fill="#e8710a">(L11)</text>
+
+  <!-- Services -->
+  <rect x="10"  y="177" width="740" height="45" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="200" y="200" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">AuthService</text>
+  <text x="200" y="215" text-anchor="middle" font-size="10" fill="#5f6368">register · login · validateUser</text>
+  <text x="500" y="200" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">TasksService · UsersService</text>
+  <text x="500" y="215" text-anchor="middle" font-size="10" fill="#5f6368">CRUD scoped by ownership · Prisma (L8–L9)</text>
+
+  <!-- DB -->
+  <rect x="10"  y="237" width="740" height="15" rx="4" fill="#1a73e8"/>
+  <text x="380" y="249" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">PostgreSQL — User ↔ Task (FK + CASCADE) · Prisma migrations</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>2. Part A — API Documentation with Swagger</h2>
+
+<h3>Install</h3>
+<pre><code class="language-bash">npm install @nestjs/swagger
+</code></pre>
+
+<h3>Setup in <code>main.ts</code></h3>
+<pre><code class="language-typescript">// src/main.ts
+import { NestFactory }      from '@nestjs/core';
+import { AppModule }        from './app.module';
+import { ConfigService }    from '@nestjs/config';
+import { ValidationPipe }   from '@nestjs/common';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+
+async function bootstrap() {
+  const app    = await NestFactory.create(AppModule);
+  const config = app.get(ConfigService);
+  const port   = config.get&lt;number&gt;('app.port', 3000);
+
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+
+  // ── Swagger setup ──────────────────────────────────────────────
+  const swaggerConfig = new DocumentBuilder()
+    .setTitle('Task Manager API')
+    .setDescription('A complete REST API built with NestJS, Prisma, and PostgreSQL')
+    .setVersion('1.0')
+    .addBearerAuth()        // adds the 🔒 Authorize button for JWT
+    .build();
+
+  const document = SwaggerModule.createDocument(app, swaggerConfig);
+  SwaggerModule.setup('api', app, document);
+  // ↑ Swagger UI available at http://localhost:3000/api
+  // ↑ Raw OpenAPI JSON at http://localhost:3000/api-json
+
+  await app.listen(port);
+  console.log(`App:     http://localhost:${port}`);
+  console.log(`Swagger: http://localhost:${port}/api`);
+}
+bootstrap();
+</code></pre>
+
+<!-- DIAGRAM 2: Swagger flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 175" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">How Swagger works — decorators → spec → live UI</text>
+
+  <rect x="20"  y="45" width="155" height="100" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="98"  y="68" text-anchor="middle" font-size="11" font-weight="700" fill="#f9ab00">Your Code</text>
+  <text x="98"  y="86" text-anchor="middle" font-size="10" fill="#202124">@ApiTags('tasks')</text>
+  <text x="98"  y="102" text-anchor="middle" font-size="10" fill="#202124">@ApiOperation(…)</text>
+  <text x="98"  y="118" text-anchor="middle" font-size="10" fill="#202124">@ApiProperty() on DTOs</text>
+  <text x="98"  y="134" text-anchor="middle" font-size="10" fill="#202124">@ApiBearerAuth()</text>
+
+  <rect x="240" y="45" width="160" height="100" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="320" y="68" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">SwaggerModule</text>
+  <text x="320" y="88" text-anchor="middle" font-size="10" fill="#202124">reads decorators</text>
+  <text x="320" y="104" text-anchor="middle" font-size="10" fill="#202124">generates OpenAPI</text>
+  <text x="320" y="120" text-anchor="middle" font-size="10" fill="#202124">JSON spec at /api-json</text>
+
+  <rect x="470" y="45" width="260" height="100" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="600" y="68" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">Swagger UI at /api</text>
+  <text x="600" y="88" text-anchor="middle" font-size="10" fill="#202124">Interactive browser interface</text>
+  <text x="600" y="104" text-anchor="middle" font-size="10" fill="#202124">Try endpoints live</text>
+  <text x="600" y="120" text-anchor="middle" font-size="10" fill="#202124">Auto-import OpenAPI into Postman</text>
+
+  <path d="M175,95 H238" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+  <path d="M400,95 H468" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+</svg>
+</div>
+
+<hr />
+
+<h2>3. Swagger Decorators — Controller &amp; Route Level</h2>
+
+<h3><code>@ApiTags()</code> — Group Routes in the UI</h3>
+<pre><code class="language-typescript">import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
+
+@ApiTags('tasks')           // groups all routes under a "tasks" section in Swagger UI
+@ApiBearerAuth()            // marks every route in this controller as requiring a JWT
+@UseGuards(JwtAuthGuard)
+@Controller('tasks')
+export class TasksController { … }
+
+@ApiTags('auth')
+@Controller('auth')
+export class AuthController { … }
+</code></pre>
+
+<h3><code>@ApiOperation()</code> and <code>@ApiResponse()</code> — Document Each Endpoint</h3>
+<pre><code class="language-typescript">import {
+  ApiOperation, ApiResponse, ApiParam,
+  ApiQuery, ApiNotFoundResponse, ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
+
+@Get()
+@ApiOperation({ summary: 'List all tasks for the current user' })
+@ApiQuery({ name: 'status', required: false, enum: ['open', 'done'],
+            description: 'Filter tasks by completion status' })
+@ApiResponse({ status: 200, description: 'Returns an array of tasks' })
+@ApiUnauthorizedResponse({ description: 'Missing or invalid JWT' })
+findAll(
+  @GetUser('id') userId: number,
+  @Query('status') status?: string,
+) { … }
+
+@Get(':id')
+@ApiOperation({ summary: 'Get a single task by ID' })
+@ApiParam({ name: 'id', type: Number, description: 'The task ID' })
+@ApiResponse({ status: 200, description: 'The task object' })
+@ApiNotFoundResponse({ description: 'Task not found or does not belong to you' })
+findOne(
+  @GetUser('id') userId: number,
+  @Param('id', ParseIntPipe) id: number,
+) { … }
+
+@Post()
+@ApiOperation({ summary: 'Create a new task' })
+@ApiResponse({ status: 201, description: 'Task created successfully' })
+create(@GetUser('id') userId: number, @Body() dto: CreateTaskDto) { … }
+</code></pre>
+
+<hr />
+
+<h2>4. Swagger Decorators — DTO Level</h2>
+
+<p>Decorate your DTOs with <code>@ApiProperty()</code> so Swagger shows the request body schema with types, examples, and descriptions:</p>
+
+<pre><code class="language-typescript">// src/tasks/dto/create-task.dto.ts
+import { IsString, IsOptional, IsNotEmpty, MaxLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional }             from '@nestjs/swagger';
+
+export class CreateTaskDto {
+  @ApiProperty({
+    description: 'The task title',
+    example:     'Buy groceries',
+    maxLength:   200,
+  })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  title: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional details about the task',
+    example:     'Milk, eggs, bread',
+  })
+  @IsString()
+  @IsOptional()
+  description?: string;
+}
+
+// src/tasks/dto/update-task.dto.ts
+import { PartialType }   from '@nestjs/swagger';    // ← use swagger's PartialType, not mapped-types
+import { CreateTaskDto } from './create-task.dto';
+
+export class UpdateTaskDto extends PartialType(CreateTaskDto) {
+  @ApiPropertyOptional({ description: 'Mark the task as complete or incomplete', example: true })
+  @IsOptional()
+  completed?: boolean;
+}
+</code></pre>
+
+<div class="warn">
+<p>⚠️ <strong>Use <code>PartialType</code> from <code>@nestjs/swagger</code>, not from <code>@nestjs/mapped-types</code></strong> when you have Swagger enabled. The swagger version carries the <code>@ApiProperty</code> metadata through inheritance automatically. If you import from the wrong package, the Swagger UI won't show the DTO schema.</p>
+</div>
+
+<h3>Auth DTOs</h3>
+<pre><code class="language-typescript">// src/auth/dto/register.dto.ts
+import { IsEmail, IsString, MinLength, IsOptional } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional }          from '@nestjs/swagger';
+
+export class RegisterDto {
+  @ApiProperty({ example: 'alice@example.com' })
+  @IsEmail()
+  email: string;
+
+  @ApiProperty({ example: 'password123', minLength: 8 })
+  @IsString()
+  @MinLength(8)
+  password: string;
+
+  @ApiPropertyOptional({ example: 'Alice' })
+  @IsString()
+  @IsOptional()
+  name?: string;
+}
+
+// src/auth/dto/login.dto.ts
+export class LoginDto {
+  @ApiProperty({ example: 'alice@example.com' })
+  @IsEmail()
+  email: string;
+
+  @ApiProperty({ example: 'password123' })
+  @IsString()
+  password: string;
+}
+</code></pre>
+
+<blockquote>
+<p><strong>Using Swagger UI with JWT.</strong> Click the green <strong>Authorize 🔒</strong> button at the top of the Swagger UI page. Paste your token (without "Bearer "). All subsequent requests from the UI will include <code>Authorization: Bearer &lt;token&gt;</code> automatically. This is the fastest way to manually test a protected API.</p>
+</blockquote>
+
+<hr />
+
+<h2>5. Hiding Sensitive Fields from the API Response</h2>
+
+<p>Use <code>@ApiHideProperty()</code> on fields that should never appear in the Swagger schema (like password):</p>
+
+<pre><code class="language-typescript">// src/users/dto/user-response.dto.ts
+import { ApiProperty, ApiHideProperty } from '@nestjs/swagger';
+
+export class UserResponseDto {
+  @ApiProperty({ example: 1 })
+  id: number;
+
+  @ApiProperty({ example: 'alice@example.com' })
+  email: string;
+
+  @ApiProperty({ example: 'Alice' })
+  name: string | null;
+
+  @ApiHideProperty()
+  password: string;   // excluded from Swagger schema AND serialization
+}
+</code></pre>
+
+<hr />
+
+<h2>6. Part B — Containerisation with Docker</h2>
+
+<p>Docker packages your app and all its dependencies into an image that runs identically on any machine. A multi-stage Dockerfile keeps the final image small by separating the build environment from the runtime environment.</p>
+
+<!-- DIAGRAM 3: multi-stage Docker build -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 210" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a3" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Multi-stage Dockerfile — builder vs production image</text>
+
+  <!-- Stage 1: builder -->
+  <rect x="20" y="40" width="320" height="150" rx="8" fill="#fff8f1" stroke="#e8710a" stroke-width="1.8"/>
+  <text x="180" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="#e8710a">Stage 1 — builder</text>
+  <text x="36"  y="84"  font-size="10.5" fill="#202124">FROM node:22-alpine AS builder</text>
+  <text x="36"  y="100" font-size="10.5" fill="#202124">COPY package*.json .</text>
+  <text x="36"  y="116" font-size="10.5" fill="#202124">RUN npm ci</text>
+  <text x="36"  y="132" font-size="10.5" fill="#202124">COPY . .</text>
+  <text x="36"  y="148" font-size="10.5" fill="#202124">RUN npm run build  → dist/</text>
+  <text x="36"  y="164" font-size="10.5" fill="#202124">RUN npx prisma generate</text>
+  <text x="180" y="182" text-anchor="middle" font-size="9" fill="#5f6368">~600 MB with devDependencies</text>
+
+  <!-- arrow -->
+  <path d="M342,115 H418" stroke="#1a73e8" stroke-width="2" fill="none" marker-end="url(#a3)"/>
+  <text x="380" y="108" text-anchor="middle" font-size="10" fill="#1a73e8">COPY --from=builder</text>
+  <text x="380" y="125" text-anchor="middle" font-size="10" fill="#5f6368">only dist/ and node_modules</text>
+
+  <!-- Stage 2: production -->
+  <rect x="420" y="40" width="320" height="150" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="1.8"/>
+  <text x="580" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="#188038">Stage 2 — production</text>
+  <text x="436" y="84"  font-size="10.5" fill="#202124">FROM node:22-alpine</text>
+  <text x="436" y="100" font-size="10.5" fill="#202124">COPY --from=builder /app/dist ./dist</text>
+  <text x="436" y="116" font-size="10.5" fill="#202124">COPY --from=builder /app/node_modules .</text>
+  <text x="436" y="132" font-size="10.5" fill="#202124">COPY prisma ./prisma</text>
+  <text x="436" y="148" font-size="10.5" fill="#202124">CMD ["node", "dist/main"]</text>
+  <text x="580" y="182" text-anchor="middle" font-size="9" fill="#188038">~200 MB — no devDependencies, no source</text>
+</svg>
+</div>
+
+<h3>Dockerfile</h3>
+<pre><code class="language-dockerfile"># Dockerfile
+
+# ── Stage 1: Build ─────────────────────────────────────────────────
+FROM node:22-alpine AS builder
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm ci                          # install all deps (including devDeps)
+
+COPY . .
+RUN npm run build                   # compiles TypeScript → dist/
+RUN npx prisma generate             # generate Prisma client for production
+
+# ── Stage 2: Production image ──────────────────────────────────────
+FROM node:22-alpine
+WORKDIR /app
+
+# Copy only what's needed to run
+COPY --from=builder /app/dist           ./dist
+COPY --from=builder /app/node_modules   ./node_modules
+COPY --from=builder /app/package*.json  ./
+COPY --from=builder /app/prisma         ./prisma
+# prisma/ is needed so migrate deploy can find the schema at runtime
+
+# Run as non-root user for security
+RUN addgroup -S appgroup &amp;&amp; adduser -S appuser -G appgroup
+USER appuser
+
+EXPOSE 3000
+
+# The entrypoint runs migrations THEN starts the app
+# This ensures DB schema is always up-to-date on container start
+CMD ["sh", "-c", "npx prisma migrate deploy &amp;&amp; node dist/main"]
+</code></pre>
+
+<div class="tip">
+<p>💡 <strong>Why <code>npx prisma migrate deploy</code> in CMD?</strong> <code>migrate deploy</code> (not <code>migrate dev</code>) applies only pending migrations — it's safe to run on every startup. It's idempotent: if all migrations are already applied, it does nothing. This means you never need to SSH into production to run migrations manually.</p>
+</div>
+
+<h3><code>.dockerignore</code></h3>
+<pre><code class="language-bash">node_modules
+dist
+.env
+.env.*
+*.md
+coverage
+test
+.git
+</code></pre>
+
+<hr />
+
+<h2>7. <code>docker-compose.yml</code> — App + PostgreSQL Together</h2>
+
+<pre><code class="language-yaml"># docker-compose.yml
+version: '3.9'
+
+services:
+  # ── PostgreSQL database ─────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER:     ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB:       ${POSTGRES_DB:-taskmanager}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data    # persists data across restarts
+    ports:
+      - "5432:5432"                               # expose to host for pgAdmin
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── NestJS application ──────────────────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-taskmanager}
+      JWT_SECRET:    ${JWT_SECRET:?JWT_SECRET is required}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      NODE_ENV:      production
+      PORT:          3000
+    depends_on:
+      db:
+        condition: service_healthy   # wait for Postgres to be ready before starting app
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  postgres_data:
+</code></pre>
+
+<!-- DIAGRAM 4: docker-compose services -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a4" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a5" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">docker-compose — two services on an internal network</text>
+
+  <!-- Host -->
+  <rect x="10" y="42" width="740" height="148" rx="10" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-dasharray="6 3"/>
+  <text x="30" y="62" font-size="11" fill="#5f6368" font-weight="700">Docker host (your server)</text>
+
+  <!-- Internal network -->
+  <rect x="30" y="73" width="700" height="107" rx="8" fill="none" stroke="#1a73e8" stroke-width="1.5" stroke-dasharray="4 2"/>
+  <text x="380" y="90" text-anchor="middle" font-size="10" fill="#1a73e8">internal Docker network — services resolve each other by service name</text>
+
+  <!-- db service -->
+  <rect x="50" y="100" width="250" height="68" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="175" y="122" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">service: db</text>
+  <text x="175" y="140" text-anchor="middle" font-size="10" fill="#202124">postgres:16-alpine</text>
+  <text x="175" y="156" text-anchor="middle" font-size="10" fill="#5f6368">hostname: "db" · port 5432</text>
+
+  <!-- app service -->
+  <rect x="460" y="100" width="250" height="68" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="585" y="122" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">service: app</text>
+  <text x="585" y="140" text-anchor="middle" font-size="10" fill="#202124">your NestJS image</text>
+  <text x="585" y="156" text-anchor="middle" font-size="10" fill="#5f6368">DATABASE_URL: @db:5432/…</text>
+
+  <!-- arrow: app → db -->
+  <path d="M460,134 H302" stroke="#1a73e8" stroke-width="1.8" fill="none" marker-end="url(#a4)"/>
+  <text x="380" y="128" text-anchor="middle" font-size="9" fill="#1a73e8">connects to "db"</text>
+  <text x="380" y="143" text-anchor="middle" font-size="9" fill="#5f6368">depends_on: service_healthy</text>
+
+  <!-- External port -->
+  <text x="585" y="182" text-anchor="middle" font-size="10" fill="#188038">:3000 exposed to internet</text>
+  <text x="175" y="182" text-anchor="middle" font-size="10" fill="#5f6368">:5432 optionally exposed for admin</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>8. Health Check Endpoint</h2>
+
+<p>The <code>docker-compose</code> healthcheck pings <code>/health</code>. Add a simple controller for it:</p>
+
+<pre><code class="language-typescript">// src/health/health.controller.ts
+import { Controller, Get } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+
+@ApiTags('health')
+@Controller('health')
+export class HealthController {
+  @Get()
+  @ApiOperation({ summary: 'Health check — returns 200 when the app is running' })
+  check() {
+    return { status: 'ok', timestamp: new Date().toISOString() };
+  }
+}
+</code></pre>
+
+<pre><code class="language-typescript">// Register in AppModule (and mark @Public() so no JWT needed)
+// src/health/health.module.ts
+@Module({ controllers: [HealthController] })
+export class HealthModule {}
+</code></pre>
+
+<!-- DIAGRAM 5: health check and startup sequence -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 175" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a6" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a7" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Container startup sequence</text>
+
+  <rect x="20"  y="50" width="140" height="100" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="90"  y="88" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">db starts</text>
+  <text x="90"  y="106" text-anchor="middle" font-size="10" fill="#5f6368">Postgres boots</text>
+  <text x="90"  y="122" text-anchor="middle" font-size="10" fill="#5f6368">pg_isready ✓</text>
+  <text x="90"  y="138" text-anchor="middle" font-size="10" fill="#5f6368">→ healthy</text>
+
+  <rect x="200" y="50" width="160" height="100" rx="6" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="280" y="80" text-anchor="middle" font-size="11" font-weight="700" fill="#e8710a">app waits</text>
+  <text x="280" y="98" text-anchor="middle" font-size="10" fill="#5f6368">depends_on:</text>
+  <text x="280" y="114" text-anchor="middle" font-size="10" fill="#5f6368">service_healthy</text>
+  <text x="280" y="130" text-anchor="middle" font-size="10" fill="#5f6368">← polls every 10s</text>
+
+  <rect x="400" y="50" width="170" height="100" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="485" y="74" text-anchor="middle" font-size="11" font-weight="700" fill="#f9ab00">migrations run</text>
+  <text x="485" y="92" text-anchor="middle" font-size="10" fill="#202124">prisma migrate deploy</text>
+  <text x="485" y="108" text-anchor="middle" font-size="10" fill="#5f6368">applies pending SQL</text>
+  <text x="485" y="124" text-anchor="middle" font-size="10" fill="#5f6368">idempotent — safe</text>
+
+  <rect x="610" y="50" width="130" height="100" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="675" y="74" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">app starts</text>
+  <text x="675" y="92" text-anchor="middle" font-size="10" fill="#202124">node dist/main</text>
+  <text x="675" y="108" text-anchor="middle" font-size="10" fill="#5f6368">GET /health → 200</text>
+  <text x="675" y="124" text-anchor="middle" font-size="10" fill="#188038">ready! 🚀</text>
+
+  <path d="M160,100 H198" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a6)"/>
+  <path d="M360,100 H398" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a6)"/>
+  <path d="M570,100 H608" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#a7)"/>
+</svg>
+</div>
+
+<hr />
+
+<h2>9. Environment Variables in Production</h2>
+
+<p>Never commit secrets. Supply them to <code>docker-compose</code> through a <code>.env</code> file on the server (never committed) or through your platform's secret manager.</p>
+
+<pre><code class="language-bash"># .env  (on the production server, NOT in git)
+POSTGRES_USER=taskapp
+POSTGRES_PASSWORD=very-long-random-password-from-vault
+POSTGRES_DB=taskmanager_prod
+
+JWT_SECRET=another-very-long-random-secret-at-least-32-chars
+JWT_EXPIRES_IN=7d
+PORT=3000
+</code></pre>
+
+<pre><code class="language-bash"># Deploy commands
+git pull origin main                  # pull latest code
+docker compose build                  # rebuild the app image
+docker compose up -d                  # start/restart in the background
+docker compose logs -f app            # tail logs
+docker compose ps                     # check running status
+</code></pre>
+
+<div class="warn">
+<p>⚠️ <strong>Production secrets checklist:</strong> generate <code>JWT_SECRET</code> with <code>openssl rand -hex 32</code>. Use a separate PostgreSQL user with only the permissions the app needs (<code>SELECT, INSERT, UPDATE, DELETE</code> — not <code>SUPERUSER</code>). Never expose the PostgreSQL port publicly if you don't need remote DB access.</p>
+</div>
+
+<hr />
+
+<h2>10. 🔬 Disabling Swagger in Production</h2>
+
+<p>The Swagger UI exposes your API structure to anyone who visits <code>/api</code>. Disable it in production:</p>
+
+<pre><code class="language-typescript">// src/main.ts
+async function bootstrap() {
+  const app    = await NestFactory.create(AppModule);
+  const config = app.get(ConfigService);
+  const isProd = config.get&lt;boolean&gt;('app.isProduction', false);
+
+  // Only mount Swagger in non-production environments
+  if (!isProd) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('Task Manager API')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+    SwaggerModule.setup('api', app, SwaggerModule.createDocument(app, swaggerConfig));
+    console.log(`Swagger: http://localhost:${port}/api`);
+  }
+
+  await app.listen(port);
+}
+</code></pre>
+
+<hr />
+
+<h2>11. Complete File Reference — New Files This Lesson</h2>
+
+<pre><code class="language-bash">src/
+├── health/
+│   ├── health.module.ts
+│   └── health.controller.ts          # GET /health → { status: 'ok' }
+├── tasks/
+│   └── dto/
+│       ├── create-task.dto.ts         # updated with @ApiProperty
+│       └── update-task.dto.ts         # PartialType from @nestjs/swagger
+├── auth/
+│   └── dto/
+│       ├── register.dto.ts            # @ApiProperty on all fields
+│       └── login.dto.ts
+└── main.ts                            # SwaggerModule.setup()
+
+# Root
+Dockerfile
+docker-compose.yml
+.dockerignore
+.env.example                           # document required vars, safe to commit
+</code></pre>
+
+<hr />
+
+<h2>12. Quick Swagger Decorator Reference</h2>
+
+<table>
+<thead><tr><th>Decorator</th><th>Where</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>@ApiTags('name')</code></td><td>Controller</td><td>Groups endpoints under a named section</td></tr>
+<tr><td><code>@ApiBearerAuth()</code></td><td>Controller or route</td><td>Marks route as requiring JWT — shows 🔒 icon</td></tr>
+<tr><td><code>@ApiOperation({ summary })</code></td><td>Route handler</td><td>One-line description shown in the UI</td></tr>
+<tr><td><code>@ApiResponse({ status, description })</code></td><td>Route handler</td><td>Documents a possible response</td></tr>
+<tr><td><code>@ApiNotFoundResponse()</code></td><td>Route handler</td><td>Shorthand for <code>@ApiResponse({ status: 404 })</code></td></tr>
+<tr><td><code>@ApiUnauthorizedResponse()</code></td><td>Route handler</td><td>Shorthand for 401</td></tr>
+<tr><td><code>@ApiParam({ name, type })</code></td><td>Route handler</td><td>Documents a URL path param</td></tr>
+<tr><td><code>@ApiQuery({ name, required })</code></td><td>Route handler</td><td>Documents a query string param</td></tr>
+<tr><td><code>@ApiProperty({ example })</code></td><td>DTO property</td><td>Documents a required field in request/response body</td></tr>
+<tr><td><code>@ApiPropertyOptional()</code></td><td>DTO property</td><td>Like <code>@ApiProperty</code> but marks field as optional</td></tr>
+<tr><td><code>@ApiHideProperty()</code></td><td>DTO property</td><td>Excludes field from Swagger schema entirely</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>13. Production Checklist</h2>
+
+<p>Before your app handles real traffic, verify each item:</p>
+
+<table>
+<thead><tr><th>Category</th><th>Item</th><th>Where it's set</th></tr></thead>
+<tbody>
+<tr><td>Security</td><td><code>JWT_SECRET</code> is ≥ 32 random chars</td><td><code>.env</code> on server</td></tr>
+<tr><td>Security</td><td>Swagger UI disabled in production</td><td><code>main.ts</code> + <code>app.isProduction</code></td></tr>
+<tr><td>Security</td><td>Passwords hashed with bcrypt cost ≥ 12</td><td><code>auth.service.ts</code></td></tr>
+<tr><td>Security</td><td>DB user has minimal permissions</td><td>PostgreSQL setup</td></tr>
+<tr><td>Reliability</td><td><code>npx prisma migrate deploy</code> runs on startup</td><td><code>Dockerfile CMD</code></td></tr>
+<tr><td>Reliability</td><td><code>/health</code> endpoint returns 200</td><td><code>health.controller.ts</code></td></tr>
+<tr><td>Reliability</td><td>Containers restart on failure (<code>restart: unless-stopped</code>)</td><td><code>docker-compose.yml</code></td></tr>
+<tr><td>Reliability</td><td>DB data persisted to a named volume</td><td><code>docker-compose.yml</code></td></tr>
+<tr><td>Config</td><td>Joi validation fails fast on bad env vars</td><td><code>env.validation.ts</code></td></tr>
+<tr><td>Config</td><td><code>.env</code> never committed to git</td><td><code>.gitignore</code></td></tr>
+<tr><td>Config</td><td><code>.env.example</code> committed with placeholder values</td><td>git root</td></tr>
+<tr><td>Quality</td><td>Unit + integration tests pass (<code>npm test</code>)</td><td>CI</td></tr>
+<tr><td>Quality</td><td>E2E tests pass against test DB</td><td>CI</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>14. Your Final Exercise</h2>
+
+<ol>
+  <li>Add <code>@ApiTags()</code>, <code>@ApiBearerAuth()</code>, <code>@ApiOperation()</code>, and <code>@ApiResponse()</code> decorators to <strong>all</strong> controller routes.</li>
+  <li>Add <code>@ApiProperty()</code> to all DTO fields (CreateTaskDto, UpdateTaskDto, RegisterDto, LoginDto). Use meaningful examples.</li>
+  <li>Import <code>PartialType</code> from <code>@nestjs/swagger</code> (not <code>@nestjs/mapped-types</code>) in <code>UpdateTaskDto</code>.</li>
+  <li>Add the health check endpoint (<code>GET /health</code>) and mark it <code>@Public()</code>.</li>
+  <li>Disable Swagger when <code>NODE_ENV=production</code>.</li>
+  <li>Write the <code>Dockerfile</code> (multi-stage) and <code>docker-compose.yml</code>.</li>
+  <li>Create <code>.dockerignore</code> and <code>.env.example</code>.</li>
+  <li>Build and run locally:
+    <pre><code class="language-bash">docker compose up --build
+# Visit http://localhost:3000/api — Swagger UI
+# Visit http://localhost:3000/health — health check</code></pre>
+  </li>
+  <li>Test the full flow through Swagger UI: register → copy token → click Authorize → create a task → get it back → delete it.</li>
+  <li><em>Bonus:</em> add <code>CORS</code> support in <code>main.ts</code> with <code>app.enableCors()</code> so a frontend app can call your API from a different origin.</li>
+</ol>
+
+<hr />
+
+<h2>15. Recap &amp; Congratulations 🎉</h2>
+
+<ul>
+  <li><strong><code>@nestjs/swagger</code></strong> generates an interactive Swagger UI at <code>/api</code> from your decorators. Use <code>@ApiTags</code>, <code>@ApiOperation</code>, <code>@ApiResponse</code> on controllers/routes and <code>@ApiProperty</code> on DTOs.</li>
+  <li><code>addBearerAuth()</code> in <code>DocumentBuilder</code> + <code>@ApiBearerAuth()</code> on protected routes adds a JWT input field to the UI.</li>
+  <li><code>PartialType</code> from <code>@nestjs/swagger</code> (not <code>mapped-types</code>) carries Swagger metadata through DTO inheritance.</li>
+  <li>A <strong>multi-stage Dockerfile</strong> builds TypeScript in stage 1 and copies only the compiled output + production dependencies to stage 2 — smaller, more secure image.</li>
+  <li><code>CMD ["sh", "-c", "npx prisma migrate deploy &amp;&amp; node dist/main"]</code> runs migrations automatically on every container start — no manual SSH needed.</li>
+  <li><strong><code>docker-compose.yml</code></strong> wires the app and PostgreSQL together. <code>depends_on: condition: service_healthy</code> ensures Postgres is ready before the app tries to connect.</li>
+  <li>Disable Swagger in production, generate secrets with <code>openssl rand -hex 32</code>, and never commit <code>.env</code>.</li>
+</ul>
+
+<hr />
+
+<div class="done">
+<p>🎓 <strong>You've completed the full 2-week NestJS intensive.</strong></p>
+<p>Starting from a blank terminal, you built a production-ready, authenticated, tested REST API with:</p>
+<ul>
+  <li>NestJS modules, controllers, services, DI (Lessons 1–5)</li>
+  <li>DTOs, validation pipes, Prisma + PostgreSQL (Lessons 6–8)</li>
+  <li>Relational data, error handling (Lessons 9–10)</li>
+  <li>JWT auth, role-based access control, typed config (Lessons 11–13)</li>
+  <li>Unit + E2E tests, Swagger docs, Docker deployment (Lessons 14–15)</li>
+</ul>
+<p><strong>What's next?</strong> The natural next topics — beyond this course — are: WebSockets (real-time), GraphQL, microservices with message queues (RabbitMQ/Kafka), rate limiting, CQRS/Event Sourcing, and CI/CD pipelines with GitHub Actions. Each of these builds directly on the foundation you now have.</p>
+</div>
+
+</body></html>

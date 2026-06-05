@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 14 — Testing</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn { border-left:4px solid #e8710a; background:#fff8f1; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip  { border-left:4px solid #188038; background:#f0faf4; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+</style></head><body>
+
+<h1>Lesson 14 — Testing</h1>
+<p><em>Module 4 · Day 11 · ~3–3.5 hrs · Verified against NestJS v11 + Jest 29 (June 2026)</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> write tests at three levels — unit tests for isolated service logic, integration tests that spin up a real NestJS module, and end-to-end tests that fire HTTP requests against the full running app. By the end you can refactor confidently and catch regressions before they reach production.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. The Testing Pyramid</h2>
+
+<!-- DIAGRAM 1: testing pyramid -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">The Testing Pyramid — write more unit tests, fewer E2E tests</text>
+
+  <!-- E2E (top, narrow) -->
+  <polygon points="380,45 260,145 500,145" fill="#fce8e6" stroke="#c62828" stroke-width="2"/>
+  <text x="380" y="100" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">E2E Tests</text>
+  <text x="380" y="116" text-anchor="middle" font-size="9" fill="#c62828">few · slow · full HTTP stack</text>
+
+  <!-- Integration (middle) -->
+  <polygon points="260,148 180,218 580,218" fill="#fff8f1" stroke="#e8710a" stroke-width="2"/>
+  <text x="380" y="183" text-anchor="middle" font-size="11" font-weight="700" fill="#e8710a">Integration Tests</text>
+  <text x="380" y="199" text-anchor="middle" font-size="9" fill="#e8710a">some · medium · TestingModule, real DI</text>
+
+  <!-- Unit (base, wide) -->
+  <polygon points="180,221 60,270 700,270" fill="#e8f5e9" stroke="#188038" stroke-width="2"/>
+  <text x="380" y="248" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">Unit Tests</text>
+  <text x="380" y="263" text-anchor="middle" font-size="9" fill="#188038">many · fast · isolated, mocked dependencies</text>
+
+  <!-- Labels right side -->
+  <text x="530" y="100" font-size="10" fill="#c62828">5–10 tests</text>
+  <text x="610" y="183" font-size="10" fill="#e8710a">20–30 tests</text>
+  <text x="650" y="248" font-size="10" fill="#188038">50–100+ tests</text>
+</svg>
+</div>
+
+<p>The goal is a healthy mix: many fast unit tests that run in milliseconds, some integration tests that verify modules work together, and a few E2E tests that prove the full HTTP cycle works. NestJS ships with Jest pre-configured — you don't need to set anything up.</p>
+
+<table>
+<thead><tr><th>Type</th><th>What it tests</th><th>Speed</th><th>DB needed?</th><th>Command</th></tr></thead>
+<tbody>
+<tr><td>Unit</td><td>One service/guard in isolation</td><td>~ms</td><td>No (mocked)</td><td><code>npm test</code></td></tr>
+<tr><td>Integration</td><td>A NestJS module with real DI</td><td>~seconds</td><td>Optional</td><td><code>npm test</code></td></tr>
+<tr><td>E2E</td><td>Full HTTP request → response</td><td>~seconds</td><td>Usually yes</td><td><code>npm run test:e2e</code></td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>2. NestJS Testing Tools Out of the Box</h2>
+
+<p>NestJS uses Jest as its test runner. The <code>@nestjs/testing</code> package provides a <code>TestingModule</code> builder that wires up a mini-NestJS app for tests.</p>
+
+<pre><code class="language-bash"># Already installed with nest new — confirm in package.json:
+# "jest": "^29.x"
+# "@nestjs/testing": "^11.x"
+# "supertest": "^6.x"
+
+# Run unit + integration tests
+npm test
+
+# Run in watch mode (re-runs on file changes — use while developing)
+npm run test:watch
+
+# Run with coverage report
+npm run test:cov
+
+# Run E2E tests
+npm run test:e2e
+</code></pre>
+
+<hr />
+
+<h2>3. Unit Testing — <code>TasksService</code> with a Mocked Prisma</h2>
+
+<p>A unit test isolates a single class. Every dependency is replaced with a <strong>mock</strong> — an object that pretends to be the real thing but returns values you control. This makes tests fast (no DB connection) and deterministic (no real data).</p>
+
+<!-- DIAGRAM 2: unit test structure -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 195" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="arrg" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Unit test — real service, fake dependencies</text>
+
+  <!-- Real TasksService -->
+  <rect x="270" y="50" width="220" height="110" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="2"/>
+  <text x="380" y="74" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">TasksService (REAL)</text>
+  <text x="380" y="95" text-anchor="middle" font-size="10" fill="#202124">contains the actual logic</text>
+  <text x="380" y="112" text-anchor="middle" font-size="10" fill="#202124">you are testing this</text>
+  <text x="380" y="148" text-anchor="middle" font-size="9" fill="#5f6368">injected via TestingModule</text>
+
+  <!-- Mock PrismaService -->
+  <rect x="20" y="65" width="200" height="80" rx="8" fill="#fce8e6" stroke="#9c27b0" stroke-width="1.8" stroke-dasharray="5 3"/>
+  <text x="120" y="90" text-anchor="middle" font-size="11" font-weight="700" fill="#9c27b0">PrismaService (MOCK)</text>
+  <text x="120" y="108" text-anchor="middle" font-size="10" fill="#5f6368">jest.fn() — returns</text>
+  <text x="120" y="123" text-anchor="middle" font-size="10" fill="#5f6368">controlled data, no DB</text>
+
+  <!-- Test assertions -->
+  <rect x="540" y="65" width="200" height="80" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="640" y="90" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">Test assertions</text>
+  <text x="640" y="108" text-anchor="middle" font-size="10" fill="#5f6368">expect(result).toEqual(…)</text>
+  <text x="640" y="123" text-anchor="middle" font-size="10" fill="#5f6368">expect(mock).toHaveBeenCalled()</text>
+
+  <path d="M220,105 H268" stroke="#9c27b0" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+  <path d="M490,105 H538" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#arrg)"/>
+</svg>
+</div>
+
+<h3>Creating the Mock</h3>
+
+<pre><code class="language-typescript">// src/tasks/tests/tasks.service.spec.ts
+import { Test, TestingModule } from '@nestjs/testing';
+import { TasksService }         from '../tasks.service';
+import { PrismaService }        from '../../prisma/prisma.service';
+import { NotFoundException }    from '@nestjs/common';
+
+// A factory that returns a mock PrismaService
+// Each method is a jest.fn() so we can control return values
+const mockPrismaService = {
+  task: {
+    findMany:  jest.fn(),
+    findFirst: jest.fn(),
+    findUnique: jest.fn(),
+    create:    jest.fn(),
+    update:    jest.fn(),
+    delete:    jest.fn(),
+  },
+};
+
+describe('TasksService', () => {
+  let service: TasksService;
+  let prisma: typeof mockPrismaService;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        TasksService,
+        {
+          provide: PrismaService,         // replace the real PrismaService
+          useValue: mockPrismaService,    // with our mock
+        },
+      ],
+    }).compile();
+
+    service = module.get&lt;TasksService&gt;(TasksService);
+    prisma  = module.get(PrismaService);
+
+    // Reset all mocks between tests so they don't bleed into each other
+    jest.clearAllMocks();
+  });
+
+  // ── tests go here ──
+});
+</code></pre>
+
+<h3>Testing the Happy Path</h3>
+
+<pre><code class="language-typescript">describe('findAllForUser', () => {
+  it('returns tasks belonging to the user', async () => {
+    // ARRANGE — tell the mock what to return
+    const fakeTasks = [
+      { id: 1, title: 'Buy milk',  userId: 1, completed: false },
+      { id: 2, title: 'Fix bug',   userId: 1, completed: true  },
+    ];
+    mockPrismaService.task.findMany.mockResolvedValue(fakeTasks);
+
+    // ACT — call the real service method
+    const result = await service.findAllForUser(1);
+
+    // ASSERT — verify the result and that Prisma was called correctly
+    expect(result).toEqual(fakeTasks);
+    expect(prisma.task.findMany).toHaveBeenCalledWith({
+      where:   { userId: 1 },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(prisma.task.findMany).toHaveBeenCalledTimes(1);
+  });
+});
+</code></pre>
+
+<h3>Testing Error Paths</h3>
+
+<pre><code class="language-typescript">describe('findOne', () => {
+  it('returns the task when it exists and belongs to the user', async () => {
+    const fakeTask = { id: 1, title: 'Buy milk', userId: 1, completed: false };
+    mockPrismaService.task.findFirst.mockResolvedValue(fakeTask);
+
+    const result = await service.findOne(1, 1);
+
+    expect(result).toEqual(fakeTask);
+    expect(prisma.task.findFirst).toHaveBeenCalledWith({
+      where: { id: 1, userId: 1 },
+    });
+  });
+
+  it('throws NotFoundException when task does not exist', async () => {
+    // findFirst returns null → service should throw
+    mockPrismaService.task.findFirst.mockResolvedValue(null);
+
+    // Expect the promise to reject with NotFoundException
+    await expect(service.findOne(1, 999)).rejects.toThrow(NotFoundException);
+  });
+
+  it('throws NotFoundException when task belongs to a different user', async () => {
+    mockPrismaService.task.findFirst.mockResolvedValue(null); // ownership check fails
+
+    await expect(service.findOne(2, 1)).rejects.toThrow(NotFoundException);
+  });
+});
+</code></pre>
+
+<h3>Testing Create</h3>
+<pre><code class="language-typescript">describe('create', () => {
+  it('creates a task with the correct userId attached', async () => {
+    const dto      = { title: 'New task', description: 'Do it' };
+    const created  = { id: 5, ...dto, userId: 1, completed: false, createdAt: new Date() };
+    mockPrismaService.task.create.mockResolvedValue(created);
+
+    const result = await service.create(1, dto);
+
+    expect(result).toEqual(created);
+    expect(prisma.task.create).toHaveBeenCalledWith({
+      data: { title: dto.title, description: dto.description, userId: 1 },
+    });
+  });
+});
+</code></pre>
+
+<blockquote>
+<p><strong>Arrange → Act → Assert (AAA).</strong> Every good test follows this pattern: set up your fake data (Arrange), call the code under test (Act), check the outcome (Assert). When a test fails you immediately know which step broke.</p>
+</blockquote>
+
+<hr />
+
+<h2>4. Unit Testing <code>AuthService</code> — Mocking bcrypt and JWT</h2>
+
+<pre><code class="language-typescript">// src/auth/tests/auth.service.spec.ts
+import { Test, TestingModule } from '@nestjs/testing';
+import { AuthService }         from '../auth.service';
+import { UsersService }        from '../../users/users.service';
+import { JwtService }          from '@nestjs/jwt';
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import * as bcrypt from 'bcryptjs';
+
+// Mock the entire bcryptjs module
+jest.mock('bcryptjs', () => ({
+  hash:    jest.fn(),
+  compare: jest.fn(),
+}));
+
+const mockUsersService = {
+  findByEmail: jest.fn(),
+  create:      jest.fn(),
+  findById:    jest.fn(),
+};
+
+const mockJwtService = {
+  sign: jest.fn().mockReturnValue('mock-jwt-token'),
+};
+
+describe('AuthService', () => {
+  let service: AuthService;
+
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: UsersService, useValue: mockUsersService },
+        { provide: JwtService,   useValue: mockJwtService   },
+      ],
+    }).compile();
+
+    service = module.get(AuthService);
+    jest.clearAllMocks();
+  });
+
+  describe('register', () => {
+    it('hashes the password and creates the user', async () => {
+      mockUsersService.findByEmail.mockResolvedValue(null);      // email not taken
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-pw');
+      mockUsersService.create.mockResolvedValue({ id: 1, email: 'alice@test.com' });
+
+      const result = await service.register('alice@test.com', 'secret123');
+
+      expect(bcrypt.hash).toHaveBeenCalledWith('secret123', 12);
+      expect(mockUsersService.create).toHaveBeenCalledWith('alice@test.com', 'hashed-pw', undefined);
+      expect(result).toEqual({ access_token: 'mock-jwt-token' });
+    });
+
+    it('throws ConflictException if email already exists', async () => {
+      mockUsersService.findByEmail.mockResolvedValue({ id: 1, email: 'alice@test.com' });
+
+      await expect(service.register('alice@test.com', 'secret')).rejects.toThrow(ConflictException);
+      expect(mockUsersService.create).not.toHaveBeenCalled(); // never reached
+    });
+  });
+
+  describe('validateUser', () => {
+    it('throws UnauthorizedException for wrong password', async () => {
+      mockUsersService.findByEmail.mockResolvedValue({ id: 1, password: 'hashed' });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(false);   // wrong password
+
+      await expect(service.validateUser('a@test.com', 'wrong')).rejects.toThrow(UnauthorizedException);
+    });
+  });
+});
+</code></pre>
+
+<hr />
+
+<h2>5. Integration Testing — Real Module with TestingModule</h2>
+
+<p>Integration tests wire up a real NestJS module (with real DI) but still mock external dependencies like the database. The difference from unit tests: you use <code>TestingModule</code> to spin up the full module, pipes, guards, and all.</p>
+
+<!-- DIAGRAM 3: TestingModule structure -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">TestingModule — a real NestJS module, mocked at the edges</text>
+
+  <!-- TestingModule outer -->
+  <rect x="10" y="38" width="740" height="148" rx="10" fill="none" stroke="#1a73e8" stroke-width="2" stroke-dasharray="6 3"/>
+  <text x="30" y="58" font-size="11" font-weight="700" fill="#1a73e8">TestingModule (replaces the real AppModule for tests)</text>
+
+  <!-- Real components -->
+  <rect x="30"  y="68" width="130" height="50" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="95"  y="97" text-anchor="middle" font-size="10" fill="#202124">TasksController</text>
+  <text x="95"  y="112" text-anchor="middle" font-size="9"  fill="#5f6368">REAL</text>
+
+  <rect x="185" y="68" width="130" height="50" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="250" y="97" text-anchor="middle" font-size="10" fill="#202124">TasksService</text>
+  <text x="250" y="112" text-anchor="middle" font-size="9"  fill="#5f6368">REAL</text>
+
+  <rect x="340" y="68" width="130" height="50" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="405" y="97" text-anchor="middle" font-size="10" fill="#202124">ValidationPipe</text>
+  <text x="405" y="112" text-anchor="middle" font-size="9"  fill="#5f6368">REAL</text>
+
+  <!-- Mocked components -->
+  <rect x="510" y="68" width="130" height="50" rx="6" fill="#fce8e6" stroke="#9c27b0" stroke-width="1.8" stroke-dasharray="4 2"/>
+  <text x="575" y="90" text-anchor="middle" font-size="10" fill="#9c27b0">PrismaService</text>
+  <text x="575" y="106" text-anchor="middle" font-size="9" fill="#9c27b0">MOCK (jest.fn)</text>
+
+  <rect x="660" y="68" width="80" height="50" rx="6" fill="#fce8e6" stroke="#9c27b0" stroke-width="1.8" stroke-dasharray="4 2"/>
+  <text x="700" y="90" text-anchor="middle" font-size="10" fill="#9c27b0">JwtService</text>
+  <text x="700" y="106" text-anchor="middle" font-size="9" fill="#9c27b0">MOCK</text>
+
+  <text x="380" y="155" text-anchor="middle" font-size="10" fill="#5f6368">Real components interact via real NestJS DI. Only external services (DB, JWT) are mocked.</text>
+  <text x="380" y="172" text-anchor="middle" font-size="10" fill="#5f6368">This gives confidence that the module's wiring is correct — not just isolated methods.</text>
+</svg>
+</div>
+
+<pre><code class="language-typescript">// src/tasks/tests/tasks.controller.spec.ts  (integration)
+import { Test, TestingModule }  from '@nestjs/testing';
+import { INestApplication }     from '@nestjs/common';
+import { TasksController }      from '../tasks.controller';
+import { TasksService }         from '../tasks.service';
+import { PrismaService }        from '../../prisma/prisma.service';
+import { JwtAuthGuard }         from '../../auth/guards/jwt-auth.guard';
+import * as request             from 'supertest';
+
+// Override the JWT guard for integration tests so we don't need a real token
+const mockJwtGuard = { canActivate: () => true };
+
+describe('TasksController (integration)', () => {
+  let app: INestApplication;
+
+  const mockPrisma = {
+    task: {
+      findMany:  jest.fn(),
+      findFirst: jest.fn(),
+      create:    jest.fn(),
+      update:    jest.fn(),
+      delete:    jest.fn(),
+    },
+  };
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [TasksController],
+      providers: [
+        TasksService,
+        { provide: PrismaService, useValue: mockPrisma },
+      ],
+    })
+      .overrideGuard(JwtAuthGuard)    // replace JWT guard with a pass-through
+      .useValue(mockJwtGuard)
+      .compile();
+
+    app = module.createNestApplication();
+    await app.init();
+  });
+
+  afterAll(() => app.close());
+
+  beforeEach(() => jest.clearAllMocks());
+
+  describe('GET /tasks', () => {
+    it('returns 200 with the user\'s tasks', async () => {
+      const tasks = [{ id: 1, title: 'Buy milk', userId: 1, completed: false }];
+      mockPrisma.task.findMany.mockResolvedValue(tasks);
+
+      return request(app.getHttpServer())
+        .get('/tasks')
+        .expect(200)
+        .expect(tasks);
+    });
+  });
+
+  describe('GET /tasks/:id', () => {
+    it('returns 404 when task does not exist', async () => {
+      mockPrisma.task.findFirst.mockResolvedValue(null);
+
+      return request(app.getHttpServer())
+        .get('/tasks/999')
+        .expect(404);
+    });
+  });
+
+  describe('POST /tasks', () => {
+    it('returns 400 when title is missing', () =>
+      request(app.getHttpServer())
+        .post('/tasks')
+        .send({ description: 'No title here' })
+        .expect(400)
+    );
+
+    it('creates and returns the task', async () => {
+      const dto     = { title: 'New task' };
+      const created = { id: 5, ...dto, userId: 1, completed: false };
+      mockPrisma.task.create.mockResolvedValue(created);
+
+      return request(app.getHttpServer())
+        .post('/tasks')
+        .send(dto)
+        .expect(201)
+        .expect(created);
+    });
+  });
+});
+</code></pre>
+
+<hr />
+
+<h2>6. E2E Testing — Full HTTP Stack Against a Real Test Database</h2>
+
+<p>E2E tests fire real HTTP requests at a running NestJS app. They test everything together: routing, guards, pipes, services, and the database. You need a separate test database so tests don't corrupt real data.</p>
+
+<!-- DIAGRAM 4: E2E test flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 185" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a3" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a4" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">E2E test — real HTTP, real DB (test instance), real everything</text>
+
+  <rect x="10"  y="50" width="90"  height="100" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="55"  y="95" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">supertest</text>
+  <text x="55"  y="112" text-anchor="middle" font-size="9" fill="#5f6368">HTTP client</text>
+  <text x="55"  y="128" text-anchor="middle" font-size="9" fill="#5f6368">in-process</text>
+
+  <rect x="155" y="50" width="120" height="100" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="215" y="88" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">NestJS App</text>
+  <text x="215" y="104" text-anchor="middle" font-size="9" fill="#5f6368">full module tree</text>
+  <text x="215" y="119" text-anchor="middle" font-size="9" fill="#5f6368">guards, pipes, DI</text>
+  <text x="215" y="135" text-anchor="middle" font-size="9" fill="#5f6368">real services</text>
+
+  <rect x="335" y="50" width="130" height="100" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="400" y="88" text-anchor="middle" font-size="10" font-weight="700" fill="#f9ab00">PrismaService</text>
+  <text x="400" y="104" text-anchor="middle" font-size="9" fill="#5f6368">REAL (no mock)</text>
+  <text x="400" y="119" text-anchor="middle" font-size="9" fill="#5f6368">talks to real DB</text>
+
+  <rect x="525" y="55" width="130" height="90" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="590" y="90" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">Test Database</text>
+  <text x="590" y="107" text-anchor="middle" font-size="9" fill="#5f6368">separate from dev DB</text>
+  <text x="590" y="122" text-anchor="middle" font-size="9" fill="#5f6368">wiped between runs</text>
+
+  <rect x="685" y="65" width="65" height="70" rx="6" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.2"/>
+  <text x="718" y="100" text-anchor="middle" font-size="10" fill="#202124">assert</text>
+  <text x="718" y="116" text-anchor="middle" font-size="9" fill="#5f6368">status+body</text>
+
+  <path d="M100,100 H153"  stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a3)"/>
+  <path d="M275,100 H333"  stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a3)"/>
+  <path d="M465,100 H523"  stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a3)"/>
+  <path d="M655,100 H683"  stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#a4)"/>
+</svg>
+</div>
+
+<h3>Test Database Setup</h3>
+
+<p>Add a test database URL to <code>.env.test</code>:</p>
+<pre><code class="language-bash"># .env.test
+DATABASE_URL=postgresql://postgres:password@localhost:5432/taskmanager_test
+JWT_SECRET=test-secret-at-least-16-chars
+JWT_EXPIRES_IN=1h
+PORT=3001
+NODE_ENV=test
+</code></pre>
+
+<p>Configure Jest to load <code>.env.test</code> for E2E tests. In <code>jest-e2e.json</code> (already exists in <code>test/</code>):</p>
+<pre><code class="language-json">{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": ".",
+  "testEnvironment": "node",
+  "testRegex": ".e2e-spec.ts$",
+  "transform": { "^.+\\.(t|j)s$": "ts-jest" },
+  "setupFiles": ["dotenv/config"],
+  "setupFilesAfterFramework": [],
+  "globals": {
+    "ts-jest": { "tsconfig": "tsconfig.json" }
+  }
+}
+</code></pre>
+
+<p>Install <code>dotenv</code> if not already present: <code>npm install -D dotenv</code>. Then set <code>DOTENV_CONFIG_PATH=.env.test</code> in the E2E npm script:</p>
+<pre><code class="language-json">// package.json
+"test:e2e": "DOTENV_CONFIG_PATH=.env.test jest --config ./test/jest-e2e.json"
+</code></pre>
+
+<h3>E2E Setup File — Migrate and Seed</h3>
+
+<pre><code class="language-typescript">// test/setup.ts  — runs once before all E2E tests
+import { execSync } from 'child_process';
+
+beforeAll(() => {
+  // Apply migrations to the test DB
+  execSync('npx prisma migrate deploy', {
+    env: { ...process.env, DATABASE_URL: process.env.DATABASE_URL },
+  });
+});
+
+afterEach(async () => {
+  // Clean the DB between tests so each test starts fresh
+  const { PrismaClient } = require('../src/generated/prisma/client');
+  const prisma = new PrismaClient();
+  // Delete in FK order (tasks before users)
+  await prisma.task.deleteMany();
+  await prisma.user.deleteMany();
+  await prisma.$disconnect();
+});
+</code></pre>
+
+<h3>Full E2E Test — Auth Flow</h3>
+
+<pre><code class="language-typescript">// test/auth.e2e-spec.ts
+import { Test, TestingModule }  from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import * as request             from 'supertest';
+import { AppModule }            from '../src/app.module';
+
+describe('Auth (e2e)', () => {
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],       // the real app module — no mocks
+    }).compile();
+
+    app = moduleRef.createNestApplication();
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+    await app.init();
+  });
+
+  afterAll(() => app.close());
+
+  describe('POST /auth/register', () => {
+    it('registers a new user and returns a token', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ email: 'alice@test.com', password: 'password123', name: 'Alice' })
+        .expect(201);
+
+      expect(res.body).toHaveProperty('access_token');
+      expect(typeof res.body.access_token).toBe('string');
+    });
+
+    it('returns 409 when email is already registered', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ email: 'alice@test.com', password: 'password123' });
+
+      // second registration with same email
+      return request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ email: 'alice@test.com', password: 'different' })
+        .expect(409);
+    });
+
+    it('returns 400 when email is missing', () =>
+      request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ password: 'password123' })
+        .expect(400)
+    );
+  });
+
+  describe('POST /auth/login', () => {
+    beforeEach(async () => {
+      // Create a user to log in with
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ email: 'bob@test.com', password: 'secret123' });
+    });
+
+    it('returns a token with correct credentials', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: 'bob@test.com', password: 'secret123' })
+        .expect(200);
+
+      expect(res.body).toHaveProperty('access_token');
+    });
+
+    it('returns 401 with wrong password', () =>
+      request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: 'bob@test.com', password: 'wrong' })
+        .expect(401)
+    );
+  });
+});
+</code></pre>
+
+<h3>Full E2E Test — Tasks with Auth</h3>
+
+<pre><code class="language-typescript">// test/tasks.e2e-spec.ts
+import { Test }                 from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import * as request             from 'supertest';
+import { AppModule }            from '../src/app.module';
+
+describe('Tasks (e2e)', () => {
+  let app: INestApplication;
+  let token: string;    // Alice's JWT — obtained in beforeEach
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleRef.createNestApplication();
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+    await app.init();
+  });
+
+  afterAll(() => app.close());
+
+  beforeEach(async () => {
+    // Register + login to get a fresh token before each test
+    await request(app.getHttpServer())
+      .post('/auth/register')
+      .send({ email: 'alice@test.com', password: 'password123' });
+
+    const loginRes = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: 'alice@test.com', password: 'password123' });
+
+    token = loginRes.body.access_token;
+  });
+
+  it('GET /tasks — returns 401 without token', () =>
+    request(app.getHttpServer()).get('/tasks').expect(401)
+  );
+
+  it('GET /tasks — returns 200 with valid token', () =>
+    request(app.getHttpServer())
+      .get('/tasks')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect([])    // empty for a new user
+  );
+
+  it('POST /tasks → GET /tasks — full create and read cycle', async () => {
+    // Create a task
+    const createRes = await request(app.getHttpServer())
+      .post('/tasks')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'Buy groceries' })
+      .expect(201);
+
+    expect(createRes.body.title).toBe('Buy groceries');
+    const taskId = createRes.body.id;
+
+    // Fetch it back
+    const getRes = await request(app.getHttpServer())
+      .get(`/tasks/${taskId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    expect(getRes.body.title).toBe('Buy groceries');
+    expect(getRes.body.completed).toBe(false);
+  });
+
+  it('DELETE /tasks/:id — returns 403 when task belongs to another user', async () => {
+    // Create a task as Alice
+    const createRes = await request(app.getHttpServer())
+      .post('/tasks')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'Alice task' });
+
+    const taskId = createRes.body.id;
+
+    // Register + login as Bob
+    await request(app.getHttpServer())
+      .post('/auth/register')
+      .send({ email: 'bob@test.com', password: 'password123' });
+
+    const bobLogin = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: 'bob@test.com', password: 'password123' });
+
+    const bobToken = bobLogin.body.access_token;
+
+    // Bob tries to delete Alice's task → 403
+    return request(app.getHttpServer())
+      .delete(`/tasks/${taskId}`)
+      .set('Authorization', `Bearer ${bobToken}`)
+      .expect(403);
+  });
+});
+</code></pre>
+
+<hr />
+
+<h2>7. 🔬 Jest Essentials — The Vocabulary</h2>
+
+<table>
+<thead><tr><th>Term</th><th>What it is</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td><code>describe()</code></td><td>Groups related tests</td><td><code>describe('TasksService', () =&gt; { … })</code></td></tr>
+<tr><td><code>it() / test()</code></td><td>A single test case</td><td><code>it('returns 404 when not found', …)</code></td></tr>
+<tr><td><code>expect()</code></td><td>Starts an assertion</td><td><code>expect(result).toEqual(expected)</code></td></tr>
+<tr><td><code>beforeAll()</code></td><td>Runs once before all tests in a suite</td><td>Spin up the app</td></tr>
+<tr><td><code>afterAll()</code></td><td>Runs once after all tests</td><td>Close the app, disconnect DB</td></tr>
+<tr><td><code>beforeEach()</code></td><td>Runs before every individual test</td><td>Clear mocks, seed test user</td></tr>
+<tr><td><code>jest.fn()</code></td><td>Creates a mock function</td><td><code>prisma.task.findMany = jest.fn()</code></td></tr>
+<tr><td><code>mockResolvedValue()</code></td><td>Mock returns a resolved Promise</td><td><code>jest.fn().mockResolvedValue([…])</code></td></tr>
+<tr><td><code>mockRejectedValue()</code></td><td>Mock returns a rejected Promise</td><td><code>jest.fn().mockRejectedValue(new Error())</code></td></tr>
+<tr><td><code>jest.clearAllMocks()</code></td><td>Resets call counts and return values</td><td>Call in <code>beforeEach</code></td></tr>
+<tr><td><code>jest.mock('module')</code></td><td>Replaces an entire module with mocks</td><td><code>jest.mock('bcryptjs', …)</code></td></tr>
+</tbody>
+</table>
+
+<h3>Common matchers</h3>
+<pre><code class="language-typescript">expect(value).toBe(42)                        // strict equality (===)
+expect(value).toEqual({ id: 1, title: '…' })  // deep equality
+expect(value).toBeTruthy()
+expect(value).toBeNull()
+expect(value).toBeUndefined()
+expect(array).toHaveLength(3)
+expect(array).toContain(item)
+expect(obj).toHaveProperty('id')
+expect(obj).toMatchObject({ title: 'Buy milk' })   // partial match
+expect(fn).toHaveBeenCalled()
+expect(fn).toHaveBeenCalledTimes(1)
+expect(fn).toHaveBeenCalledWith(arg1, arg2)
+await expect(promise).rejects.toThrow(NotFoundException)
+</code></pre>
+
+<hr />
+
+<h2>8. Code Coverage</h2>
+
+<pre><code class="language-bash">npm run test:cov
+</code></pre>
+
+<p>Jest generates an HTML coverage report in <code>coverage/lcov-report/index.html</code>. Open it in a browser to see exactly which lines, branches, and functions are tested.</p>
+
+<!-- DIAGRAM 5: coverage types -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 165" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Four types of coverage — statements, branches, functions, lines</text>
+
+  <rect x="20"  y="40" width="160" height="105" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="100" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">Statements</text>
+  <text x="100" y="80" text-anchor="middle" font-size="10" fill="#202124">Was each statement</text>
+  <text x="100" y="96" text-anchor="middle" font-size="10" fill="#202124">executed at least once?</text>
+  <text x="100" y="130" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">aim: ≥ 80%</text>
+
+  <rect x="200" y="40" width="160" height="105" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="280" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#f9ab00">Branches</text>
+  <text x="280" y="80" text-anchor="middle" font-size="10" fill="#202124">Was each if/else/ternary</text>
+  <text x="280" y="96" text-anchor="middle" font-size="10" fill="#202124">path tested?</text>
+  <text x="280" y="130" text-anchor="middle" font-size="11" font-weight="700" fill="#e8710a">most important</text>
+
+  <rect x="380" y="40" width="160" height="105" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="460" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">Functions</text>
+  <text x="460" y="80" text-anchor="middle" font-size="10" fill="#202124">Was each function</text>
+  <text x="460" y="96" text-anchor="middle" font-size="10" fill="#202124">called at least once?</text>
+  <text x="460" y="130" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">aim: ≥ 80%</text>
+
+  <rect x="560" y="40" width="180" height="105" rx="6" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="650" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#5f6368">Lines</text>
+  <text x="650" y="80" text-anchor="middle" font-size="10" fill="#202124">Was each line reached?</text>
+  <text x="650" y="96" text-anchor="middle" font-size="10" fill="#202124">(similar to statements)</text>
+  <text x="650" y="130" text-anchor="middle" font-size="11" font-weight="700" fill="#5f6368">aim: ≥ 80%</text>
+</svg>
+</div>
+
+<div class="tip">
+<p>💡 <strong>Don't chase 100%.</strong> 80% branch coverage with tests that verify real business logic is far more valuable than 100% coverage from shallow tests that just call every function without meaningful assertions. Focus coverage on services and guards — the places where bugs hurt most.</p>
+</div>
+
+<hr />
+
+<h2>9. Test File Naming and Organisation</h2>
+
+<pre><code class="language-bash">src/
+├── tasks/
+│   ├── tasks.service.ts
+│   ├── tasks.controller.ts
+│   └── tests/
+│       ├── tasks.service.spec.ts        # unit tests for TasksService
+│       └── tasks.controller.spec.ts     # integration tests (supertest)
+├── auth/
+│   └── tests/
+│       ├── auth.service.spec.ts
+│       └── auth.service.spec.ts
+test/
+├── auth.e2e-spec.ts                     # E2E: auth endpoints
+├── tasks.e2e-spec.ts                    # E2E: tasks with auth
+├── jest-e2e.json
+└── setup.ts                             # global beforeAll/afterEach for test DB
+</code></pre>
+
+<p>NestJS's default Jest config picks up any <code>*.spec.ts</code> file for unit/integration tests and any <code>*.e2e-spec.ts</code> for E2E tests.</p>
+
+<hr />
+
+<h2>10. Your Exercise</h2>
+
+<ol>
+  <li>Write unit tests for <code>TasksService</code>: cover <code>findAllForUser</code>, <code>findOne</code> (found + not found + wrong owner), <code>create</code>, <code>update</code> (delegates to findOne), and <code>remove</code>. Use a mock <code>PrismaService</code>.</li>
+  <li>Write unit tests for <code>AuthService</code>: cover <code>register</code> (success + duplicate email), <code>validateUser</code> (correct password + wrong password + user not found). Mock bcrypt and UsersService.</li>
+  <li>Write integration tests for <code>TasksController</code> using <code>supertest</code> and a mocked <code>PrismaService</code>. Override <code>JwtAuthGuard</code> to pass through. Test all 5 routes including 400/404 responses.</li>
+  <li>Set up a test database (<code>.env.test</code>) and write E2E tests for the auth flow: register → login → 401 without token → 200 with token.</li>
+  <li>Add one E2E test that proves task ownership: Alice creates a task, Bob can't delete it (403).</li>
+  <li>Run <code>npm run test:cov</code> and aim for ≥ 80% branch coverage on <code>tasks.service.ts</code> and <code>auth.service.ts</code>.</li>
+  <li><em>Bonus:</em> add a test for the <code>RolesGuard</code> — mock the <code>Reflector</code> to return <code>[Role.ADMIN]</code>, set <code>req.user.role = 'USER'</code>, and assert that <code>canActivate()</code> throws <code>ForbiddenException</code>.</li>
+</ol>
+
+<hr />
+
+<h2>11. Recap</h2>
+
+<ul>
+  <li>The <strong>testing pyramid</strong>: many fast unit tests → some integration tests → few slow E2E tests. Imbalance leads to a brittle or ineffective test suite.</li>
+  <li><strong>Unit tests</strong> isolate one class. Replace all dependencies with <code>jest.fn()</code> mocks. Use <code>Test.createTestingModule()</code> with <code>useValue</code> to inject mocks via NestJS DI. Follow Arrange → Act → Assert.</li>
+  <li><strong>Integration tests</strong> wire up a real <code>TestingModule</code> with real DI, but still mock external dependencies (Prisma, JWT). Use <code>.overrideGuard()</code> to bypass auth in non-auth tests.</li>
+  <li><strong>E2E tests</strong> use <code>AppModule</code> unmodified — no mocks. They need a real test database. Use a separate <code>.env.test</code> and wipe the DB between tests (<code>deleteMany()</code> in <code>afterEach</code>).</li>
+  <li><code>supertest</code> fires real HTTP requests against the NestJS app in-process — no network needed.</li>
+  <li><strong><code>jest.clearAllMocks()</code></strong> in <code>beforeEach</code> is essential — prevents call counts and return values from leaking between tests.</li>
+  <li>Aim for ≥ 80% <strong>branch</strong> coverage on service files — that's where business logic lives.</li>
+</ul>
+
+<blockquote>
+<p><strong>Next:</strong> Lesson 15 — API Docs &amp; Deployment. You've built a complete, tested, authenticated REST API. The final lesson covers generating a Swagger UI from your code using <code>@nestjs/swagger</code>, then deploying the app — Dockerfile, environment secrets, and running in production. Ask me <em>"explain Lesson 15"</em> when ready.</p>
+</blockquote>
+
+</body></html>

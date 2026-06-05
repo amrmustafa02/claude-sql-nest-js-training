@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NestJS Advanced Plan — Production Engineering</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; --green:#188038; --orange:#e8710a; --red:#c62828; --purple:#9c27b0; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:920px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.4em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.15rem; margin-top:1.6em; color:var(--ink); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.88em;
+         font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.93rem; }
+  th, td { border:1px solid var(--line); padding:9px 13px; text-align:left; vertical-align:top; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.5em 1.2em; background:#f8faff;
+               color:#33373b; border-radius:0 6px 6px 0; }
+  .new   { border-left:4px solid var(--purple); background:#faf0ff; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .why   { border-left:4px solid var(--green);  background:#f0faf4; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .warn  { border-left:4px solid var(--orange); background:#fff8f1; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+
+  /* Lesson card grid */
+  .module { margin:1.8em 0; }
+  .module-header { padding:10px 18px; border-radius:8px 8px 0 0; font-weight:700; font-size:1.05rem; }
+  .lesson-card { border:1px solid var(--line); border-top:none; padding:14px 18px; }
+  .lesson-card:last-child { border-radius:0 0 8px 8px; }
+  .lesson-card:nth-child(even) { background:#fafbfc; }
+  .lesson-num { font-weight:700; min-width:36px; display:inline-block; }
+  .tag { display:inline-block; font-size:.75em; padding:2px 8px; border-radius:12px; font-weight:600; margin-left:6px; vertical-align:middle; }
+  .tag-new { background:#f3e5f5; color:#9c27b0; }
+  .tag-core { background:#e8f0fe; color:#1a73e8; }
+  .tag-perf { background:#e8f5e9; color:#188038; }
+  .tag-prod { background:#fce8e6; color:#c62828; }
+
+  /* Pyramid */
+  .pyramid-row { text-align:center; margin:2px 0; }
+</style></head><body>
+
+<h1>NestJS Advanced Plan — Production Engineering</h1>
+<p><em>Prerequisites: Lessons 1–15 (the 2-week intensive). Estimated time: <strong>4–5 weeks</strong> at 2–3 hrs/day.</em></p>
+
+<blockquote>
+<p><strong>Who this is for:</strong> you can already build and ship a NestJS REST API with JWT auth and a Prisma/PostgreSQL database. This plan covers what separates a <em>working</em> API from a <em>production-grade</em> one — the architecture, performance, reliability, and observability patterns that senior engineers reach for every day.</p>
+</blockquote>
+
+<hr />
+
+<h2>Why This Order?</h2>
+
+<p>Most advanced tutorials throw features at you alphabetically. I've deliberately ordered these the way a senior backend engineer would tackle a greenfield project: stabilise the codebase structure first, add universally-needed API patterns next, then layer in data complexity, performance, async work, and finally production observability. Each lesson reinforces the last.</p>
+
+<!-- ordering rationale table -->
+<table>
+<thead><tr><th>Phase</th><th>Why first</th><th>Lessons</th></tr></thead>
+<tbody>
+<tr><td><strong>Architecture</strong></td><td>A messy folder structure makes every subsequent feature harder. Fix it before writing another line.</td><td>1–2</td></tr>
+<tr><td><strong>Core API Patterns</strong></td><td>Filtering, pagination, and versioning are needed in almost every endpoint — learn them while the codebase is still small.</td><td>3–6</td></tr>
+<tr><td><strong>Data &amp; Access</strong></td><td>More advanced data operations (transactions, soft deletes) and fine-grained permissions. Builds on the Prisma foundation.</td><td>7–9</td></tr>
+<tr><td><strong>Performance &amp; Protection</strong></td><td>Once the API works correctly, make it fast and safe. Caching and rate limiting pay for themselves immediately.</td><td>10–12</td></tr>
+<tr><td><strong>Async &amp; Real-time</strong></td><td>Background jobs and WebSockets are architectural decisions that affect how you design the whole app — better done after the HTTP layer is solid.</td><td>13–15</td></tr>
+<tr><td><strong>Production Hardening</strong></td><td>Security, monitoring, and advanced testing are the last mile — they require everything else to be in place first.</td><td>16–18</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>Suggested Topics I Added (and Why)</h2>
+
+<div class="new">
+<p><strong>Topics you listed:</strong> filtering, searching, pagination, advanced pagination, rate limiting, WebSockets, file upload, caching, permissions, performance basics, background jobs, monitoring, code quality, project architecture.</p>
+<p><strong>Topics I added — all are production-critical:</strong></p>
+<ul>
+  <li><strong>API Versioning (Lesson 5)</strong> — the moment you ship a breaking change without versioning, you break all existing clients. Every public API needs this.</li>
+  <li><strong>Interceptors Deep Dive (Lesson 6)</strong> — logging, response transformation, and timeouts all live here. You need this before building advanced features.</li>
+  <li><strong>Advanced Prisma: Transactions, Soft Deletes, Audit Logs (Lesson 7)</strong> — soft deletes are on almost every data model in real products. Audit logs are required in any regulated industry.</li>
+  <li><strong>Event-Driven Architecture with EventEmitter (Lesson 15)</strong> — decouples modules cleanly. Sending a welcome email after registration shouldn't be hardwired into <code>AuthService</code>.</li>
+  <li><strong>Security Hardening (Lesson 16)</strong> — Helmet headers, CORS, input sanitisation, and brute-force protection. Not optional for production.</li>
+  <li><strong>Advanced Testing Patterns (Lesson 18)</strong> — test factories, fixtures, test containers with real Postgres in CI. Makes the test suite maintainable at scale.</li>
+</ul>
+</div>
+
+<hr />
+
+<h2>The 18-Lesson Map</h2>
+
+<!-- MODULE 1 -->
+<div class="module">
+  <div class="module-header" style="background:#1a73e8;color:#fff;">Module 1 — Architecture &amp; Quality Foundation (Days 1–3)</div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">1</span>
+    <strong>Project Architecture &amp; Folder Structure</strong>
+    <span class="tag tag-core">Foundation</span>
+    <p>The project you built in Lessons 1–15 has one flat module per feature. That doesn't scale. This lesson covers: Clean Architecture layers (domain / application / infrastructure), the difference between feature modules and shared modules, barrel exports (<code>index.ts</code>), the Repository Pattern as an abstraction over Prisma, and mono-repo vs single-repo trade-offs. You'll refactor the Task Manager into a proper layered structure that can grow to 50+ modules without becoming a mess.</p>
+    <p><strong>Key concepts:</strong> <code>src/modules/</code> vs <code>src/common/</code> vs <code>src/infrastructure/</code>, interface-driven services, dependency inversion, why circular dependencies happen and how to prevent them.</p>
+    <p><strong>Build:</strong> refactor the task-manager project into a layered architecture.</p>
+  </div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">2</span>
+    <strong>Code Quality Tooling</strong>
+    <span class="tag tag-core">Foundation</span>
+    <p>Set up the guardrails that keep a team's code consistent: <strong>ESLint</strong> with NestJS-specific rules, <strong>Prettier</strong> for formatting, <strong>Husky</strong> for git hooks, <strong>lint-staged</strong> to only lint changed files, and <strong>CommitLint</strong> to enforce conventional commit messages. These run automatically — no discipline required from developers.</p>
+    <p><strong>Key concepts:</strong> <code>.eslintrc.js</code>, <code>.prettierrc</code>, <code>husky install</code>, <code>pre-commit</code> hook, <code>commit-msg</code> hook, conventional commits (<code>feat:</code>, <code>fix:</code>, <code>chore:</code>). Why formatting arguments waste engineering time and how to end them permanently.</p>
+    <p><strong>Build:</strong> configure full lint + format + pre-commit pipeline.</p>
+  </div>
+</div>
+
+<!-- MODULE 2 -->
+<div class="module">
+  <div class="module-header" style="background:#e8710a;color:#fff;">Module 2 — Core API Patterns (Days 4–9)</div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">3</span>
+    <strong>Filtering, Sorting &amp; Full-Text Search</strong>
+    <span class="tag tag-core">Core API</span>
+    <p>Real APIs don't return everything — clients filter by status, sort by date, and search by keyword. This lesson builds a reusable query-builder pattern: a <code>QueryDto</code> that parses <code>?status=open&amp;sort=createdAt:desc&amp;search=milk</code> into a typed Prisma <code>where</code>/<code>orderBy</code> object. You'll also cover PostgreSQL full-text search with <code>mode: 'insensitive'</code> and <code>contains</code>, and when to use a dedicated search engine (Elasticsearch/Meilisearch) vs Postgres.</p>
+    <p><strong>Key concepts:</strong> generic filter DTOs with <code>class-transformer</code>, dynamic <code>where</code> building, multi-field search with <code>OR</code>, sort validation to prevent injection, <code>@ApiQuery</code> documentation.</p>
+    <p><strong>Build:</strong> <code>GET /tasks?search=buy&amp;status=open&amp;sortBy=title&amp;order=asc</code></p>
+  </div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">4</span>
+    <strong>Pagination — Offset &amp; Cursor-Based</strong>
+    <span class="tag tag-core">Core API</span>
+    <p>Two completely different pagination strategies, each with real trade-offs. <strong>Offset pagination</strong> (<code>?page=2&amp;limit=20</code>) is simple and supports random page access — but gets slow at high offsets and has the "page drift" problem (items added/removed shift results). <strong>Cursor pagination</strong> (<code>?cursor=eyJpZCI6MTAwfQ&amp;limit=20</code>) is efficient on any dataset size and consistent — but only supports next/previous navigation. You'll implement both and return a standardised <code>PaginatedResponseDto&lt;T&gt;</code>.</p>
+    <p><strong>Key concepts:</strong> <code>OFFSET</code> vs keyset pagination in SQL, opaque base64 cursors, <code>take</code>/<code>skip</code>/<code>cursor</code> in Prisma, metadata envelope (<code>data</code>, <code>meta.total</code>, <code>meta.nextCursor</code>), when each type is appropriate.</p>
+    <p><strong>Build:</strong> generic <code>PaginationService</code> used by every list endpoint.</p>
+  </div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">5</span>
+    <strong>API Versioning</strong>
+    <span class="tag tag-core">Core API</span>
+    <span class="tag tag-new">Added</span>
+    <p>Shipping a breaking change without versioning breaks existing clients instantly. This lesson covers all three NestJS versioning strategies — <strong>URI versioning</strong> (<code>/v1/tasks</code>), <strong>header versioning</strong> (<code>API-Version: 1</code>), and <strong>media type versioning</strong> (<code>Accept: application/vnd.api+json;version=1</code>) — and when to use each. You'll also learn how to run two versions of the same controller simultaneously during a migration period.</p>
+    <p><strong>Key concepts:</strong> <code>app.enableVersioning()</code>, <code>@Version('1')</code>, default version, <code>VERSION_NEUTRAL</code>, deprecation headers, migration strategies.</p>
+    <p><strong>Build:</strong> <code>GET /v1/tasks</code> returns flat array, <code>GET /v2/tasks</code> returns paginated envelope.</p>
+  </div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">6</span>
+    <strong>Interceptors Deep Dive</strong>
+    <span class="tag tag-core">Core API</span>
+    <span class="tag tag-new">Added</span>
+    <p>Interceptors wrap the entire request/response cycle — they run before and after the handler. You'll build four production interceptors: a <strong>logging interceptor</strong> (logs method, path, status, duration for every request), a <strong>transform interceptor</strong> (wraps every successful response in a <code>{ data, meta }</code> envelope), a <strong>timeout interceptor</strong> (kills requests that take longer than N seconds), and a <strong>serialisation interceptor</strong> (uses <code>class-transformer</code> to exclude <code>@Exclude()</code> fields without a separate DTO). Deep dive into <code>RxJS</code> Observable pipeline — why interceptors use <code>tap()</code>, <code>map()</code>, <code>catchError()</code>, and <code>timeout()</code>.</p>
+    <p><strong>Key concepts:</strong> <code>NestInterceptor</code>, <code>CallHandler.handle()</code>, <code>Observable</code>, RxJS operators, <code>ClassSerializerInterceptor</code>, <code>@Exclude()</code>/<code>@Expose()</code>.</p>
+    <p><strong>Build:</strong> global logging + transform + timeout interceptors applied in <code>main.ts</code>.</p>
+  </div>
+</div>
+
+<!-- MODULE 3 -->
+<div class="module">
+  <div class="module-header" style="background:#9c27b0;color:#fff;">Module 3 — Data &amp; Access Patterns (Days 10–15)</div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">7</span>
+    <strong>Advanced Prisma: Transactions, Soft Deletes &amp; Audit Logs</strong>
+    <span class="tag tag-new">Added</span>
+    <p>Three patterns that appear on almost every mature data model. <strong>Interactive transactions</strong> (vs the batch transactions from Lesson 9) let you do conditional logic mid-transaction — fetch, check, then write, all atomically. <strong>Soft deletes</strong> keep rows in the database but mark them as <code>deletedAt != null</code>; you'll implement a Prisma middleware that automatically adds <code>WHERE deletedAt IS NULL</code> to every query. <strong>Audit logging</strong> records every mutation (who changed what, when, old value, new value) using a generic Prisma extension or middleware.</p>
+    <p><strong>Key concepts:</strong> <code>prisma.$transaction(async tx =&gt; { … })</code> with error handling, <code>prisma.$use()</code> middleware, Prisma Client extensions, <code>@prisma/extension-accelerate</code>, restore vs hard delete, audit log schema design.</p>
+    <p><strong>Build:</strong> soft-delete Tasks + audit log table that records every task mutation.</p>
+  </div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">8</span>
+    <strong>Advanced Permissions with CASL</strong>
+    <span class="tag tag-core">Access</span>
+    <p>RBAC (Role-Based Access Control from Lesson 12) asks "does this role have permission?". ABAC (Attribute-Based Access Control) asks "does this user have permission to perform this action on this specific resource?". CASL (<em>Can, Allow, Subject-based Logic</em>) implements ABAC elegantly in Node.js. You'll define abilities like <code>can('update', Task, { userId: user.id })</code> — "a user can update Tasks that belong to them" — and use them in guards and service methods. The result is permission logic that's readable, testable, and centralised in one file.</p>
+    <p><strong>Key concepts:</strong> <code>@casl/ability</code>, <code>AbilityFactory</code>, subject detection, conditions-based permissions, <code>@CheckAbilities()</code> decorator + <code>AbilitiesGuard</code>, permission inheritance, why CASL beats a hand-rolled ownership guard.</p>
+    <p><strong>Build:</strong> replace <code>TaskOwnerGuard</code> from Lesson 12 with CASL abilities that admins and owners share cleanly.</p>
+  </div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">9</span>
+    <strong>File Upload &amp; Storage</strong>
+    <span class="tag tag-core">Core API</span>
+    <p>Handling binary data requires a completely different mindset from JSON. This lesson covers single and multiple file uploads using <code>@nestjs/platform-express</code> with <code>Multer</code>, validating file type and size with pipes, local disk storage for development, and <strong>AWS S3 (or compatible)</strong> for production using <code>@aws-sdk/client-s3</code> with pre-signed URLs. You'll also learn streaming uploads (for large files), serving files securely through the API vs public CDN URLs, and cleanup strategies for orphaned uploads.</p>
+    <p><strong>Key concepts:</strong> <code>@UploadedFile()</code>, <code>FileInterceptor</code>, <code>FilesInterceptor</code>, <code>ParseFilePipe</code>, MIME type validation, <code>multer-s3</code>, pre-signed S3 URLs, multipart vs base64, storing only the URL in the DB.</p>
+    <p><strong>Build:</strong> <code>POST /users/avatar</code> — upload and store a profile picture to S3, return the URL.</p>
+  </div>
+</div>
+
+<!-- MODULE 4 -->
+<div class="module">
+  <div class="module-header" style="background:#188038;color:#fff;">Module 4 — Performance &amp; Protection (Days 16–21)</div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">10</span>
+    <strong>Caching with Redis</strong>
+    <span class="tag tag-perf">Performance</span>
+    <p>The single biggest performance win for most APIs. This lesson covers in-memory caching (<code>@nestjs/cache-manager</code> with the <code>cache-manager-redis-yet</code> store), the <code>@CacheKey()</code> + <code>@CacheTTL()</code> decorators, manual cache control via <code>CacheManager</code>, and most importantly: <strong>cache invalidation strategies</strong> (TTL-based, event-driven, tag-based). You'll also cover HTTP caching headers (<code>ETag</code>, <code>Cache-Control</code>) so browsers and CDNs cache responses too. The lesson ends with a war story about stale cache leading to a production incident and how to prevent it.</p>
+    <p><strong>Key concepts:</strong> Redis setup with Docker, <code>CacheInterceptor</code>, cache key generation, cache stampede problem, cache-aside vs read-through, TTL strategy, when NOT to cache (user-specific data).</p>
+    <p><strong>Build:</strong> cache <code>GET /tasks</code> per user with Redis; invalidate on create/update/delete.</p>
+  </div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">11</span>
+    <strong>Rate Limiting &amp; Throttling</strong>
+    <span class="tag tag-prod">Protection</span>
+    <p>Protect your API from abuse, brute-force attacks, and accidental DDoS. <code>@nestjs/throttler</code> provides per-route and per-controller rate limiting. This lesson covers: global rate limits, different limits per route (login endpoint gets 5 req/min, regular endpoints get 100), IP-based vs user-based throttling, sliding window vs fixed window algorithms, returning proper <code>Retry-After</code> headers, and storing throttle state in <strong>Redis</strong> (so limits work across multiple app instances). Also covers <code>ThrottlerGuard</code> with custom storage for distributed setups.</p>
+    <p><strong>Key concepts:</strong> <code>ThrottlerModule.forRootAsync()</code>, <code>@Throttle()</code>, <code>@SkipThrottle()</code>, <code>ThrottlerStorageRedisService</code>, distributed rate limiting, why in-memory throttling fails in multi-instance deployments.</p>
+    <p><strong>Build:</strong> strict limit on auth endpoints (5/min), relaxed limit on data endpoints (200/min), Redis-backed.</p>
+  </div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">12</span>
+    <strong>Performance Basics &amp; Query Optimisation</strong>
+    <span class="tag tag-perf">Performance</span>
+    <p>Most performance problems are database problems. This lesson teaches you to find and fix them: the <strong>N+1 query problem</strong> (how it appears, how Prisma's <code>include</code> solves it, how to spot it in logs), proper <strong>database indexing</strong> (when to add indexes, composite indexes, partial indexes in Prisma schema), <strong>query analysis</strong> with <code>EXPLAIN ANALYZE</code>, <strong>response compression</strong> with <code>compression</code> middleware, and <strong>payload trimming</strong> (never <code>SELECT *</code> in production). Also covers <code>prisma.$queryRaw</code> for the 5% of queries Prisma can't optimise.</p>
+    <p><strong>Key concepts:</strong> <code>@@index</code> in Prisma schema, <code>select</code> to limit columns, <code>prisma.$on('query', …)</code> for query logging, <code>EXPLAIN</code> output reading, compression middleware, HTTP/2, database connection pool sizing.</p>
+    <p><strong>Build:</strong> profile the task list endpoint before and after — target a 10× query speedup.</p>
+  </div>
+</div>
+
+<!-- MODULE 5 -->
+<div class="module">
+  <div class="module-header" style="background:#f9ab00;color:#202124;">Module 5 — Async &amp; Real-time (Days 22–27)</div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">13</span>
+    <strong>Background Jobs with BullMQ</strong>
+    <span class="tag tag-core">Async</span>
+    <p>Some work should not happen in a request/response cycle: sending emails, processing uploaded images, generating reports, syncing with third-party APIs. <strong>BullMQ</strong> (the modern successor to Bull) is the de-facto queue for Node.js, backed by Redis. This lesson covers: creating queues and workers with <code>@nestjs/bullmq</code>, job types (simple, delayed, repeating/cron), job priorities, retries with exponential backoff, dead-letter handling for permanently-failed jobs, and the BullMQ Board UI for monitoring queue state.</p>
+    <p><strong>Key concepts:</strong> <code>@InjectQueue()</code>, <code>@Processor()</code>, <code>@Process()</code>, job data typing, concurrency settings, <code>removeOnComplete</code>/<code>removeOnFail</code>, Bull Board dashboard, queue metrics, graceful shutdown.</p>
+    <p><strong>Build:</strong> send a welcome email (via Nodemailer) in a background job after registration — never block the HTTP response.</p>
+  </div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">14</span>
+    <strong>WebSockets &amp; Real-time</strong>
+    <span class="tag tag-core">Real-time</span>
+    <p>HTTP is request/response — for live notifications, chat, or collaborative features you need persistent connections. NestJS supports WebSockets natively via <strong>Socket.io</strong> (the <code>@nestjs/websockets</code> + <code>@nestjs/platform-socket.io</code> packages). This lesson covers: Gateways (the WebSocket equivalent of Controllers), namespaces and rooms, <strong>authenticating WebSocket connections</strong> using the same JWT strategy from Lesson 11, emitting events from HTTP handlers (notify connected clients when a task is created), and graceful fallback for clients that don't support WebSockets.</p>
+    <p><strong>Key concepts:</strong> <code>@WebSocketGateway()</code>, <code>@SubscribeMessage()</code>, <code>@ConnectedSocket()</code>, <code>@MessageBody()</code>, <code>WsGuard</code> for JWT auth, <code>server.to(room).emit()</code>, horizontal scaling with Redis adapter.</p>
+    <p><strong>Build:</strong> notify connected clients in real-time when any of their tasks changes (create/update/delete).</p>
+  </div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">15</span>
+    <strong>Event-Driven Architecture with EventEmitter</strong>
+    <span class="tag tag-new">Added</span>
+    <p>When <code>AuthService.register()</code> needs to send a welcome email, create a default workspace, and log a signup event, hardwiring all of that inside one service creates tight coupling. <strong>NestJS EventEmitter</strong> (<code>@nestjs/event-emitter</code>) lets services emit domain events (<code>user.registered</code>) and have multiple handlers react independently — the email handler, the workspace handler, and the analytics handler all listen without knowing about each other. This is the foundation of event-driven architecture.</p>
+    <p><strong>Key concepts:</strong> <code>EventEmitter2</code>, <code>@OnEvent('user.registered')</code>, synchronous vs async handlers, wildcard listeners (<code>user.*</code>), typed event payloads, ordering of handlers, error isolation (one failing handler doesn't block others), when to use EventEmitter vs a queue (Lesson 13) vs a message broker.</p>
+    <p><strong>Build:</strong> decouple welcome email + activity log from <code>AuthService</code> using domain events.</p>
+  </div>
+</div>
+
+<!-- MODULE 6 -->
+<div class="module">
+  <div class="module-header" style="background:#c62828;color:#fff;">Module 6 — Production Hardening (Days 28–35)</div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">16</span>
+    <strong>Security Hardening</strong>
+    <span class="tag tag-prod">Production</span>
+    <span class="tag tag-new">Added</span>
+    <p>Authentication + authorisation from Lessons 11–12 are the beginning of security, not the end. This lesson covers the remaining attack surface: <strong>Helmet</strong> for security headers (CSP, HSTS, X-Frame-Options), <strong>CORS</strong> configuration with per-environment origin allowlists, <strong>input sanitisation</strong> against XSS with <code>class-sanitizer</code>, preventing <strong>parameter pollution</strong>, <strong>brute-force protection</strong> beyond throttling (account lockout after N failed logins), <strong>CSRF protection</strong> for cookie-based auth, secure cookie flags, and validating file uploads against MIME-type spoofing. Each attack is demonstrated, then fixed.</p>
+    <p><strong>Key concepts:</strong> <code>helmet()</code>, <code>app.enableCors({ origin: allowList })</code>, <code>@Transform(({ value }) =&gt; sanitize(value))</code>, content-type sniffing, SQL injection in raw queries, dependency scanning with <code>npm audit</code>.</p>
+    <p><strong>Build:</strong> full security audit of the task-manager API — before/after comparison.</p>
+  </div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">17</span>
+    <strong>Monitoring &amp; Observability</strong>
+    <span class="tag tag-prod">Production</span>
+    <p>You can't fix what you can't see. Observability has three pillars: <strong>logs</strong>, <strong>metrics</strong>, and <strong>traces</strong>. This lesson sets up all three: structured JSON logging with <strong>Pino</strong> via <code>nestjs-pino</code> (replaces the default NestJS logger, dramatically faster), application metrics exposed as a Prometheus endpoint using <code>@willsoto/nestjs-prometheus</code> (request count, error rate, response time histograms), error tracking with <strong>Sentry</strong> (<code>@sentry/node</code> catches unhandled exceptions and sends them to a dashboard with stack trace + context), and a production-ready health check using <code>@nestjs/terminus</code> (checks DB, Redis, and disk).</p>
+    <p><strong>Key concepts:</strong> structured logging (correlation IDs, request context), Prometheus counter/histogram/gauge, Grafana dashboard basics, Sentry source maps, <code>HealthCheckService</code>, <code>PrismaHealthIndicator</code>, <code>RedisHealthIndicator</code>.</p>
+    <p><strong>Build:</strong> full observability stack — Pino logs, Prometheus metrics, Sentry errors, Terminus health.</p>
+  </div>
+
+  <div class="lesson-card">
+    <span class="lesson-num">18</span>
+    <strong>Advanced Testing Patterns</strong>
+    <span class="tag tag-prod">Production</span>
+    <span class="tag tag-new">Added</span>
+    <p>The test suite from Lesson 14 gets fragile at scale: mocks drift from reality, tests share global state, and E2E tests are slow because migrations run on every CI run. This lesson fixes that: <strong>Test factories</strong> with <code>@jorgebodega/typeorm-factory</code> or hand-rolled factories generate realistic test data without repetition. <strong>Test containers</strong> (<code>testcontainers</code>) spin up a real PostgreSQL Docker container for tests — no shared state, no mocks, production-accurate. <strong>Snapshot testing</strong> for API responses catches unintended changes to response shapes. <strong>Contract testing</strong> basics with Pact. Also covers parallel test execution and making E2E tests fast enough for CI.</p>
+    <p><strong>Key concepts:</strong> factory pattern, <code>faker.js</code> for realistic data, <code>testcontainers-node</code>, test isolation via transactions (rollback after each test), jest <code>--maxWorkers</code>, database seeding strategies, contract vs integration vs E2E trade-offs.</p>
+    <p><strong>Build:</strong> replace all manual mock objects with factories; run E2E against a real containerised DB.</p>
+  </div>
+</div>
+
+<hr />
+
+<h2>Full Lesson Index</h2>
+
+<table>
+<thead>
+<tr>
+  <th style="width:60px">Lesson</th>
+  <th>Topic</th>
+  <th style="width:90px">Module</th>
+  <th style="width:60px">Status</th>
+</tr>
+</thead>
+<tbody>
+<tr><td>1</td><td><a href="advanced/advanced_lesson_01.html">Project Architecture &amp; Folder Structure</a></td><td>Architecture</td><td>✅ done</td></tr>
+<tr><td>2</td><td>Code Quality Tooling (ESLint, Prettier, Husky)</td><td>Architecture</td><td>⏳ pending</td></tr>
+<tr><td>3</td><td>Filtering, Sorting &amp; Full-Text Search</td><td>Core API</td><td>⏳ pending</td></tr>
+<tr><td>4</td><td>Pagination — Offset &amp; Cursor-Based</td><td>Core API</td><td>⏳ pending</td></tr>
+<tr><td>5</td><td>API Versioning ✦</td><td>Core API</td><td>⏳ pending</td></tr>
+<tr><td>6</td><td>Interceptors Deep Dive ✦</td><td>Core API</td><td>⏳ pending</td></tr>
+<tr><td>7</td><td>Advanced Prisma: Transactions, Soft Deletes &amp; Audit Logs ✦</td><td>Data</td><td>⏳ pending</td></tr>
+<tr><td>8</td><td>Advanced Permissions with CASL</td><td>Data</td><td>⏳ pending</td></tr>
+<tr><td>9</td><td>File Upload &amp; Storage (S3)</td><td>Data</td><td>⏳ pending</td></tr>
+<tr><td>10</td><td>Caching with Redis</td><td>Performance</td><td>⏳ pending</td></tr>
+<tr><td>11</td><td>Rate Limiting &amp; Throttling</td><td>Performance</td><td>⏳ pending</td></tr>
+<tr><td>12</td><td>Performance Basics &amp; Query Optimisation</td><td>Performance</td><td>⏳ pending</td></tr>
+<tr><td>13</td><td>Background Jobs with BullMQ</td><td>Async</td><td>⏳ pending</td></tr>
+<tr><td>14</td><td>WebSockets &amp; Real-time</td><td>Async</td><td>⏳ pending</td></tr>
+<tr><td>15</td><td>Event-Driven Architecture with EventEmitter ✦</td><td>Async</td><td>⏳ pending</td></tr>
+<tr><td>16</td><td><a href="advanced/advanced_lesson_security.html">Security Hardening ✦</a></td><td>Production</td><td>✅ done</td></tr>
+<tr><td>17</td><td>Monitoring &amp; Observability</td><td>Production</td><td>⏳ pending</td></tr>
+<tr><td>18</td><td>Advanced Testing Patterns ✦</td><td>Production</td><td>⏳ pending</td></tr>
+</tbody>
+</table>
+
+<p><em>✦ = topic added by the instructor (not in the original request) — see "Suggested Topics" above for rationale.</em></p>
+
+<hr />
+
+<h2>Technology Stack for This Plan</h2>
+
+<table>
+<thead><tr><th>What</th><th>Package(s)</th><th>First used</th></tr></thead>
+<tbody>
+<tr><td>Lint + format</td><td><code>eslint</code>, <code>prettier</code>, <code>@typescript-eslint/*</code></td><td>Lesson 2</td></tr>
+<tr><td>Git hooks</td><td><code>husky</code>, <code>lint-staged</code>, <code>@commitlint/cli</code></td><td>Lesson 2</td></tr>
+<tr><td>Pagination helper</td><td>custom utility + Prisma</td><td>Lesson 4</td></tr>
+<tr><td>CASL permissions</td><td><code>@casl/ability</code>, <code>@casl/prisma</code></td><td>Lesson 8</td></tr>
+<tr><td>File upload</td><td><code>multer</code>, <code>@types/multer</code>, <code>@aws-sdk/client-s3</code></td><td>Lesson 9</td></tr>
+<tr><td>Caching</td><td><code>@nestjs/cache-manager</code>, <code>cache-manager-redis-yet</code></td><td>Lesson 10</td></tr>
+<tr><td>Rate limiting</td><td><code>@nestjs/throttler</code>, <code>@nest-lab/throttler-storage-redis</code></td><td>Lesson 11</td></tr>
+<tr><td>Background jobs</td><td><code>@nestjs/bullmq</code>, <code>bullmq</code></td><td>Lesson 13</td></tr>
+<tr><td>Email</td><td><code>nodemailer</code>, <code>@types/nodemailer</code></td><td>Lesson 13</td></tr>
+<tr><td>WebSockets</td><td><code>@nestjs/websockets</code>, <code>@nestjs/platform-socket.io</code>, <code>socket.io</code></td><td>Lesson 14</td></tr>
+<tr><td>Events</td><td><code>@nestjs/event-emitter</code></td><td>Lesson 15</td></tr>
+<tr><td>Security headers</td><td><code>helmet</code></td><td>Lesson 16</td></tr>
+<tr><td>Structured logging</td><td><code>nestjs-pino</code>, <code>pino-pretty</code></td><td>Lesson 17</td></tr>
+<tr><td>Metrics</td><td><code>@willsoto/nestjs-prometheus</code>, <code>prom-client</code></td><td>Lesson 17</td></tr>
+<tr><td>Error tracking</td><td><code>@sentry/node</code></td><td>Lesson 17</td></tr>
+<tr><td>Health checks</td><td><code>@nestjs/terminus</code></td><td>Lesson 17</td></tr>
+<tr><td>Test factories</td><td><code>@faker-js/faker</code></td><td>Lesson 18</td></tr>
+<tr><td>Test containers</td><td><code>testcontainers</code></td><td>Lesson 18</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>5-Week Schedule</h2>
+
+<table>
+<thead>
+<tr><th>Week</th><th>Days</th><th>Lessons</th><th>Focus</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>Week 1</strong></td><td>1–7</td><td>1, 2, 3, 4</td><td>Architecture foundation + core API patterns (filtering, pagination)</td></tr>
+<tr><td><strong>Week 2</strong></td><td>8–14</td><td>5, 6, 7, 8</td><td>Versioning, interceptors, advanced Prisma, CASL permissions</td></tr>
+<tr><td><strong>Week 3</strong></td><td>15–21</td><td>9, 10, 11, 12</td><td>File upload, caching, rate limiting, query performance</td></tr>
+<tr><td><strong>Week 4</strong></td><td>22–28</td><td>13, 14, 15</td><td>BullMQ jobs, WebSockets, event-driven architecture</td></tr>
+<tr><td><strong>Week 5</strong></td><td>29–35</td><td>16, 17, 18</td><td>Security hardening, full observability stack, advanced testing</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>After This Plan — What's Beyond</h2>
+
+<p>Once you've completed all 18 advanced lessons, the natural next steps for a senior engineer are:</p>
+
+<table>
+<thead><tr><th>Topic</th><th>Why it matters</th></tr></thead>
+<tbody>
+<tr><td><strong>Microservices</strong></td><td>NestJS has first-class microservice support (TCP, NATS, Kafka, RabbitMQ transporters). The event-driven patterns from Lesson 15 scale naturally here.</td></tr>
+<tr><td><strong>GraphQL</strong></td><td><code>@nestjs/graphql</code> + Apollo Server. Code-first approach means your TypeScript classes generate the schema. Essential for mobile-heavy products.</td></tr>
+<tr><td><strong>CI/CD Pipelines</strong></td><td>GitHub Actions workflows that run lint → test → build → push Docker image → deploy. The Docker + testing foundation from the beginner course slots straight in.</td></tr>
+<tr><td><strong>CQRS &amp; Event Sourcing</strong></td><td><code>@nestjs/cqrs</code>. Separates read and write models. Powerful for complex domains; overkill for simple ones.</td></tr>
+<tr><td><strong>OpenTelemetry</strong></td><td>Distributed tracing across microservices. Shows you exactly where latency lives in a multi-service request.</td></tr>
+<tr><td><strong>Database sharding &amp; read replicas</strong></td><td>Prisma supports read replicas natively. Know when you've hit the limits of a single Postgres instance.</td></tr>
+</tbody>
+</table>
+
+<div class="why">
+<p>💡 <strong>A word from a senior engineer:</strong> most developers rush to learn the exciting topics (WebSockets, microservices) before mastering the boring ones (architecture, code quality, observability). The boring ones are what separate applications that <em>work</em> from applications that are <em>maintainable</em>. Do Lessons 1–2 first, even if they feel unsexy. Your future self — and your teammates — will thank you.</p>
+</div>
+
+</body></html>

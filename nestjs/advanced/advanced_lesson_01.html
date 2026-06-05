@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Lesson 1 — Project Architecture &amp; Folder Structure</title>
+<style>
+  :root {
+    --blue:#1a73e8; --ink:#202124; --muted:#5f6368;
+    --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa;
+    --green:#188038; --orange:#e8710a; --red:#c62828; --purple:#9c27b0;
+  }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+         color:var(--ink); line-height:1.65; max-width:900px;
+         margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue);
+       border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.88em;
+         font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px;
+        overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.87em; line-height:1.55; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.93rem; }
+  th, td { border:1px solid var(--line); padding:8px 13px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0;
+               padding:.5em 1.2em; background:#f8faff;
+               color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.6em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line);
+                 border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn { border-left:4px solid var(--orange); background:#fff8f1;
+          padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip  { border-left:4px solid var(--green);  background:#f0faf4;
+          padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .rule { border-left:4px solid var(--purple); background:#faf0ff;
+          padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+</style></head><body>
+
+<h1>Advanced Lesson 1 — Project Architecture &amp; Folder Structure</h1>
+<p><em>Module 1 · Advanced Track · ~3 hrs · Prerequisite: Lessons 1–15 completed</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> evolve the flat, lesson-by-lesson structure of the task-manager into a layered architecture that can grow to 50+ modules without becoming a maze. You'll understand the <em>why</em> behind every folder decision — not just copy a template — so you can make the right call on your own projects.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. The Problem — What You Have After 15 Lessons</h2>
+
+<p>Your current project looks like this:</p>
+
+<pre><code class="language-bash">src/
+├── app.module.ts
+├── main.ts
+├── auth/
+│   ├── auth.module.ts
+│   ├── auth.service.ts          # register, login, validateUser, signToken — all in one
+│   ├── auth.controller.ts
+│   ├── strategies/
+│   ├── guards/
+│   └── decorators/
+├── tasks/
+│   ├── tasks.module.ts
+│   ├── tasks.service.ts         # CRUD + ownership checks + business rules — mixed together
+│   ├── tasks.controller.ts
+│   └── dto/
+├── users/
+│   ├── users.module.ts
+│   ├── users.service.ts         # DB access AND business logic in same methods
+│   └── users.controller.ts
+├── prisma/
+│   └── prisma.service.ts
+└── common/
+    ├── filters/
+    ├── exceptions/
+    └── decorators/
+</code></pre>
+
+<p>This is fine for a 15-lesson project. But notice what's mixed together in each service:</p>
+
+<!-- DIAGRAM 1: what's mixed in a flat service -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 210" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#c62828">The flat service problem — too many responsibilities in one class</text>
+
+  <rect x="20" y="40" width="720" height="155" rx="8" fill="#fff3f2" stroke="#c62828" stroke-width="1.5"/>
+  <text x="380" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="#c62828">TasksService (current) — does everything</text>
+
+  <rect x="40"  y="75" width="160" height="105" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.2"/>
+  <text x="120" y="96" text-anchor="middle" font-size="10" font-weight="700" fill="#c62828">HTTP concerns</text>
+  <text x="120" y="114" text-anchor="middle" font-size="9" fill="#202124">Parsing query params</text>
+  <text x="120" y="129" text-anchor="middle" font-size="9" fill="#202124">Shaping response DTOs</text>
+  <text x="120" y="144" text-anchor="middle" font-size="9" fill="#202124">Throwing HttpExceptions</text>
+  <text x="120" y="162" text-anchor="middle" font-size="9" fill="#5f6368">should be in controller</text>
+
+  <rect x="220" y="75" width="160" height="105" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.2"/>
+  <text x="300" y="96" text-anchor="middle" font-size="10" font-weight="700" fill="#c62828">Business logic</text>
+  <text x="300" y="114" text-anchor="middle" font-size="9" fill="#202124">Ownership checks</text>
+  <text x="300" y="129" text-anchor="middle" font-size="9" fill="#202124">Completion rules</text>
+  <text x="300" y="144" text-anchor="middle" font-size="9" fill="#202124">Domain validation</text>
+  <text x="300" y="162" text-anchor="middle" font-size="9" fill="#188038">✓ correct place</text>
+
+  <rect x="400" y="75" width="160" height="105" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.2"/>
+  <text x="480" y="96" text-anchor="middle" font-size="10" font-weight="700" fill="#c62828">Data access</text>
+  <text x="480" y="114" text-anchor="middle" font-size="9" fill="#202124">Prisma queries</text>
+  <text x="480" y="129" text-anchor="middle" font-size="9" fill="#202124">SQL shape decisions</text>
+  <text x="480" y="144" text-anchor="middle" font-size="9" fill="#202124">DB transaction logic</text>
+  <text x="480" y="162" text-anchor="middle" font-size="9" fill="#5f6368">should be in repository</text>
+
+  <rect x="580" y="75" width="140" height="105" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.2"/>
+  <text x="650" y="96" text-anchor="middle" font-size="10" font-weight="700" fill="#c62828">Infrastructure</text>
+  <text x="650" y="114" text-anchor="middle" font-size="9" fill="#202124">Cache calls</text>
+  <text x="650" y="129" text-anchor="middle" font-size="9" fill="#202124">Queue enqueue</text>
+  <text x="650" y="144" text-anchor="middle" font-size="9" fill="#202124">External API calls</text>
+  <text x="650" y="162" text-anchor="middle" font-size="9" fill="#5f6368">should be in adapters</text>
+</svg>
+</div>
+
+<p>When every concern lives in one class, changing the database requires touching business logic, adding caching breaks unrelated unit tests, and testing business rules requires mocking the entire Prisma client. That's the smell. Layered architecture separates them.</p>
+
+<hr />
+
+<h2>2. Clean Architecture — The Core Idea</h2>
+
+<p>Clean Architecture (Robert Martin, 2017) has one rule: <strong>dependencies point inward</strong>. The business logic at the centre knows nothing about the database, the HTTP framework, or any external service. The outer layers adapt to it — not the other way around.</p>
+
+<!-- DIAGRAM 2: clean architecture rings -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 310" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="arrd" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/></marker>
+  </defs>
+
+  <!-- Rings (outermost to innermost) -->
+  <circle cx="380" cy="165" r="145" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <circle cx="380" cy="165" r="108" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <circle cx="380" cy="165" r="72"  fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <circle cx="380" cy="165" r="38"  fill="#e8f5e9" stroke="#188038" stroke-width="2"/>
+
+  <!-- Labels -->
+  <text x="380" y="160" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">Domain</text>
+  <text x="380" y="175" text-anchor="middle" font-size="9"  fill="#188038">Entities · Value Objects</text>
+
+  <text x="380" y="118" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">Application</text>
+  <text x="380" y="133" text-anchor="middle" font-size="9"  fill="#1a73e8">Use Cases · Services</text>
+
+  <text x="380" y="72"  text-anchor="middle" font-size="10" font-weight="700" fill="#e8710a">Infrastructure</text>
+  <text x="380" y="87"  text-anchor="middle" font-size="9"  fill="#e8710a">Repositories · Adapters</text>
+
+  <text x="380" y="30"  text-anchor="middle" font-size="10" font-weight="700" fill="#c62828">Presentation</text>
+  <text x="380" y="45"  text-anchor="middle" font-size="9"  fill="#c62828">Controllers · Gateways</text>
+
+  <!-- Dependency arrows (pointing inward) -->
+  <path d="M380,52 L380,60" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#arrd)"/>
+  <path d="M380,95 L380,103" stroke="#e8710a" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+  <path d="M380,130 L380,138" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+
+  <!-- Right side labels -->
+  <text x="560" y="168" font-size="10" font-weight="700" fill="#188038">Domain layer</text>
+  <text x="560" y="183" font-size="9"  fill="#5f6368">Pure TypeScript classes.</text>
+  <text x="560" y="196" font-size="9"  fill="#5f6368">No imports from NestJS,</text>
+  <text x="560" y="209" font-size="9"  fill="#5f6368">Prisma, or Express.</text>
+
+  <text x="560" y="230" font-size="10" font-weight="700" fill="#1a73e8">Application layer</text>
+  <text x="560" y="245" font-size="9"  fill="#5f6368">Orchestrates domain.</text>
+  <text x="560" y="258" font-size="9"  fill="#5f6368">Calls repositories via</text>
+  <text x="560" y="271" font-size="9"  fill="#5f6368">interfaces, not directly.</text>
+
+  <!-- Dependency rule note -->
+  <text x="380" y="295" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">The Dependency Rule: source code dependencies point INWARD only.</text>
+</svg>
+</div>
+
+<p>In a NestJS project you don't need to implement every ring perfectly — that's over-engineering for a small API. But you do need to understand the principle so you can apply the right amount of it. For the task-manager, we'll apply two key ideas: <strong>separating data access from business logic</strong> (Repository Pattern) and <strong>separating HTTP concerns from application logic</strong> (thin controllers).</p>
+
+<hr />
+
+<h2>3. The Target Folder Structure</h2>
+
+<p>Here's the structure you'll refactor to. Every folder has a clear, single responsibility:</p>
+
+<pre><code class="language-bash">src/
+├── main.ts
+├── app.module.ts
+│
+├── modules/                        ← one sub-folder per feature domain
+│   ├── auth/
+│   │   ├── auth.module.ts
+│   │   ├── auth.service.ts         ← business logic only (register, login)
+│   │   ├── auth.controller.ts      ← HTTP wiring only
+│   │   ├── dto/
+│   │   │   ├── register.dto.ts
+│   │   │   └── login.dto.ts
+│   │   ├── strategies/
+│   │   ├── guards/
+│   │   └── decorators/
+│   │
+│   ├── tasks/
+│   │   ├── tasks.module.ts
+│   │   ├── tasks.service.ts        ← business logic (scoped to a use-case)
+│   │   ├── tasks.controller.ts
+│   │   ├── tasks.repository.ts     ← ALL Prisma calls for tasks ← NEW
+│   │   └── dto/
+│   │
+│   └── users/
+│       ├── users.module.ts
+│       ├── users.service.ts
+│       ├── users.controller.ts
+│       └── users.repository.ts     ← ALL Prisma calls for users ← NEW
+│
+├── common/                         ← shared across ALL modules (no feature logic)
+│   ├── filters/
+│   │   ├── http-exception.filter.ts
+│   │   ├── prisma-exception.filter.ts
+│   │   └── all-exceptions.filter.ts
+│   ├── interceptors/               ← new home for logging/transform interceptors
+│   │   ├── logging.interceptor.ts
+│   │   └── transform.interceptor.ts
+│   ├── decorators/
+│   │   ├── get-user.decorator.ts
+│   │   └── public.decorator.ts
+│   ├── exceptions/
+│   │   └── task-not-found.exception.ts
+│   ├── pipes/
+│   │   └── parse-pagination.pipe.ts  ← reusable across all list endpoints
+│   └── dto/
+│       └── paginated-response.dto.ts ← shared response shape
+│
+├── config/                         ← all environment config (Lesson 13)
+│   ├── app.config.ts
+│   ├── database.config.ts
+│   ├── jwt.config.ts
+│   └── env.validation.ts
+│
+└── infrastructure/                 ← external service adapters (Redis, S3, email)
+    └── prisma/
+        ├── prisma.module.ts
+        └── prisma.service.ts
+</code></pre>
+
+<div class="tip">
+<p>💡 <strong>The rule of thumb for what goes where:</strong> if deleting a feature module should also delete the code, it belongs inside that module. If another module also needs it, it belongs in <code>common/</code>. If it talks to an external system (DB, cache, email), it belongs in <code>infrastructure/</code>.</p>
+</div>
+
+<!-- DIAGRAM 3: module anatomy -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 220" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Anatomy of a feature module — each file has one job</text>
+
+  <!-- Module box -->
+  <rect x="20" y="40" width="720" height="165" rx="8" fill="#f6f8fa" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="380" y="60" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">tasks/</text>
+
+  <rect x="40"  y="70" width="135" height="120" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.2"/>
+  <text x="108" y="91" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">tasks.controller.ts</text>
+  <text x="108" y="108" text-anchor="middle" font-size="9" fill="#202124">Route decorators</text>
+  <text x="108" y="122" text-anchor="middle" font-size="9" fill="#202124">Parse HTTP inputs</text>
+  <text x="108" y="136" text-anchor="middle" font-size="9" fill="#202124">Call service methods</text>
+  <text x="108" y="150" text-anchor="middle" font-size="9" fill="#202124">Return results</text>
+  <text x="108" y="178" text-anchor="middle" font-size="9" fill="#5f6368" font-style="italic">No Prisma. No business logic.</text>
+
+  <rect x="193" y="70" width="135" height="120" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.2"/>
+  <text x="261" y="91" text-anchor="middle" font-size="10" font-weight="700" fill="#f9ab00">tasks.service.ts</text>
+  <text x="261" y="108" text-anchor="middle" font-size="9" fill="#202124">Business rules</text>
+  <text x="261" y="122" text-anchor="middle" font-size="9" fill="#202124">Orchestration logic</text>
+  <text x="261" y="136" text-anchor="middle" font-size="9" fill="#202124">Calls repository</text>
+  <text x="261" y="150" text-anchor="middle" font-size="9" fill="#202124">Throws domain errors</text>
+  <text x="261" y="178" text-anchor="middle" font-size="9" fill="#5f6368" font-style="italic">No Prisma directly.</text>
+
+  <rect x="346" y="70" width="135" height="120" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.2"/>
+  <text x="414" y="91" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">tasks.repository.ts</text>
+  <text x="414" y="108" text-anchor="middle" font-size="9" fill="#202124">All Prisma queries</text>
+  <text x="414" y="122" text-anchor="middle" font-size="9" fill="#202124">findAll, findOne</text>
+  <text x="414" y="136" text-anchor="middle" font-size="9" fill="#202124">create, update, delete</text>
+  <text x="414" y="150" text-anchor="middle" font-size="9" fill="#202124">Knows DB schema</text>
+  <text x="414" y="178" text-anchor="middle" font-size="9" fill="#5f6368" font-style="italic">No business rules.</text>
+
+  <rect x="499" y="70" width="135" height="120" rx="6" fill="#fce8e6" stroke="#9c27b0" stroke-width="1.2"/>
+  <text x="567" y="91" text-anchor="middle" font-size="10" font-weight="700" fill="#9c27b0">dto/</text>
+  <text x="567" y="108" text-anchor="middle" font-size="9" fill="#202124">create-task.dto.ts</text>
+  <text x="567" y="122" text-anchor="middle" font-size="9" fill="#202124">update-task.dto.ts</text>
+  <text x="567" y="136" text-anchor="middle" font-size="9" fill="#202124">task-response.dto.ts</text>
+  <text x="567" y="150" text-anchor="middle" font-size="9" fill="#202124">query-task.dto.ts</text>
+  <text x="567" y="178" text-anchor="middle" font-size="9" fill="#5f6368" font-style="italic">Input/output shapes only.</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>4. The Repository Pattern — Separating DB Access</h2>
+
+<p>The Repository Pattern puts all database queries behind a dedicated class. The service calls the repository — it never imports Prisma directly. This gives you three wins: easy mocking in unit tests (mock the repository, not Prisma), ability to swap the database (replace Prisma with TypeORM — only the repositories change), and a single place to look for every query on a model.</p>
+
+<h3>Before — Service calls Prisma directly</h3>
+<pre><code class="language-typescript">// tasks.service.ts — BEFORE (mixed concerns)
+@Injectable()
+export class TasksService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async findOne(userId: number, taskId: number) {
+    const task = await this.prisma.task.findFirst({  // ← DB detail in the service
+      where: { id: taskId, userId },
+      select: { id: true, title: true, completed: true, createdAt: true },
+    });
+    if (!task) throw new TaskNotFoundException(taskId);
+    return task;
+  }
+}
+</code></pre>
+
+<h3>After — Repository owns all DB calls</h3>
+<pre><code class="language-typescript">// src/modules/tasks/tasks.repository.ts
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { Prisma }       from '../../generated/prisma/client';
+
+@Injectable()
+export class TasksRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  findAll(userId: number, where?: Prisma.TaskWhereInput) {
+    return this.prisma.task.findMany({
+      where: { userId, deletedAt: null, ...where },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  findOne(id: number, userId: number) {
+    return this.prisma.task.findFirst({
+      where: { id, userId, deletedAt: null },
+    });
+  }
+
+  create(userId: number, data: Prisma.TaskCreateInput) {
+    return this.prisma.task.create({ data: { ...data, userId } });
+  }
+
+  update(id: number, data: Prisma.TaskUpdateInput) {
+    return this.prisma.task.update({ where: { id }, data });
+  }
+
+  softDelete(id: number) {
+    return this.prisma.task.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    });
+  }
+}
+</code></pre>
+
+<pre><code class="language-typescript">// src/modules/tasks/tasks.service.ts — AFTER (clean)
+import { Injectable } from '@nestjs/common';
+import { TasksRepository } from './tasks.repository';
+import { TaskNotFoundException } from '../../common/exceptions/task-not-found.exception';
+import { CreateTaskDto } from './dto/create-task.dto';
+import { UpdateTaskDto } from './dto/update-task.dto';
+
+@Injectable()
+export class TasksService {
+  constructor(private readonly tasksRepo: TasksRepository) {}  // ← repository, not Prisma
+
+  async findAll(userId: number) {
+    return this.tasksRepo.findAll(userId);
+  }
+
+  async findOne(userId: number, taskId: number) {
+    const task = await this.tasksRepo.findOne(taskId, userId);
+    if (!task) throw new TaskNotFoundException(taskId);
+    return task;
+  }
+
+  async create(userId: number, dto: CreateTaskDto) {
+    return this.tasksRepo.create(userId, dto);
+  }
+
+  async update(userId: number, taskId: number, dto: UpdateTaskDto) {
+    await this.findOne(userId, taskId);                          // ownership check (throws if not found)
+    return this.tasksRepo.update(taskId, dto);
+  }
+
+  async remove(userId: number, taskId: number) {
+    await this.findOne(userId, taskId);
+    return this.tasksRepo.softDelete(taskId);
+  }
+}
+</code></pre>
+
+<!-- DIAGRAM 4: repository pattern data flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 175" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a3" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Data flow through the layers</text>
+
+  <rect x="10"  y="50" width="130" height="70" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="75"  y="80" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">Controller</text>
+  <text x="75"  y="97" text-anchor="middle" font-size="9"  fill="#5f6368">HTTP in/out</text>
+  <text x="75"  y="111" text-anchor="middle" font-size="9" fill="#5f6368">injects Service</text>
+
+  <rect x="210" y="50" width="130" height="70" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="275" y="80" text-anchor="middle" font-size="11" font-weight="700" fill="#f9ab00">Service</text>
+  <text x="275" y="97" text-anchor="middle" font-size="9"  fill="#5f6368">business logic</text>
+  <text x="275" y="111" text-anchor="middle" font-size="9" fill="#5f6368">injects Repository</text>
+
+  <rect x="410" y="50" width="130" height="70" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="475" y="80" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">Repository</text>
+  <text x="475" y="97" text-anchor="middle" font-size="9"  fill="#5f6368">DB queries only</text>
+  <text x="475" y="111" text-anchor="middle" font-size="9" fill="#5f6368">injects PrismaService</text>
+
+  <rect x="610" y="58" width="130" height="54" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="675" y="82" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">PostgreSQL</text>
+  <text x="675" y="98" text-anchor="middle" font-size="9"  fill="#5f6368">via PrismaService</text>
+
+  <path d="M140,85 H208" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+  <path d="M340,85 H408" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+  <path d="M540,85 H608" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#a3)"/>
+
+  <text x="380" y="155" text-anchor="middle" font-size="10" fill="#5f6368">Each layer only talks to the one directly below it. No layer skips a level.</text>
+</svg>
+</div>
+
+<h3>Register the Repository in the Module</h3>
+<pre><code class="language-typescript">// src/modules/tasks/tasks.module.ts
+import { Module }         from '@nestjs/common';
+import { TasksController } from './tasks.controller';
+import { TasksService }    from './tasks.service';
+import { TasksRepository } from './tasks.repository';  // ← add this
+
+@Module({
+  controllers: [TasksController],
+  providers:   [TasksService, TasksRepository],        // ← register as a provider
+})
+export class TasksModule {}
+</code></pre>
+
+<hr />
+
+<h2>5. Barrel Exports — Cleaner Imports</h2>
+
+<p>Instead of <code>import { TasksService } from '../../../modules/tasks/tasks.service'</code>, create an <code>index.ts</code> barrel file in each module and import from the module root:</p>
+
+<pre><code class="language-typescript">// src/modules/tasks/index.ts
+export * from './tasks.module';
+export * from './tasks.service';
+export * from './tasks.repository';
+export * from './dto/create-task.dto';
+export * from './dto/update-task.dto';
+</code></pre>
+
+<pre><code class="language-typescript">// src/common/index.ts
+export * from './filters/http-exception.filter';
+export * from './filters/prisma-exception.filter';
+export * from './decorators/get-user.decorator';
+export * from './decorators/public.decorator';
+export * from './exceptions/task-not-found.exception';
+</code></pre>
+
+<p>Now imports are short and stable:</p>
+<pre><code class="language-typescript">// BEFORE
+import { TasksService }        from '../../../modules/tasks/tasks.service';
+import { TaskNotFoundException } from '../../common/exceptions/task-not-found.exception';
+
+// AFTER
+import { TasksService }         from '../tasks';          // barrel
+import { TaskNotFoundException } from '../../common';    // barrel
+</code></pre>
+
+<div class="warn">
+<p>⚠️ <strong>Don't barrel everything blindly.</strong> Don't create a single root <code>src/index.ts</code> that re-exports everything in the project — that causes circular dependency issues and hurts tree-shaking. Barrel exports at the module boundary (one per module/common/config folder) is the right granularity.</p>
+</div>
+
+<hr />
+
+<h2>6. 🔬 Circular Dependencies — What They Are and How to Kill Them</h2>
+
+<p>A circular dependency happens when Module A imports Module B and Module B imports Module A. NestJS will throw at startup: <code>Nest cannot create the TasksModule instance. The module at index [1] of the TasksModule "imports" array is undefined.</code></p>
+
+<!-- DIAGRAM 5: circular dependency -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="abadA" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="agoodA" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Circular dependency — and how to fix it</text>
+
+  <!-- BAD -->
+  <text x="175" y="48" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">❌ Circular (bad)</text>
+  <rect x="50"  y="60" width="110" height="45" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="105" y="88" text-anchor="middle" font-size="11" fill="#202124">TasksModule</text>
+  <rect x="195" y="60" width="110" height="45" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="250" y="88" text-anchor="middle" font-size="11" fill="#202124">UsersModule</text>
+  <path d="M160,75 H193" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#abadA)"/>
+  <path d="M195,90 H162" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#abadA)"/>
+  <text x="175" y="148" text-anchor="middle" font-size="9" fill="#c62828">tasks imports users</text>
+  <text x="175" y="162" text-anchor="middle" font-size="9" fill="#c62828">users imports tasks — DEADLOCK</text>
+
+  <!-- GOOD -->
+  <text x="570" y="48" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">✅ Fixed (extract shared service)</text>
+  <rect x="410" y="60" width="110" height="45" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="465" y="88" text-anchor="middle" font-size="11" fill="#202124">TasksModule</text>
+  <rect x="620" y="60" width="110" height="45" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="675" y="88" text-anchor="middle" font-size="11" fill="#202124">UsersModule</text>
+  <rect x="515" y="140" width="110" height="45" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="570" y="168" text-anchor="middle" font-size="11" fill="#202124">SharedModule</text>
+  <path d="M465,105 L540,138" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#agoodA)"/>
+  <path d="M675,105 L600,138" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#agoodA)"/>
+  <text x="570" y="198" text-anchor="middle" font-size="9" fill="#188038">both import SharedModule — no cycle</text>
+</svg>
+</div>
+
+<p>Three root causes and their fixes:</p>
+
+<table>
+<thead><tr><th>Cause</th><th>Fix</th></tr></thead>
+<tbody>
+<tr>
+  <td>Service A needs Service B, and Service B needs Service A</td>
+  <td>Extract the shared logic into a third <code>SharedModule</code> that both import. Neither imports the other.</td>
+</tr>
+<tr>
+  <td>Module A imports Module B just to use one utility function</td>
+  <td>Move the utility to <code>common/</code> — which neither module "imports" (it's global or used directly).</td>
+</tr>
+<tr>
+  <td>True two-way dependency</td>
+  <td>Use <code>forwardRef(() =&gt; ModuleB)</code> as a last resort. It works but signals a design smell — try the extract approach first.</td>
+</tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>7. Module Boundaries — What to Export and Why</h2>
+
+<p>A NestJS module is a <em>boundary</em>. By default everything inside a module is private — other modules can't inject your providers unless you export them. This is a feature, not a limitation: it forces you to think about your public API.</p>
+
+<pre><code class="language-typescript">// src/modules/tasks/tasks.module.ts
+@Module({
+  controllers: [TasksController],
+  providers:   [TasksService, TasksRepository],
+  exports:     [TasksService],        // ← only TasksService is public
+  // TasksRepository is an internal detail — not exported
+  // Other modules shouldn't query the tasks DB directly
+})
+export class TasksModule {}
+</code></pre>
+
+<div class="rule">
+<p>🔑 <strong>The export rule:</strong> export the minimum needed. If another module needs to access your data, it should go through your service (which enforces business rules), not your repository (which bypasses them). Never export a repository — only export services.</p>
+</div>
+
+<hr />
+
+<h2>8. Shared vs Feature Modules — The Decision Framework</h2>
+
+<!-- DIAGRAM 6: decision flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 235" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a4" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a5" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="a6" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#e8710a"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Where does new code live? — decision flowchart</text>
+
+  <!-- Start -->
+  <rect x="310" y="38" width="140" height="38" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="380" y="62" text-anchor="middle" font-size="11" fill="#202124">New code to place</text>
+
+  <!-- Q1 -->
+  <polygon points="380,100 270,135 490,135" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="380" y="120" text-anchor="middle" font-size="10" fill="#e8710a">Only one</text>
+  <text x="380" y="133" text-anchor="middle" font-size="10" fill="#e8710a">module uses it?</text>
+  <path d="M380,76 L380,98" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a4)"/>
+
+  <!-- YES → feature module -->
+  <rect x="530" y="110" width="160" height="45" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="610" y="130" text-anchor="middle" font-size="11" fill="#188038">→ feature module</text>
+  <text x="610" y="147" text-anchor="middle" font-size="9"  fill="#5f6368">src/modules/tasks/</text>
+  <path d="M490,117 L528,130" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#a5)"/>
+  <text x="510" y="110" font-size="9" fill="#188038">yes</text>
+
+  <!-- Q2 -->
+  <polygon points="380,175 250,205 510,205" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="380" y="192" text-anchor="middle" font-size="10" fill="#e8710a">Talks to an external</text>
+  <text x="380" y="205" text-anchor="middle" font-size="10" fill="#e8710a">system (DB, cache, email)?</text>
+  <path d="M380,135 L380,173" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a4)"/>
+  <text x="345" y="160" font-size="9" fill="#c62828">no</text>
+
+  <!-- YES → infrastructure -->
+  <rect x="530" y="183" width="160" height="45" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="610" y="203" text-anchor="middle" font-size="11" fill="#c62828">→ infrastructure/</text>
+  <text x="610" y="220" text-anchor="middle" font-size="9"  fill="#5f6368">src/infrastructure/</text>
+  <path d="M510,192 L528,200" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#a4)"/>
+  <text x="515" y="185" font-size="9" fill="#c62828">yes</text>
+
+  <!-- NO → common -->
+  <rect x="50" y="183" width="160" height="45" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="130" y="203" text-anchor="middle" font-size="11" fill="#1a73e8">→ common/</text>
+  <text x="130" y="220" text-anchor="middle" font-size="9"  fill="#5f6368">src/common/</text>
+  <path d="M250,192 L212,200" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a4)"/>
+  <text x="215" y="185" font-size="9" fill="#1a73e8">no → utility/decorator/filter</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>9. Dependency Inversion — Programming to Interfaces</h2>
+
+<p>The Dependency Inversion Principle says: high-level modules (service) should not depend on low-level modules (repository). Both should depend on abstractions (interfaces). In practice this means: define a <code>ITasksRepository</code> interface, implement it in <code>TasksRepository</code>, and inject the interface token into the service — not the concrete class.</p>
+
+<pre><code class="language-typescript">// src/modules/tasks/tasks.repository.interface.ts
+import { Task, Prisma } from '../../generated/prisma/client';
+
+export interface ITasksRepository {
+  findAll(userId: number, where?: Prisma.TaskWhereInput): Promise&lt;Task[]&gt;;
+  findOne(id: number, userId: number): Promise&lt;Task | null&gt;;
+  create(userId: number, data: Prisma.TaskCreateInput): Promise&lt;Task&gt;;
+  update(id: number, data: Prisma.TaskUpdateInput): Promise&lt;Task&gt;;
+  softDelete(id: number): Promise&lt;Task&gt;;
+}
+
+export const TASKS_REPOSITORY = Symbol('ITasksRepository');
+</code></pre>
+
+<pre><code class="language-typescript">// tasks.repository.ts — implement the interface
+@Injectable()
+export class TasksRepository implements ITasksRepository {
+  // ... same as before
+}
+
+// tasks.module.ts — bind the interface token to the concrete class
+@Module({
+  providers: [
+    TasksService,
+    {
+      provide:  TASKS_REPOSITORY,          // ← token
+      useClass: TasksRepository,           // ← implementation
+    },
+  ],
+})
+export class TasksModule {}
+
+// tasks.service.ts — inject via the token
+@Injectable()
+export class TasksService {
+  constructor(
+    @Inject(TASKS_REPOSITORY)
+    private readonly tasksRepo: ITasksRepository,   // ← typed as interface
+  ) {}
+}
+</code></pre>
+
+<blockquote>
+<p><strong>Is this overkill?</strong> For most projects — yes. The interface+token pattern pays off when you need to swap implementations (use an in-memory repository for tests, a Prisma repository for production, a read-replica repository for heavy reads). If you never swap, a concrete class is fine. The important habit is keeping the <em>shape</em> clean even if you skip the formal interface.</p>
+</blockquote>
+
+<hr />
+
+<h2>10. AppModule — Wiring the Refactored Structure</h2>
+
+<pre><code class="language-typescript">// src/app.module.ts
+import { Module }       from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD, APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
+
+import databaseConfig from './config/database.config';
+import jwtConfig      from './config/jwt.config';
+import appConfig      from './config/app.config';
+import { envValidationSchema } from './config/env.validation';
+
+import { PrismaModule }    from './infrastructure/prisma/prisma.module';
+import { AuthModule }      from './modules/auth/auth.module';
+import { TasksModule }     from './modules/tasks/tasks.module';
+import { UsersModule }     from './modules/users/users.module';
+import { HealthModule }    from './modules/health/health.module';
+
+import { JwtAuthGuard }          from './modules/auth/guards/jwt-auth.guard';
+import { RolesGuard }            from './modules/auth/guards/roles.guard';
+import { HttpExceptionFilter }   from './common/filters/http-exception.filter';
+import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
+import { AllExceptionsFilter }   from './common/filters/all-exceptions.filter';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      load: [databaseConfig, jwtConfig, appConfig],
+      validationSchema: envValidationSchema,
+    }),
+    PrismaModule,
+    AuthModule,
+    TasksModule,
+    UsersModule,
+    HealthModule,
+  ],
+  providers: [
+    // Global guards — every route requires auth unless @Public()
+    { provide: APP_GUARD,       useClass: JwtAuthGuard },
+    { provide: APP_GUARD,       useClass: RolesGuard },
+    // Global filters — consistent error responses
+    { provide: APP_FILTER,      useClass: PrismaExceptionFilter },
+    { provide: APP_FILTER,      useClass: HttpExceptionFilter },
+    { provide: APP_FILTER,      useClass: AllExceptionsFilter },
+  ],
+})
+export class AppModule {}
+</code></pre>
+
+<hr />
+
+<h2>11. The Migration Checklist — Refactoring the Task Manager</h2>
+
+<p>Do this in order — each step keeps the tests green:</p>
+
+<ol>
+  <li>Create the new folder structure (<code>modules/</code>, <code>infrastructure/</code>). Don't move any files yet.</li>
+  <li>Move <code>prisma/</code> → <code>infrastructure/prisma/</code>. Update all imports. Run tests.</li>
+  <li>Create <code>TasksRepository</code> and <code>UsersRepository</code>. Move all Prisma calls out of the services.</li>
+  <li>Update services to inject repositories instead of <code>PrismaService</code>. Run tests.</li>
+  <li>Move feature folders into <code>modules/</code>. Update imports. Run tests.</li>
+  <li>Add barrel <code>index.ts</code> files. Update all cross-module imports to use barrels.</li>
+  <li>Move global providers (guards, filters) into <code>AppModule</code> via <code>APP_GUARD</code>/<code>APP_FILTER</code>. Remove them from individual controllers.</li>
+  <li>Move <code>config/</code> to <code>src/config/</code> (already there from Lesson 13).</li>
+  <li>Run the full test suite. Fix any import path breakages.</li>
+</ol>
+
+<div class="tip">
+<p>💡 <strong>Refactor with tests running in watch mode.</strong> Run <code>npm run test:watch</code> the entire time you're restructuring. Each file move that doesn't break any tests is a safe step. If tests break, you moved something without updating all its imports — fix it before the next step.</p>
+</div>
+
+<hr />
+
+<h2>12. Quick Reference — Where Does It Go?</h2>
+
+<table>
+<thead><tr><th>What</th><th>Lives in</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Route handlers, @Body, @Param, @Query</td><td><code>modules/&lt;feature&gt;/&lt;feature&gt;.controller.ts</code></td><td>HTTP concerns only</td></tr>
+<tr><td>Business rules, orchestration, domain errors</td><td><code>modules/&lt;feature&gt;/&lt;feature&gt;.service.ts</code></td><td>Pure logic — testable without HTTP or DB</td></tr>
+<tr><td>All Prisma / DB queries for a model</td><td><code>modules/&lt;feature&gt;/&lt;feature&gt;.repository.ts</code></td><td>Single place for all DB access on a model</td></tr>
+<tr><td>Input/output shapes for a feature</td><td><code>modules/&lt;feature&gt;/dto/</code></td><td>Co-located with the feature that uses them</td></tr>
+<tr><td>Filters, interceptors, decorators, exceptions used by 2+ modules</td><td><code>common/</code></td><td>Shared utilities — no feature logic</td></tr>
+<tr><td>PrismaService, Redis client, S3 client, email transport</td><td><code>infrastructure/</code></td><td>External system adapters</td></tr>
+<tr><td>Environment variable loading + validation</td><td><code>config/</code></td><td>Centralised, validated at startup</td></tr>
+<tr><td>Global guards, filters registered via APP_GUARD/APP_FILTER</td><td><code>AppModule.providers</code></td><td>Single place to see all global behaviour</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>13. Your Exercise</h2>
+
+<ol>
+  <li>Create the new folder structure (<code>src/modules/</code>, <code>src/infrastructure/</code>, <code>src/common/</code>, <code>src/config/</code>) inside your task-manager project.</li>
+  <li>Create <code>TasksRepository</code> and <code>UsersRepository</code>. Move all Prisma calls out of the corresponding services into these repositories.</li>
+  <li>Move <code>PrismaService</code> and <code>PrismaModule</code> into <code>src/infrastructure/prisma/</code>.</li>
+  <li>Move each feature into <code>src/modules/&lt;feature&gt;/</code>. Update all imports.</li>
+  <li>Create <code>src/modules/tasks/index.ts</code>, <code>src/modules/users/index.ts</code>, and <code>src/common/index.ts</code> barrel files. Update imports to use them.</li>
+  <li>Move global guards and filters into <code>AppModule</code> via <code>APP_GUARD</code>/<code>APP_FILTER</code>. Remove <code>@UseGuards(JwtAuthGuard)</code> from individual controllers where it's redundant.</li>
+  <li>Run the full test suite (<code>npm test</code> and <code>npm run test:e2e</code>). Everything should still be green — you've only moved code, not changed behaviour.</li>
+  <li><em>Bonus:</em> define a <code>ITasksRepository</code> interface and an <code>TASKS_REPOSITORY</code> injection token. Bind the interface to the concrete class in <code>TasksModule</code>. In your unit tests, provide a simple in-memory implementation of <code>ITasksRepository</code> instead of a jest mock — notice how much cleaner the test setup becomes.</li>
+</ol>
+
+<hr />
+
+<h2>14. Recap</h2>
+
+<ul>
+  <li>The flat structure works for small apps but doesn't scale. <strong>Separate HTTP concerns (controller), business logic (service), and DB access (repository)</strong> into distinct classes from the start.</li>
+  <li><strong>Clean Architecture</strong>: dependencies point inward. The domain/business layer knows nothing about Prisma, NestJS, or Express.</li>
+  <li>The <strong>Repository Pattern</strong> puts all Prisma calls in one class per model — easy to mock in tests, easy to swap the database layer later.</li>
+  <li><strong>Barrel exports</strong> (<code>index.ts</code>) shorten imports and make module boundaries explicit. One barrel per module, not one global barrel for everything.</li>
+  <li><strong>Circular dependencies</strong> are always a design smell. Fix them by extracting shared logic into a third module — not with <code>forwardRef()</code>.</li>
+  <li><strong>Export the minimum</strong> from each module. Only services should be exported — never repositories. Other modules should go through your service's public interface.</li>
+  <li>Refactor safely by running the test suite at every step. Structural changes should never change behaviour.</li>
+</ul>
+
+<blockquote>
+<p><strong>Next:</strong> Advanced Lesson 2 — Code Quality Tooling. The architecture is clean. Now automate keeping it that way: ESLint with NestJS-specific rules, Prettier for zero-argument formatting, Husky pre-commit hooks, lint-staged for speed, and CommitLint for conventional commits.</p>
+</blockquote>
+
+</body></html>

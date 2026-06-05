@@ -1,0 +1,1388 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 9 — Relations &amp; Querying</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn { border-left:4px solid #e8710a; background:#fff8f1; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip  { border-left:4px solid #188038; background:#f0faf4; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+</style></head><body>
+
+<h1 id="lesson-9-relations-querying">Lesson 9 — Relations &amp; Querying</h1>
+<p><em>Module 3 · Day 8 · ~2.5–3 hrs · Verified against Prisma 7 + NestJS v11 (June 2026)</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> add a <code>User</code> model, link every task to its owner with a <strong>one-to-many foreign key</strong>, and learn Prisma's relation API — <code>include</code>, <code>select</code>, nested writes, and filtering across models. By the end you'll have a real relational data layer that your auth layer (Lesson 11) will plug straight into.</p>
+</blockquote>
+
+<hr />
+
+<h2 id="1-where-we-are">1. Where We Are</h2>
+<p>After Lesson 8 your API talks to a real PostgreSQL database. The <code>Task</code> model has <code>id</code>, <code>title</code>, <code>description</code>, <code>completed</code>, and <code>createdAt</code>. Tasks are global — any user can see any task. Real apps need <strong>ownership</strong>: every task belongs to one user, a user can have many tasks. That's a classic one-to-many relationship, and it's exactly the foreign-key + cardinality knowledge you have from SQL.</p>
+
+<!-- ── DIAGRAM 1: current vs target schema ── -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="arrd" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker>
+  </defs>
+
+  <!-- LEFT side: current (lesson 8) -->
+  <text x="175" y="22" text-anchor="middle" font-size="12" font-weight="700" fill="#5f6368">Lesson 8 — tasks table only</text>
+  <rect x="60" y="35" width="230" height="170" rx="8" fill="#f6f8fa" stroke="#e0e3e7" stroke-width="1.5"/>
+  <rect x="60" y="35" width="230" height="32" rx="8" fill="#1a73e8"/>
+  <rect x="60" y="55" width="230" height="12" rx="0" fill="#1a73e8"/>
+  <text x="175" y="57" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">Task</text>
+  <text x="80" y="85"  font-size="11" fill="#202124">id          INT PK</text>
+  <text x="80" y="103" font-size="11" fill="#202124">title       TEXT</text>
+  <text x="80" y="121" font-size="11" fill="#202124">description TEXT?</text>
+  <text x="80" y="139" font-size="11" fill="#202124">completed   BOOL</text>
+  <text x="80" y="157" font-size="11" fill="#202124">createdAt   TIMESTAMP</text>
+  <text x="175" y="195" text-anchor="middle" font-size="10" fill="#e8710a" font-weight="600">⚠ no ownership — any user sees everything</text>
+
+  <!-- arrow between panels -->
+  <path d="M310,120 L440,120" stroke="#1a73e8" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+  <text x="375" y="112" text-anchor="middle" font-size="11" fill="#1a73e8" font-weight="600">add User</text>
+  <text x="375" y="128" text-anchor="middle" font-size="10" fill="#5f6368">+ FK on Task</text>
+
+  <!-- RIGHT side: target (lesson 9) -->
+  <text x="590" y="22" text-anchor="middle" font-size="12" font-weight="700" fill="#188038">Lesson 9 — User owns Tasks</text>
+
+  <!-- User table -->
+  <rect x="450" y="35" width="170" height="120" rx="8" fill="#f6f8fa" stroke="#188038" stroke-width="1.8"/>
+  <rect x="450" y="35" width="170" height="32" rx="8" fill="#188038"/>
+  <rect x="450" y="55" width="170" height="12" rx="0" fill="#188038"/>
+  <text x="535" y="57" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">User</text>
+  <text x="468" y="85"  font-size="11" fill="#202124">id       INT PK</text>
+  <text x="468" y="103" font-size="11" fill="#202124">email    TEXT UNIQUE</text>
+  <text x="468" y="121" font-size="11" fill="#202124">password TEXT</text>
+  <text x="468" y="139" font-size="11" fill="#202124">name     TEXT?</text>
+
+  <!-- Task table (right) -->
+  <rect x="450" y="175" width="170" height="90" rx="8" fill="#f6f8fa" stroke="#1a73e8" stroke-width="1.8"/>
+  <rect x="450" y="175" width="170" height="32" rx="8" fill="#1a73e8"/>
+  <rect x="450" y="195" width="170" height="12" rx="0" fill="#1a73e8"/>
+  <text x="535" y="197" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">Task</text>
+  <text x="468" y="225" font-size="11" fill="#202124">id         INT PK</text>
+  <text x="468" y="243" font-size="11" fill="#e8710a" font-weight="600">userId     INT FK ←</text>
+  <text x="468" y="258" font-size="11" fill="#5f6368">title, completed…</text>
+
+  <!-- relation line -->
+  <path d="M535,155 L535,173" stroke="#188038" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+  <text x="548" y="167" font-size="10" fill="#188038">1 : N</text>
+</svg>
+</div>
+
+<p>In SQL terms you're adding a <code>users</code> table and a <code>userId</code> foreign key column on <code>tasks</code>. In Prisma terms you declare a <strong>relation field</strong> in the schema — Prisma generates the FK in the migration for you.</p>
+
+<hr />
+
+<h2 id="2-updating-the-prisma-schema">2. Updating the Prisma Schema</h2>
+<p>Open <code>prisma/schema.prisma</code>. You currently have only a <code>Task</code> model. Add a <code>User</code> model and wire up the relation:</p>
+
+<pre><code class="language-prisma">// prisma/schema.prisma
+
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  password  String                         // will store bcrypt hash in Lesson 11
+  name      String?
+  createdAt DateTime @default(now())
+
+  tasks     Task[]                         // ← relation field (not a column!) — "one user has many tasks"
+}
+
+model Task {
+  id          Int      @id @default(autoincrement())
+  title       String
+  description String?
+  completed   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  userId      Int                          // ← the actual FK column in the DB
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+</code></pre>
+
+<blockquote>
+<p><strong>Two sides of every Prisma relation:</strong> <code>user</code> on <code>Task</code> (the "owned" side, holds the FK) and <code>tasks</code> on <code>User</code> (the "owning" side, returns an array). <strong>Neither is a real column in the DB</strong> — they're Prisma-level navigation fields used in <code>include</code>. The only new database column is <code>userId</code>.</p>
+</blockquote>
+
+<!-- ── DIAGRAM 2: what lives in the DB vs what's Prisma-only ── -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 220" font-family="Segoe UI,Arial,sans-serif">
+  <text x="370" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Prisma schema fields vs real DB columns</text>
+
+  <!-- User box -->
+  <rect x="30" y="40" width="300" height="155" rx="8" fill="#f6f8fa" stroke="#188038" stroke-width="1.5"/>
+  <rect x="30" y="40" width="300" height="30" rx="8" fill="#188038"/>
+  <rect x="30" y="58" width="300" height="12" rx="0" fill="#188038"/>
+  <text x="180" y="60" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">model User</text>
+
+  <text x="50" y="90"  font-size="11" fill="#202124">id        Int   @id @default(autoincrement())</text>
+  <text x="50" y="108" font-size="11" fill="#202124">email     String  @unique</text>
+  <text x="50" y="126" font-size="11" fill="#202124">password  String</text>
+  <text x="50" y="144" font-size="11" fill="#202124">name      String?</text>
+  <text x="50" y="162" font-size="11" fill="#9c27b0" font-weight="600">tasks     Task[]   ← virtual (no DB column)</text>
+  <text x="50" y="180" font-size="10" fill="#5f6368" font-style="italic">  navigation field only — used with include</text>
+
+  <!-- Task box -->
+  <rect x="400" y="40" width="310" height="155" rx="8" fill="#f6f8fa" stroke="#1a73e8" stroke-width="1.5"/>
+  <rect x="400" y="40" width="310" height="30" rx="8" fill="#1a73e8"/>
+  <rect x="400" y="58" width="310" height="12" rx="0" fill="#1a73e8"/>
+  <text x="555" y="60" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">model Task</text>
+
+  <text x="420" y="90"  font-size="11" fill="#202124">id          Int   @id</text>
+  <text x="420" y="108" font-size="11" fill="#202124">title       String</text>
+  <text x="420" y="126" font-size="11" fill="#202124">completed   Boolean</text>
+  <text x="420" y="144" font-size="11" fill="#e8710a" font-weight="600">userId      Int          ← real FK column in DB</text>
+  <text x="420" y="162" font-size="11" fill="#9c27b0" font-weight="600">user        User @relation(…) ← virtual</text>
+  <text x="420" y="180" font-size="10" fill="#5f6368" font-style="italic">  navigation field only — used with include</text>
+
+  <!-- FK arrow -->
+  <path d="M400,144 L332,144" stroke="#e8710a" stroke-width="1.8" fill="none" marker-end="url(#arr)"/>
+</svg>
+</div>
+
+<hr />
+
+<h2 id="3-one-to-many-relations-under-the-hood">3. 🔬 One-to-Many Relations — Under the Hood</h2>
+<p>If you wrote this schema by hand in SQL it would look like:</p>
+<pre><code class="language-sql">CREATE TABLE "User" (
+  id        SERIAL PRIMARY KEY,
+  email     TEXT NOT NULL UNIQUE,
+  password  TEXT NOT NULL,
+  name      TEXT
+);
+
+CREATE TABLE "Task" (
+  id          SERIAL PRIMARY KEY,
+  title       TEXT NOT NULL,
+  completed   BOOLEAN NOT NULL DEFAULT false,
+  "userId"    INTEGER NOT NULL REFERENCES "User"(id) ON DELETE CASCADE
+);
+</code></pre>
+<p>Prisma generates exactly this SQL in the migration file — you can inspect it in <code>prisma/migrations/&lt;timestamp&gt;_add_user_relation/migration.sql</code>.</p>
+
+<p><strong>Key concepts:</strong></p>
+<ul>
+  <li><strong><code>@relation(fields: [userId], references: [id])</code></strong> — tells Prisma which local column (<code>userId</code>) is the FK pointing to which column (<code>id</code>) on the referenced model. This is your foreign-key constraint.</li>
+  <li><strong><code>onDelete: Cascade</code></strong> — when a <code>User</code> row is deleted, all of their <code>Task</code> rows are deleted automatically by the database engine. Other options: <code>Restrict</code> (prevent delete if tasks exist), <code>SetNull</code> (set FK to NULL — only valid if column is nullable), <code>NoAction</code> (database default).</li>
+  <li><strong><code>Task[]</code> on User</strong> — a virtual array field. It doesn't add any column to <code>users</code>. It tells Prisma "when you <code>include: { tasks: true }</code> on a User query, fetch all Task rows with matching <code>userId</code>."</li>
+</ul>
+
+<!-- ── DIAGRAM 3: one-to-many cardinality ── -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 260" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="370" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">One-to-Many: one User owns many Tasks</text>
+
+  <!-- User row -->
+  <rect x="30" y="60" width="200" height="50" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="130" y="80" text-anchor="middle" font-size="12" font-weight="700" fill="#188038">User id=1</text>
+  <text x="130" y="98" text-anchor="middle" font-size="11" fill="#202124">alice@example.com</text>
+
+  <rect x="30" y="140" width="200" height="50" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="130" y="160" text-anchor="middle" font-size="12" font-weight="700" fill="#188038">User id=2</text>
+  <text x="130" y="178" text-anchor="middle" font-size="11" fill="#202124">bob@example.com</text>
+
+  <!-- Task rows -->
+  <rect x="450" y="35" width="240" height="40" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="570" y="55" text-anchor="middle" font-size="11" fill="#202124">Task id=1 · userId=<tspan font-weight="700" fill="#188038">1</tspan> · "Buy milk"</text>
+
+  <rect x="450" y="90" width="240" height="40" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="570" y="110" text-anchor="middle" font-size="11" fill="#202124">Task id=2 · userId=<tspan font-weight="700" fill="#188038">1</tspan> · "Fix bug #42"</text>
+
+  <rect x="450" y="145" width="240" height="40" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="570" y="165" text-anchor="middle" font-size="11" fill="#202124">Task id=3 · userId=<tspan font-weight="700" fill="#188038">1</tspan> · "Write tests"</text>
+
+  <rect x="450" y="200" width="240" height="40" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="570" y="220" text-anchor="middle" font-size="11" fill="#202124">Task id=4 · userId=<tspan font-weight="700" fill="#1a73e8">2</tspan> · "Review PR"</text>
+
+  <!-- FK lines from User1 to tasks 1,2,3 -->
+  <path d="M230,85 C340,85 430,55 448,55" stroke="#188038" stroke-width="1.6" fill="none" marker-end="url(#a2)"/>
+  <path d="M230,85 C340,85 430,110 448,110" stroke="#188038" stroke-width="1.6" fill="none" marker-end="url(#a2)"/>
+  <path d="M230,85 C340,85 430,165 448,165" stroke="#188038" stroke-width="1.6" fill="none" marker-end="url(#a2)"/>
+
+  <!-- FK line from User2 to task 4 -->
+  <path d="M230,165 C340,165 430,220 448,220" stroke="#1a73e8" stroke-width="1.6" fill="none" marker-end="url(#a2)"/>
+
+  <text x="370" y="250" text-anchor="middle" font-size="10" fill="#5f6368">Alice owns 3 tasks · Bob owns 1 task · The FK userId on Task is what makes this work</text>
+</svg>
+</div>
+
+<hr />
+
+<h2 id="4-running-the-migration">4. Running the Migration</h2>
+<p>Because you're adding a NOT NULL column (<code>userId</code>) to an existing table that already has rows, the migration needs a default or needs to be run on an empty table. The cleanest approach during development:</p>
+
+<pre><code class="language-bash"># Option A — reset (wipes data, fine in dev)
+npx prisma migrate reset
+
+# Option B — add a default in the migration manually
+# Prisma will warn you and let you edit the migration file before applying.
+npx prisma migrate dev --name add_user_relation
+# Prisma will detect the nullable/non-null conflict and ask you to
+# "edit the migration" — you can add a default userId or delete rows first.
+</code></pre>
+
+<p>For this lesson, <strong>reset is the easiest path</strong> — you'll re-seed test data. In production you'd write a proper migration with a data backfill. After the migration, run <code>npx prisma generate</code> to update the TypeScript client (Prisma 7 usually does this automatically in <code>migrate dev</code>).</p>
+
+<blockquote>
+<p><strong>After migration</strong> your <code>TaskCreateInput</code> type now requires a <code>userId</code> (or a nested user connect/create). If you try to call <code>prisma.task.create({ data: { title: "…" } })</code> without providing <code>userId</code>, TypeScript will give you a compile error — the type safety just saved you from a runtime crash.</p>
+</blockquote>
+
+<hr />
+
+<h2 id="5-user-module-and-service">5. Users Module &amp; Service</h2>
+<p>Create a <code>UsersModule</code> following the exact same pattern as <code>TasksModule</code> (Lesson 4):</p>
+
+<pre><code class="language-bash">nest g module users
+nest g controller users
+nest g service users
+</code></pre>
+
+<h3 id="users-service">UsersService — the essentials</h3>
+<pre><code class="language-typescript">// src/users/users.service.ts
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../prisma.service';
+
+@Injectable()
+export class UsersService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  // Create a new user (password hashing comes in Lesson 11)
+  async create(email: string, password: string, name?: string) {
+    return this.prisma.user.create({
+      data: { email, password, name },
+    });
+  }
+
+  // Find by email — used by the auth layer (Lesson 11)
+  async findByEmail(email: string) {
+    return this.prisma.user.findUnique({ where: { email } });
+  }
+
+  // Find by id — used throughout
+  async findById(id: number) {
+    return this.prisma.user.findUnique({ where: { id } });
+  }
+
+  // Find a user AND all their tasks in one query
+  async findWithTasks(id: number) {
+    return this.prisma.user.findUnique({
+      where: { id },
+      include: { tasks: true },   // ← JOIN equivalent — see Section 6
+    });
+  }
+}
+</code></pre>
+
+<hr />
+
+<h2 id="6-include-eager-loading-relations">6. <code>include</code> — Eager Loading Relations</h2>
+<p><code>include</code> is Prisma's way of saying "also fetch the related rows." Under the hood, Prisma either runs a SQL JOIN or a second query (depending on the database and relation type) and merges the result into the returned object. You write one line of TypeScript; Prisma handles the SQL.</p>
+
+<pre><code class="language-typescript">// Fetch user + their tasks
+const user = await prisma.user.findUnique({
+  where: { id: 1 },
+  include: { tasks: true },
+});
+// Result type:
+// User & { tasks: Task[] }
+// {
+//   id: 1, email: "alice@example.com", name: "Alice",
+//   tasks: [
+//     { id: 1, title: "Buy milk",  userId: 1, completed: false, … },
+//     { id: 2, title: "Fix bug",   userId: 1, completed: true,  … },
+//   ]
+// }
+</code></pre>
+
+<p>You can go the other way too — from a task, include its owner:</p>
+<pre><code class="language-typescript">const task = await prisma.task.findUnique({
+  where: { id: 1 },
+  include: { user: true },
+});
+// { id:1, title:"Buy milk", userId:1, user: { id:1, email:"alice@…", … } }
+</code></pre>
+
+<!-- ── DIAGRAM 4: include vs no include ── -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 310" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">include: true — what the returned object looks like</text>
+
+  <!-- Without include -->
+  <rect x="20" y="40" width="330" height="120" rx="8" fill="#f6f8fa" stroke="#e0e3e7" stroke-width="1.5"/>
+  <text x="185" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="#5f6368">Without include</text>
+  <text x="40" y="82"  font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">{</text>
+  <text x="56" y="97"  font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">id: 1,</text>
+  <text x="56" y="112" font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">email: "alice@example.com",</text>
+  <text x="56" y="127" font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">name: "Alice"</text>
+  <text x="40" y="142" font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">}  // tasks is missing</text>
+  <text x="185" y="167" text-anchor="middle" font-size="10" fill="#e8710a">tasks field is absent from the object</text>
+
+  <!-- With include -->
+  <rect x="400" y="40" width="340" height="215" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="570" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="#188038">With include: &#123; tasks: true &#125;</text>
+  <text x="418" y="82"  font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">{</text>
+  <text x="432" y="97"  font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">id: 1,  email: "alice@example.com",</text>
+  <text x="432" y="112" font-size="10.5" fill="#188038" font-weight="600" font-family="SFMono-Regular,Consolas,monospace">tasks: [</text>
+  <text x="448" y="127" font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">&#123; id:1, title:"Buy milk",  completed:false &#125;,</text>
+  <text x="448" y="142" font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">&#123; id:2, title:"Fix bug #42", completed:true &#125;,</text>
+  <text x="448" y="157" font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">&#123; id:3, title:"Write tests", completed:false &#125;</text>
+  <text x="432" y="172" font-size="10.5" fill="#188038" font-weight="600" font-family="SFMono-Regular,Consolas,monospace">]  // nested array of Task objects</text>
+  <text x="418" y="187" font-size="10.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">}</text>
+
+  <text x="570" y="215" text-anchor="middle" font-size="10.5" fill="#188038" font-weight="600">Type: User &amp; &#123; tasks: Task[] &#125;</text>
+  <text x="570" y="232" text-anchor="middle" font-size="10" fill="#5f6368">Prisma runs one query (often a JOIN) and builds</text>
+  <text x="570" y="248" text-anchor="middle" font-size="10" fill="#5f6368">the nested structure for you automatically.</text>
+
+  <text x="380" y="285" text-anchor="middle" font-size="10" fill="#5f6368">Both examples use findUnique on User — only include changes whether tasks appears in the result.</text>
+</svg>
+</div>
+
+<h3 id="filtering-included-relations">Filtering &amp; ordering inside <code>include</code></h3>
+<p>You can pass the same <code>where</code>/<code>orderBy</code>/<code>take</code> options inside an <code>include</code> to filter the nested collection:</p>
+<pre><code class="language-typescript">const user = await prisma.user.findUnique({
+  where: { id: 1 },
+  include: {
+    tasks: {
+      where:   { completed: false },    // only open tasks
+      orderBy: { createdAt: 'desc' },
+      take:    10,                       // max 10
+    },
+  },
+});
+</code></pre>
+<p>This is equivalent to: <code>SELECT * FROM tasks WHERE userId = 1 AND completed = false ORDER BY createdAt DESC LIMIT 10</code></p>
+
+<hr />
+
+<h2 id="7-select-shaping-the-output">7. <code>select</code> — Shaping the Output</h2>
+<p><code>select</code> lets you pick exactly which fields to return — like a <code>SELECT col1, col2</code> instead of <code>SELECT *</code>. You can use it to omit sensitive fields (like <code>password</code>) from responses:</p>
+
+<pre><code class="language-typescript">// Return user WITHOUT the password hash
+const safeUser = await prisma.user.findUnique({
+  where: { id: 1 },
+  select: {
+    id:    true,
+    email: true,
+    name:  true,
+    // password: false  ← just omit it; anything not listed is excluded
+    tasks: {
+      select: {
+        id:        true,
+        title:     true,
+        completed: true,
+        // createdAt is excluded
+      },
+    },
+  },
+});
+// Type: { id: number; email: string; name: string | null; tasks: { id: number; title: string; completed: boolean }[] }
+</code></pre>
+
+<div class="warn">
+<p>⚠️ <strong><code>select</code> and <code>include</code> are mutually exclusive at the same level.</strong> You can't write <code>{ select: { id: true }, include: { tasks: true } }</code>. But you <em>can</em> use <code>select</code> inside an <code>include</code>:</p>
+<pre><code class="language-typescript">prisma.user.findUnique({
+  where: { id },
+  include: {
+    tasks: {
+      select: { id: true, title: true },  // ✅ select inside include is fine
+    },
+  },
+});
+</code></pre>
+</div>
+
+<!-- ── DIAGRAM 5: select vs include ── -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">select vs include — when to use each</text>
+
+  <rect x="20" y="38" width="340" height="145" rx="8" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="190" y="60" text-anchor="middle" font-size="12" font-weight="700" fill="#e8710a">select</text>
+  <text x="36" y="80"  font-size="11" fill="#202124">• Choose <tspan font-weight="600">which columns</tspan> to return</text>
+  <text x="36" y="98"  font-size="11" fill="#202124">• Excludes fields you don't list</text>
+  <text x="36" y="116" font-size="11" fill="#202124">• Great for hiding sensitive data (password)</text>
+  <text x="36" y="134" font-size="11" fill="#202124">• Can reach into relations: tasks: &#123; select: … &#125;</text>
+  <text x="36" y="155" font-size="10" fill="#5f6368" font-style="italic">Use when: you need a specific subset of fields</text>
+
+  <rect x="400" y="38" width="340" height="145" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="570" y="60" text-anchor="middle" font-size="12" font-weight="700" fill="#188038">include</text>
+  <text x="416" y="80"  font-size="11" fill="#202124">• Add <tspan font-weight="600">related models</tspan> to the result</text>
+  <text x="416" y="98"  font-size="11" fill="#202124">• Returns ALL columns of the model + relations</text>
+  <text x="416" y="116" font-size="11" fill="#202124">• Can filter/sort/paginate included arrays</text>
+  <text x="416" y="134" font-size="11" fill="#202124">• Mutually exclusive with top-level select</text>
+  <text x="416" y="155" font-size="10" fill="#5f6368" font-style="italic">Use when: you need the full object + its relations</text>
+</svg>
+</div>
+
+<hr />
+
+<h2 id="8-querying-tasks-by-owner">8. Querying Tasks by Owner</h2>
+<p>The most common pattern: fetch all tasks that belong to a specific user. This is just a <code>findMany</code> with <code>where: { userId }</code>:</p>
+
+<pre><code class="language-typescript">// TasksService — updated to scope tasks by owner
+@Injectable()
+export class TasksService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  // Get all tasks for a given user
+  async findAllForUser(userId: number, status?: string) {
+    return this.prisma.task.findMany({
+      where: {
+        userId,                                               // WHERE userId = $1
+        ...(status === 'done'   ? { completed: true }  : {}),
+        ...(status === 'open'   ? { completed: false } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  // Create a task, always attaching the owner
+  async create(userId: number, dto: CreateTaskDto) {
+    return this.prisma.task.create({
+      data: {
+        title:       dto.title,
+        description: dto.description,
+        userId,                                               // FK set here
+      },
+    });
+  }
+
+  // Update — only if the task belongs to this user
+  async update(userId: number, taskId: number, dto: UpdateTaskDto) {
+    // First check ownership
+    const task = await this.prisma.task.findFirst({
+      where: { id: taskId, userId },                        // WHERE id=$1 AND userId=$2
+    });
+    if (!task) throw new NotFoundException(`Task ${taskId} not found`);
+
+    return this.prisma.task.update({
+      where: { id: taskId },
+      data:  dto,
+    });
+  }
+
+  // Delete — only if the task belongs to this user
+  async remove(userId: number, taskId: number) {
+    const task = await this.prisma.task.findFirst({
+      where: { id: taskId, userId },
+    });
+    if (!task) throw new NotFoundException(`Task ${taskId} not found`);
+
+    return this.prisma.task.delete({ where: { id: taskId } });
+  }
+}
+</code></pre>
+
+<blockquote>
+<p><strong>Why <code>findFirst</code> instead of <code>findUnique</code> for the ownership check?</strong> <code>findUnique</code> only works on a field declared as <code>@unique</code> or <code>@id</code> — <code>where: { id: 1 }</code> is fine, but <code>where: { id: 1, userId: 2 }</code> is not a unique constraint, so Prisma requires <code>findFirst</code> for that combination. <code>findFirst</code> is effectively <code>SELECT … WHERE … LIMIT 1</code>.</p>
+</blockquote>
+
+<!-- ── DIAGRAM 6: filter across relation ── -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 230" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a3" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">findMany with where &#123; userId &#125; — scoping tasks to an owner</text>
+
+  <!-- Code box -->
+  <rect x="20" y="38" width="340" height="110" rx="8" fill="#f6f8fa" stroke="#e0e3e7" stroke-width="1.5"/>
+  <text x="40" y="58"  font-size="11" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">prisma.task.findMany(&#123;</text>
+  <text x="40" y="74"  font-size="11" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">  where: &#123;</text>
+  <text x="40" y="90"  font-size="11" fill="#1a73e8" font-weight="700" font-family="SFMono-Regular,Consolas,monospace">    userId: 1,</text>
+  <text x="40" y="106" font-size="11" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">    completed: false,</text>
+  <text x="40" y="122" font-size="11" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">  &#125;,</text>
+  <text x="40" y="138" font-size="11" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">&#125;)</text>
+
+  <!-- SQL box -->
+  <rect x="400" y="38" width="340" height="80" rx="8" fill="#eef3fc" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="570" y="58"  text-anchor="middle" font-size="11" fill="#5f6368" font-style="italic">Generated SQL</text>
+  <text x="416" y="76"  font-size="11" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">SELECT * FROM "Task"</text>
+  <text x="416" y="92"  font-size="11" fill="#1a73e8" font-weight="700" font-family="SFMono-Regular,Consolas,monospace">WHERE "userId" = 1</text>
+  <text x="416" y="108" font-size="11" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">  AND "completed" = false;</text>
+
+  <!-- arrow -->
+  <path d="M362,90 L398,90" stroke="#1a73e8" stroke-width="1.8" fill="none" marker-end="url(#a3)"/>
+
+  <!-- DB result -->
+  <rect x="20" y="165" width="720" height="50" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="380" y="183" text-anchor="middle" font-size="11" fill="#5f6368" font-style="italic">Result — only Alice's open tasks:</text>
+  <text x="380" y="203" text-anchor="middle" font-size="11" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">[&#123; id:1, title:"Buy milk", userId:1, completed:false &#125;, &#123; id:3, title:"Write tests", userId:1, completed:false &#125;]</text>
+</svg>
+</div>
+
+<hr />
+
+<h2 id="9-filtering-on-related-model-fields">9. Filtering on Related Model Fields (<code>where</code> with <code>some</code> / <code>every</code> / <code>none</code>)</h2>
+<p>Sometimes you need to filter the <em>parent</em> based on a condition on its <em>children</em>. Prisma gives you three relation filter operators:</p>
+
+<table>
+<thead><tr><th>Operator</th><th>Meaning</th><th>SQL equivalent</th></tr></thead>
+<tbody>
+<tr><td><code>some</code></td><td>at least one related row matches</td><td><code>EXISTS (SELECT 1 FROM tasks WHERE …)</code></td></tr>
+<tr><td><code>every</code></td><td>all related rows match</td><td><code>NOT EXISTS (SELECT 1 FROM tasks WHERE NOT …)</code></td></tr>
+<tr><td><code>none</code></td><td>no related rows match</td><td><code>NOT EXISTS (SELECT 1 FROM tasks WHERE …)</code></td></tr>
+</tbody>
+</table>
+
+<pre><code class="language-typescript">// Users who have at least one incomplete task
+const busyUsers = await prisma.user.findMany({
+  where: {
+    tasks: { some: { completed: false } },
+  },
+  include: { tasks: true },
+});
+
+// Users where ALL their tasks are complete (caught up!)
+const doneUsers = await prisma.user.findMany({
+  where: {
+    tasks: { every: { completed: true } },
+  },
+});
+
+// Users who have NO tasks at all
+const idleUsers = await prisma.user.findMany({
+  where: {
+    tasks: { none: {} },                // empty filter = "no tasks exist"
+  },
+});
+</code></pre>
+
+<hr />
+
+<h2 id="10-nested-writes-create-user-and-tasks-together">10. 🔬 Nested Writes — Create User &amp; Tasks Together</h2>
+<p>Prisma can create parent and children in a <strong>single transaction</strong> using a nested write. This is the ORM equivalent of a multi-table INSERT wrapped in BEGIN/COMMIT:</p>
+
+<pre><code class="language-typescript">// Create a user AND seed some starter tasks — all in one atomic write
+const newUser = await prisma.user.create({
+  data: {
+    email:    'alice@example.com',
+    password: 'hashed-password',
+    name:     'Alice',
+    tasks: {
+      create: [                                  // ← nested create
+        { title: 'Read NestJS docs' },
+        { title: 'Build task-manager API' },
+      ],
+    },
+  },
+  include: { tasks: true },                      // return the tasks in the response
+});
+// newUser.tasks → [{ id:1, title:'Read…', userId: newUser.id }, …]
+</code></pre>
+
+<p>You can also <strong>connect</strong> existing tasks to a user (instead of creating new ones):</p>
+<pre><code class="language-typescript">// Connect an already-existing Task (id=5) to User (id=1)
+await prisma.user.update({
+  where: { id: 1 },
+  data: {
+    tasks: {
+      connect: { id: 5 },                        // sets task.userId = 1
+    },
+  },
+});
+
+// Disconnect — remove ownership (only valid if userId is nullable)
+await prisma.user.update({
+  where: { id: 1 },
+  data: {
+    tasks: {
+      disconnect: { id: 5 },
+    },
+  },
+});
+</code></pre>
+
+<!-- ── DIAGRAM 7: nested write transaction ── -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 230" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a4" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Nested write — one Prisma call = multiple SQL statements in a transaction</text>
+
+  <rect x="20" y="40" width="220" height="60" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="130" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="#188038">Step 1</text>
+  <text x="130" y="80" text-anchor="middle" font-size="11" fill="#202124">INSERT INTO "User" …</text>
+  <text x="130" y="95" text-anchor="middle" font-size="11" fill="#202124">RETURNING id → 1</text>
+
+  <rect x="280" y="40" width="220" height="60" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="390" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">Step 2</text>
+  <text x="390" y="80" text-anchor="middle" font-size="11" fill="#202124">INSERT INTO "Task"</text>
+  <text x="390" y="95" text-anchor="middle" font-size="11" fill="#202124">(title, userId=1) ×2</text>
+
+  <rect x="540" y="40" width="200" height="60" rx="8" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="640" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="#f9ab00">Step 3</text>
+  <text x="640" y="80" text-anchor="middle" font-size="11" fill="#202124">SELECT User + Tasks</text>
+  <text x="640" y="95" text-anchor="middle" font-size="11" fill="#202124">→ build nested object</text>
+
+  <path d="M240,70 L278,70" stroke="#188038" stroke-width="1.8" fill="none" marker-end="url(#a4)"/>
+  <path d="M500,70 L538,70" stroke="#188038" stroke-width="1.8" fill="none" marker-end="url(#a4)"/>
+
+  <rect x="20" y="130" width="720" height="50" rx="8" fill="#f6f8fa" stroke="#e0e3e7" stroke-width="1.5"/>
+  <text x="380" y="148" text-anchor="middle" font-size="11" fill="#5f6368">All steps run inside a single database transaction.</text>
+  <text x="380" y="168" text-anchor="middle" font-size="11" fill="#202124">If the Task INSERT fails → the User INSERT is also rolled back. No orphaned rows.</text>
+</svg>
+</div>
+
+<hr />
+
+<h2 id="11-cascade-delete-deep-dive">11. 🔬 Cascade Delete — What Really Happens</h2>
+<p>You set <code>onDelete: Cascade</code> in the schema. Here's the full picture of what that means:</p>
+
+<pre><code class="language-typescript">// schema.prisma
+user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+</code></pre>
+
+<p>Prisma writes this into the migration SQL as:</p>
+<pre><code class="language-sql">CONSTRAINT "Task_userId_fkey"
+  FOREIGN KEY ("userId")
+  REFERENCES "User"(id)
+  ON DELETE CASCADE
+  ON UPDATE CASCADE
+</code></pre>
+
+<p>The cascade happens <strong>at the database level</strong> — not in your application code. When you call <code>prisma.user.delete({ where: { id: 1 } })</code>, PostgreSQL automatically deletes all <code>Task</code> rows where <code>userId = 1</code> before the <code>User</code> row is deleted. Your NestJS code doesn't need to delete tasks manually.</p>
+
+<!-- ── DIAGRAM 8: cascade delete ── -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 260" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="adel" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">onDelete: Cascade — what PostgreSQL does automatically</text>
+
+  <!-- Before -->
+  <text x="185" y="48" text-anchor="middle" font-size="11" font-weight="700" fill="#5f6368">Before: delete User id=1</text>
+  <rect x="30"  y="58" width="155" height="42" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="108" y="75" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">User id=1 alice</text>
+  <text x="108" y="91" text-anchor="middle" font-size="10" fill="#5f6368">← going to be deleted</text>
+
+  <rect x="30" y="118" width="155" height="32" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="108" y="139" text-anchor="middle" font-size="10" fill="#202124">Task id=1 userId=1</text>
+  <rect x="30" y="158" width="155" height="32" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="108" y="179" text-anchor="middle" font-size="10" fill="#202124">Task id=2 userId=1</text>
+  <rect x="30" y="198" width="155" height="32" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="108" y="219" text-anchor="middle" font-size="10" fill="#202124">Task id=3 userId=1</text>
+
+  <path d="M108,100 L108,116" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#adel)"/>
+  <path d="M108,100 L108,116" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#adel)"/>
+
+  <!-- Arrow middle -->
+  <text x="380" y="150" text-anchor="middle" font-size="28" fill="#c62828">→</text>
+  <text x="380" y="172" text-anchor="middle" font-size="10" fill="#c62828" font-weight="600">CASCADE</text>
+  <text x="380" y="186" text-anchor="middle" font-size="10" fill="#5f6368">DB handles it</text>
+
+  <!-- After -->
+  <text x="590" y="48" text-anchor="middle" font-size="11" font-weight="700" fill="#5f6368">After: everything gone</text>
+  <rect x="510" y="58" width="155" height="42" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="588" y="79" text-anchor="middle" font-size="11" fill="#c62828" font-weight="700">User id=1 — DELETED</text>
+  <rect x="510" y="118" width="155" height="32" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="588" y="139" text-anchor="middle" font-size="10" fill="#c62828">Task id=1 — DELETED</text>
+  <rect x="510" y="158" width="155" height="32" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="588" y="179" text-anchor="middle" font-size="10" fill="#c62828">Task id=2 — DELETED</text>
+  <rect x="510" y="198" width="155" height="32" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="588" y="219" text-anchor="middle" font-size="10" fill="#c62828">Task id=3 — DELETED</text>
+
+  <text x="380" y="252" text-anchor="middle" font-size="10" fill="#5f6368">No extra code needed. PostgreSQL enforces the FK constraint and cascades at the engine level.</text>
+</svg>
+</div>
+
+<h3 id="other-ondelete-options">Other <code>onDelete</code> options</h3>
+<table>
+<thead><tr><th>Option</th><th>What happens</th><th>When to use</th></tr></thead>
+<tbody>
+<tr><td><code>Cascade</code></td><td>Delete children automatically</td><td>Tasks owned by a user — deleting user removes tasks</td></tr>
+<tr><td><code>Restrict</code></td><td>Block the parent delete if children exist</td><td>Orders with line items — don't allow deleting a product that's been ordered</td></tr>
+<tr><td><code>SetNull</code></td><td>Set FK to NULL (column must be nullable)</td><td>Comments assigned to a now-deleted category</td></tr>
+<tr><td><code>NoAction</code></td><td>Database default — usually same as Restrict</td><td>Rarely needed explicitly</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2 id="12-transactions-multiple-writes-atomically">12. 🔬 Transactions — Multiple Writes Atomically</h2>
+<p>Nested writes handle simple parent+children atomicity. For more complex multi-step operations, use <code>prisma.$transaction()</code>. All operations inside succeed together or fail together — no partial updates.</p>
+
+<pre><code class="language-typescript">// Real-world example: transfer task ownership from one user to another
+// AND log the transfer — both must succeed or neither should.
+async transferTask(taskId: number, fromUserId: number, toUserId: number) {
+  return this.prisma.$transaction(async (tx) => {
+    // 1. Verify ownership
+    const task = await tx.task.findFirst({ where: { id: taskId, userId: fromUserId } });
+    if (!task) throw new NotFoundException('Task not found or not owned by this user');
+
+    // 2. Update the task's owner
+    const updated = await tx.task.update({
+      where: { id: taskId },
+      data:  { userId: toUserId },
+    });
+
+    // 3. Log the transfer (assuming a TransferLog model exists)
+    await tx.transferLog.create({
+      data: { taskId, fromUserId, toUserId, transferredAt: new Date() },
+    });
+
+    return updated;
+  });
+  // If step 3 throws, steps 1 and 2 are automatically rolled back.
+}
+</code></pre>
+
+<blockquote>
+<p><strong>The <code>tx</code> parameter</strong> is a transactional version of the Prisma client. Use it (<code>tx.task…</code>, <code>tx.user…</code>) instead of <code>this.prisma</code> inside the callback to ensure all queries run inside the same database transaction. Queries using <code>this.prisma</code> directly inside the callback would run <em>outside</em> the transaction.</p>
+</blockquote>
+
+<hr />
+
+<h2 id="13-real-world-wire-up">13. Real-World Wire-Up — Full Controller</h2>
+<p>Here's what a scoped tasks controller looks like after Lesson 9. (The <code>userId</code> is hardcoded to <code>1</code> for now — Lesson 11 replaces it with the JWT-decoded user from the request.)</p>
+
+<pre><code class="language-typescript">// src/tasks/tasks.controller.ts
+import { Controller, Get, Post, Patch, Delete,
+         Param, Body, Query, ParseIntPipe } from '@nestjs/common';
+import { TasksService }    from './tasks.service';
+import { CreateTaskDto }   from './dto/create-task.dto';
+import { UpdateTaskDto }   from './dto/update-task.dto';
+
+@Controller('tasks')
+export class TasksController {
+  constructor(private readonly tasksService: TasksService) {}
+
+  // Hardcoded userId=1 for now — replaced by @GetUser() in Lesson 11
+  private readonly CURRENT_USER_ID = 1;
+
+  @Get()
+  findAll(@Query('status') status?: string) {
+    return this.tasksService.findAllForUser(this.CURRENT_USER_ID, status);
+  }
+
+  @Get(':id')
+  findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.tasksService.findOne(this.CURRENT_USER_ID, id);
+  }
+
+  @Post()
+  create(@Body() dto: CreateTaskDto) {
+    return this.tasksService.create(this.CURRENT_USER_ID, dto);
+  }
+
+  @Patch(':id')
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateTaskDto,
+  ) {
+    return this.tasksService.update(this.CURRENT_USER_ID, id, dto);
+  }
+
+  @Delete(':id')
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.tasksService.remove(this.CURRENT_USER_ID, id);
+  }
+}
+</code></pre>
+
+<hr />
+
+<h2 id="14-prisma-studio-visualise-relations">14. Prisma Studio — Visualise Your Relations</h2>
+<p>Run <code>npx prisma studio</code> and open <a href="http://localhost:5555">http://localhost:5555</a>. You can:</p>
+<ul>
+  <li>Browse the <code>User</code> and <code>Task</code> tables side by side.</li>
+  <li>Click a <code>userId</code> value and jump to the related <code>User</code> row.</li>
+  <li>Create test data directly in the UI without writing curl commands.</li>
+  <li>Verify cascade deletes: delete a user and watch their tasks disappear.</li>
+</ul>
+
+<div class="tip">
+<p>💡 <strong>Seed script tip:</strong> add a <code>prisma/seed.ts</code> file so you can repopulate test data after a reset with <code>npx prisma db seed</code>:</p>
+<pre><code class="language-typescript">// prisma/seed.ts
+import { PrismaClient } from '../src/generated/prisma/client';
+const prisma = new PrismaClient();
+
+async function main() {
+  const alice = await prisma.user.create({
+    data: {
+      email:    'alice@example.com',
+      password: 'placeholder',
+      name:     'Alice',
+      tasks: {
+        create: [
+          { title: 'Buy milk' },
+          { title: 'Fix bug #42', completed: true },
+          { title: 'Write tests' },
+        ],
+      },
+    },
+  });
+  console.log(`Seeded user: ${alice.email} with 3 tasks`);
+}
+
+main().catch(console.error).finally(() => prisma.$disconnect());
+</code></pre>
+<p>Add to <code>package.json</code>: <code>"prisma": { "seed": "ts-node prisma/seed.ts" }</code></p>
+</div>
+
+<hr />
+
+<h2 id="15-quick-reference-relation-api">15. Quick Reference — Relation API</h2>
+<table>
+<thead><tr><th>Operation</th><th>Prisma call</th><th>SQL equivalent</th></tr></thead>
+<tbody>
+<tr><td>Fetch parent + children</td><td><code>findUnique({ include: { tasks: true } })</code></td><td>JOIN or second SELECT</td></tr>
+<tr><td>Fetch subset of fields + children</td><td><code>findUnique({ select: { id: true, tasks: { select: … } } })</code></td><td>SELECT col1, col2 + JOIN</td></tr>
+<tr><td>Filter children inline</td><td><code>include: { tasks: { where: { completed: false } } }</code></td><td>JOIN … AND completed = false</td></tr>
+<tr><td>Filter parent by child condition</td><td><code>findMany({ where: { tasks: { some: { … } } } })</code></td><td>WHERE EXISTS (…)</td></tr>
+<tr><td>Create parent + children</td><td><code>create({ data: { …, tasks: { create: […] } } })</code></td><td>BEGIN; INSERT User; INSERT Tasks; COMMIT</td></tr>
+<tr><td>Connect existing child to parent</td><td><code>update({ data: { tasks: { connect: { id } } } })</code></td><td>UPDATE Task SET userId = …</td></tr>
+<tr><td>Cascade delete</td><td><code>onDelete: Cascade</code> in schema</td><td>ON DELETE CASCADE in FK constraint</td></tr>
+<tr><td>Multi-step atomic write</td><td><code>prisma.$transaction(async tx => { … })</code></td><td>BEGIN; … ; COMMIT / ROLLBACK</td></tr>
+<tr><td>1:1 — create with related row</td><td><code>create({ data: { …, profile: { create: {…} } } })</code></td><td>BEGIN; INSERT User; INSERT UserProfile; COMMIT</td></tr>
+<tr><td>1:1 — upsert related row</td><td><code>userProfile.upsert({ where: { userId }, update: {…}, create: {…} })</code></td><td>INSERT … ON CONFLICT DO UPDATE</td></tr>
+<tr><td>M:N — connect tag to task</td><td><code>task.update({ data: { tags: { connect: { name: 'urgent' } } } })</code></td><td>INSERT INTO _TagToTask</td></tr>
+<tr><td>M:N — disconnect tag</td><td><code>task.update({ data: { tags: { disconnect: { name: 'urgent' } } } })</code></td><td>DELETE FROM _TagToTask WHERE …</td></tr>
+<tr><td>M:N — replace all links</td><td><code>task.update({ data: { tags: { set: [{…}, {…}] } } })</code></td><td>DELETE old rows + INSERT new rows</td></tr>
+<tr><td>M:N explicit — composite key lookup</td><td><code>findUnique({ where: { userId_projectId: { userId, projectId } } })</code></td><td>SELECT … WHERE userId=$1 AND projectId=$2</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2 id="16-one-to-one">16. One-to-One Relations</h2>
+
+<p>A one-to-one relation means <strong>each row on side A maps to exactly one row on side B, and vice versa</strong>. The classic example: a <code>User</code> has one <code>UserProfile</code>, and a <code>UserProfile</code> belongs to exactly one <code>User</code>. You separate the tables to keep the <code>User</code> model lean — profile data (bio, avatar, social links) is only fetched when you actually need it.</p>
+
+<!-- DIAGRAM: 1:1 cardinality -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 220" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="o2a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">One-to-One: each User has exactly one UserProfile</text>
+
+  <!-- User rows -->
+  <rect x="30" y="48" width="170" height="42" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="115" y="74" text-anchor="middle" font-size="11" fill="#202124">User id=1 · alice@…</text>
+  <rect x="30" y="100" width="170" height="42" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="115" y="126" text-anchor="middle" font-size="11" fill="#202124">User id=2 · bob@…</text>
+  <text x="115" y="165" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">User table</text>
+
+  <!-- UserProfile rows -->
+  <rect x="480" y="48" width="250" height="42" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="605" y="68" text-anchor="middle" font-size="11" fill="#202124">Profile id=1 · userId=1 · bio="…"</text>
+  <text x="605" y="83" text-anchor="middle" font-size="9"  fill="#5f6368">← belongs to Alice only</text>
+  <rect x="480" y="100" width="250" height="42" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="605" y="120" text-anchor="middle" font-size="11" fill="#202124">Profile id=2 · userId=2 · bio="…"</text>
+  <text x="605" y="135" text-anchor="middle" font-size="9"  fill="#5f6368">← belongs to Bob only</text>
+  <text x="605" y="165" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">UserProfile table</text>
+
+  <path d="M200,69 L478,69" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#o2a)"/>
+  <path d="M200,121 L478,121" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#o2a)"/>
+
+  <!-- labels on lines -->
+  <text x="340" y="62" text-anchor="middle" font-size="9" fill="#1a73e8">1 : 1</text>
+  <text x="340" y="115" text-anchor="middle" font-size="9" fill="#1a73e8">1 : 1</text>
+
+  <text x="380" y="195" text-anchor="middle" font-size="10" fill="#5f6368">The FK (userId) is on UserProfile and is marked @unique — that's what makes it 1:1 instead of 1:N.</text>
+</svg>
+</div>
+
+<h3>Schema Declaration</h3>
+<p>The FK side is the model that holds the <code>@unique</code> foreign key — here, <code>UserProfile</code> holds <code>userId</code> marked <code>@unique</code>. That single annotation is the entire difference between a one-to-one and a one-to-many relation:</p>
+
+<pre><code class="language-prisma">model User {
+  id        Int          @id @default(autoincrement())
+  email     String       @unique
+  password  String
+  createdAt DateTime     @default(now())
+
+  profile   UserProfile?          // ← virtual navigation field (no DB column)
+                                  // the ? means profile is optional — user may not have one yet
+  tasks     Task[]
+}
+
+model UserProfile {
+  id        Int      @id @default(autoincrement())
+  bio       String?
+  avatarUrl String?
+  website   String?
+  location  String?
+
+  userId    Int      @unique       // ← @unique is what makes this 1:1, not 1:N
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+</code></pre>
+
+<blockquote>
+<p><strong>Which side holds the FK?</strong> The "dependent" model holds the FK — the one that cannot exist without the other. A <code>UserProfile</code> can't exist without a <code>User</code>, so <code>UserProfile</code> holds <code>userId</code>. A <code>User</code> can exist without a profile, so <code>User</code> gets the nullable virtual field (<code>profile UserProfile?</code>).</p>
+</blockquote>
+
+<h3>CRUD Examples</h3>
+
+<pre><code class="language-typescript">// Create a user AND their profile in one nested write
+const user = await prisma.user.create({
+  data: {
+    email:    'alice@example.com',
+    password: 'hashed',
+    profile: {
+      create: {               // ← nested create — one transaction
+        bio:      'NestJS developer',
+        location: 'Cairo, Egypt',
+      },
+    },
+  },
+  include: { profile: true }, // return profile in the response
+});
+// user.profile → { id: 1, bio: 'NestJS developer', userId: 1, … }
+
+// Fetch user WITH profile
+const userWithProfile = await prisma.user.findUnique({
+  where: { id: 1 },
+  include: { profile: true },
+});
+// userWithProfile.profile is UserProfile | null
+
+// Upsert the profile (create if not exists, update if exists)
+await prisma.userProfile.upsert({
+  where:  { userId: 1 },
+  update: { bio: 'Updated bio' },
+  create: { userId: 1, bio: 'First bio' },
+});
+
+// Get ONLY users who have a profile (inner join equivalent)
+const usersWithProfile = await prisma.user.findMany({
+  where: { profile: { isNot: null } },
+});
+
+// Get users who do NOT have a profile yet
+const usersWithoutProfile = await prisma.user.findMany({
+  where: { profile: { is: null } },
+});
+</code></pre>
+
+<h3>One-to-One vs One-to-Many — The Only Difference</h3>
+<table>
+<thead><tr><th></th><th>One-to-One</th><th>One-to-Many</th></tr></thead>
+<tbody>
+<tr><td>FK constraint</td><td><code>userId Int @unique</code></td><td><code>userId Int</code> (no @unique)</td></tr>
+<tr><td>Navigation on parent</td><td><code>profile UserProfile?</code> (singular, nullable)</td><td><code>tasks Task[]</code> (array)</td></tr>
+<tr><td>SQL equivalent</td><td>UNIQUE constraint on FK column</td><td>No UNIQUE — many rows can share same FK</td></tr>
+<tr><td><code>include</code> result</td><td>Single object or null</td><td>Array (possibly empty)</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2 id="17-many-to-many-implicit">17. Many-to-Many — Implicit Join Table</h2>
+
+<p>A many-to-many relation means <strong>rows on both sides can relate to multiple rows on the other side</strong>. Classic example: Tasks can have many Tags, and a Tag can be applied to many Tasks (<code>#urgent</code> on 10 different tasks). In SQL this requires a join table (<code>_TagToTask</code>). When the join table has <em>no extra columns</em>, Prisma can manage it for you automatically — this is called an <strong>implicit</strong> many-to-many.</p>
+
+<!-- DIAGRAM: M:N implicit -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 240" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="mn1" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#9c27b0"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#9c27b0">Many-to-Many: Tasks ↔ Tags</text>
+
+  <!-- Tasks -->
+  <rect x="20" y="45" width="160" height="38" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="100" y="69" text-anchor="middle" font-size="11" fill="#202124">Task id=1 · "Buy milk"</text>
+  <rect x="20" y="93" width="160" height="38" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="100" y="117" text-anchor="middle" font-size="11" fill="#202124">Task id=2 · "Fix bug"</text>
+  <rect x="20" y="141" width="160" height="38" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="100" y="165" text-anchor="middle" font-size="11" fill="#202124">Task id=3 · "Write tests"</text>
+  <text x="100" y="200" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">tasks table</text>
+
+  <!-- Join table -->
+  <rect x="270" y="55" width="220" height="135" rx="6" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="380" y="76" text-anchor="middle" font-size="10" font-weight="700" fill="#9c27b0">_TagToTask (auto-managed)</text>
+  <text x="290" y="96"  font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">A (tagId)  | B (taskId)</text>
+  <text x="290" y="112" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">1 (urgent) | 1</text>
+  <text x="290" y="127" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">1 (urgent) | 2</text>
+  <text x="290" y="142" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">2 (bug)    | 2</text>
+  <text x="290" y="157" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">3 (backend)| 2</text>
+  <text x="290" y="172" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">3 (backend)| 3</text>
+  <text x="380" y="200" text-anchor="middle" font-size="9" fill="#5f6368">Prisma creates this table automatically</text>
+
+  <!-- Tags -->
+  <rect x="580" y="45" width="155" height="38" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="658" y="69" text-anchor="middle" font-size="11" fill="#202124">Tag id=1 · "urgent"</text>
+  <rect x="580" y="93" width="155" height="38" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="658" y="117" text-anchor="middle" font-size="11" fill="#202124">Tag id=2 · "bug"</text>
+  <rect x="580" y="141" width="155" height="38" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="658" y="165" text-anchor="middle" font-size="11" fill="#202124">Tag id=3 · "backend"</text>
+  <text x="658" y="200" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">tags table</text>
+
+  <!-- Lines Task→Join -->
+  <path d="M180,64  L268,100" stroke="#9c27b0" stroke-width="1.2" fill="none" marker-end="url(#mn1)"/>
+  <path d="M180,112 L268,112" stroke="#9c27b0" stroke-width="1.2" fill="none" marker-end="url(#mn1)"/>
+  <path d="M180,160 L268,165" stroke="#9c27b0" stroke-width="1.2" fill="none" marker-end="url(#mn1)"/>
+  <!-- Lines Join→Tag -->
+  <path d="M490,100 L578,64"  stroke="#9c27b0" stroke-width="1.2" fill="none" marker-end="url(#mn1)"/>
+  <path d="M490,127 L578,112" stroke="#9c27b0" stroke-width="1.2" fill="none" marker-end="url(#mn1)"/>
+  <path d="M490,160 L578,160" stroke="#9c27b0" stroke-width="1.2" fill="none" marker-end="url(#mn1)"/>
+</svg>
+</div>
+
+<h3>Schema — Two Array Fields, No Extra Model</h3>
+<pre><code class="language-prisma">model Task {
+  id          Int      @id @default(autoincrement())
+  title       String
+  completed   Boolean  @default(false)
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  tags        Tag[]    // ← virtual field — no DB column
+}
+
+model Tag {
+  id    Int    @id @default(autoincrement())
+  name  String @unique          // tag names must be unique ("urgent", "bug", "backend")
+
+  tasks Task[]                  // ← virtual field — no DB column
+}
+// Prisma auto-creates the join table _TagToTask in the migration
+</code></pre>
+
+<h3>CRUD Examples</h3>
+<pre><code class="language-typescript">// Create a task WITH tags (connect existing tags by id or name)
+const task = await prisma.task.create({
+  data: {
+    title:  'Fix the login bug',
+    userId: 1,
+    tags: {
+      connect: [
+        { id: 1 },            // connect tag "urgent"
+        { name: 'bug' },      // connect by unique field
+      ],
+    },
+  },
+  include: { tags: true },
+});
+
+// Add a tag to an existing task
+await prisma.task.update({
+  where: { id: 2 },
+  data:  { tags: { connect: { name: 'backend' } } },
+});
+
+// Remove a specific tag from a task (does NOT delete the Tag row)
+await prisma.task.update({
+  where: { id: 2 },
+  data:  { tags: { disconnect: { name: 'urgent' } } },
+});
+
+// Replace ALL tags on a task with a new set (set = disconnect all, then connect)
+await prisma.task.update({
+  where: { id: 2 },
+  data:  { tags: { set: [{ name: 'bug' }, { name: 'backend' }] } },
+});
+
+// Find all tasks that have the "urgent" tag
+const urgentTasks = await prisma.task.findMany({
+  where:   { tags: { some: { name: 'urgent' } } },
+  include: { tags: true },
+});
+
+// Find all tasks that have BOTH "bug" AND "backend" tags
+const bothTags = await prisma.task.findMany({
+  where: {
+    AND: [
+      { tags: { some: { name: 'bug' } } },
+      { tags: { some: { name: 'backend' } } },
+    ],
+  },
+});
+
+// Fetch a tag and all tasks that use it
+const tag = await prisma.tag.findUnique({
+  where:   { name: 'urgent' },
+  include: { tasks: true },
+});
+</code></pre>
+
+<blockquote>
+<p><strong>connect vs create in many-to-many.</strong> <code>connect</code> links to an <em>existing</em> Tag row. <code>create</code> creates a <em>new</em> Tag row and links it in one step: <code>tags: { create: { name: 'new-tag' } }</code>. <code>connectOrCreate</code> does create-if-not-exists: <code>tags: { connectOrCreate: { where: { name: 'urgent' }, create: { name: 'urgent' } } }</code> — the most useful for user-defined tags.</p>
+</blockquote>
+
+<hr />
+
+<h2 id="18-many-to-many-explicit">18. Many-to-Many — Explicit Join Table (with Extra Fields)</h2>
+
+<p>When the relationship itself has data — <em>when</em> did a user join a project? <em>what role</em> do they have? — an implicit join table isn't enough. You need an <strong>explicit join model</strong> with its own fields. This is the most realistic scenario in production apps.</p>
+
+<p>Real-world examples: <code>User ↔ Project</code> with a <code>role</code> and <code>joinedAt</code> on the membership, <code>Student ↔ Course</code> with a <code>grade</code> on the enrollment, <code>User ↔ Task</code> with a <code>sharedAt</code> on the collaboration.</p>
+
+<!-- DIAGRAM: M:N explicit -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 225" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="mn2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Explicit join table — ProjectMembership carries its own data</text>
+
+  <!-- User -->
+  <rect x="15" y="45" width="155" height="105" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="93" y="65" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">User</text>
+  <text x="25" y="85"  font-size="9.5" fill="#202124">id=1 · alice</text>
+  <text x="25" y="101" font-size="9.5" fill="#202124">id=2 · bob</text>
+  <text x="25" y="117" font-size="9.5" fill="#202124">id=3 · carol</text>
+
+  <!-- ProjectMembership (join table) -->
+  <rect x="240" y="35" width="280" height="145" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.8"/>
+  <text x="380" y="57" text-anchor="middle" font-size="11" font-weight="700" fill="#f9ab00">ProjectMembership</text>
+  <text x="255" y="75"  font-size="9"   fill="#5f6368" font-style="italic">userId | projectId | role    | joinedAt</text>
+  <text x="255" y="90"  font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">1      | 1         | OWNER   | 2026-01-01</text>
+  <text x="255" y="105" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">2      | 1         | EDITOR  | 2026-02-15</text>
+  <text x="255" y="120" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">3      | 1         | VIEWER  | 2026-03-01</text>
+  <text x="255" y="135" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">1      | 2         | EDITOR  | 2026-01-20</text>
+  <text x="255" y="153" font-size="9.5" fill="#5f6368" font-style="italic">composite PK: @@id([userId, projectId])</text>
+  <text x="380" y="172" text-anchor="middle" font-size="9" fill="#f9ab00">YOU define this model — Prisma doesn't auto-create it</text>
+
+  <!-- Project -->
+  <rect x="590" y="45" width="155" height="105" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="668" y="65" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">Project</text>
+  <text x="600" y="85"  font-size="9.5" fill="#202124">id=1 · "TaskApp"</text>
+  <text x="600" y="101" font-size="9.5" fill="#202124">id=2 · "BillingAPI"</text>
+
+  <!-- arrows -->
+  <path d="M170,97 L238,97"  stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#mn2)"/>
+  <path d="M520,97 L588,97"  stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#mn2)"/>
+</svg>
+</div>
+
+<h3>Schema — Three Models, Composite Primary Key</h3>
+<pre><code class="language-prisma">model User {
+  id          Int                   @id @default(autoincrement())
+  email       String                @unique
+  memberships ProjectMembership[]   // ← navigation through the join model
+}
+
+model Project {
+  id          Int                   @id @default(autoincrement())
+  name        String
+  memberships ProjectMembership[]
+}
+
+// The explicit join model — you define it, not Prisma
+model ProjectMembership {
+  userId    Int
+  projectId Int
+  role      MemberRole @default(VIEWER)   // ← extra field (not possible with implicit)
+  joinedAt  DateTime   @default(now())    // ← extra field
+
+  // Composite primary key — the pair (userId, projectId) must be unique
+  @@id([userId, projectId])
+
+  // Relations back to the two sides
+  user    User    @relation(fields: [userId],    references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+enum MemberRole {
+  OWNER
+  EDITOR
+  VIEWER
+}
+</code></pre>
+
+<h3>CRUD Examples</h3>
+<pre><code class="language-typescript">// Add Alice as OWNER of project 1
+await prisma.projectMembership.create({
+  data: {
+    userId:    1,
+    projectId: 1,
+    role:      'OWNER',
+  },
+});
+
+// Add Bob as EDITOR (nested from the User side)
+await prisma.user.update({
+  where: { id: 2 },
+  data: {
+    memberships: {
+      create: { projectId: 1, role: 'EDITOR' },
+    },
+  },
+});
+
+// Get all members of project 1 — with their user info and role
+const members = await prisma.projectMembership.findMany({
+  where:   { projectId: 1 },
+  include: { user: { select: { id: true, email: true, name: true } } },
+  orderBy: { joinedAt: 'asc' },
+});
+// [{ userId:1, projectId:1, role:'OWNER', user:{id:1, email:'alice@…'} }, …]
+
+// Get all projects Alice is a member of — with her role in each
+const aliceProjects = await prisma.projectMembership.findMany({
+  where:   { userId: 1 },
+  include: { project: true },
+});
+
+// Get all projects where Alice is OWNER or EDITOR
+const aliceWritable = await prisma.projectMembership.findMany({
+  where: {
+    userId: 1,
+    role:   { in: ['OWNER', 'EDITOR'] },
+  },
+  include: { project: true },
+});
+
+// Promote Bob from EDITOR to OWNER
+await prisma.projectMembership.update({
+  where: { userId_projectId: { userId: 2, projectId: 1 } }, // composite key lookup
+  data:  { role: 'OWNER' },
+});
+
+// Remove Carol from the project
+await prisma.projectMembership.delete({
+  where: { userId_projectId: { userId: 3, projectId: 1 } },
+});
+
+// Check if a user is a member of a project (ownership guard pattern)
+const membership = await prisma.projectMembership.findUnique({
+  where: { userId_projectId: { userId: 1, projectId: 1 } },
+});
+if (!membership) throw new ForbiddenException('Not a member of this project');
+</code></pre>
+
+<blockquote>
+<p><strong>Composite key lookup syntax.</strong> When you use <code>@@id([userId, projectId])</code>, Prisma generates a compound unique key named <code>userId_projectId</code>. You pass it as an object: <code>where: { userId_projectId: { userId: 1, projectId: 1 } }</code>. This is unique to composite PKs — regular single-column PKs just use <code>where: { id: 1 }</code>.</p>
+</blockquote>
+
+<hr />
+
+<h2 id="19-all-three-relation-types-at-a-glance">19. All Three Relation Types — At a Glance</h2>
+
+<!-- DIAGRAM: all 3 types comparison -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 215" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Three relation types — schema pattern comparison</text>
+
+  <!-- One to One -->
+  <rect x="10" y="38" width="230" height="162" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="125" y="58" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">One-to-One</text>
+  <text x="125" y="74" text-anchor="middle" font-size="10" fill="#5f6368">User ↔ UserProfile</text>
+  <text x="22"  y="96"  font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">userId Int @unique</text>
+  <text x="22"  y="112" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">user   User @relation(…)</text>
+  <text x="22"  y="132" font-size="9"   fill="#5f6368">On User side:</text>
+  <text x="22"  y="147" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">profile UserProfile?</text>
+  <text x="22"  y="168" font-size="9"   fill="#5f6368">FK is @unique</text>
+  <text x="22"  y="183" font-size="9"   fill="#5f6368">Parent nav field is singular + nullable</text>
+
+  <!-- One to Many -->
+  <rect x="265" y="38" width="230" height="162" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="380" y="58" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">One-to-Many</text>
+  <text x="380" y="74" text-anchor="middle" font-size="10" fill="#5f6368">User → Tasks</text>
+  <text x="277" y="96"  font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">userId Int        (no @unique)</text>
+  <text x="277" y="112" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">user   User @relation(…)</text>
+  <text x="277" y="132" font-size="9"   fill="#5f6368">On User side:</text>
+  <text x="277" y="147" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">tasks  Task[]</text>
+  <text x="277" y="168" font-size="9"   fill="#5f6368">FK is NOT unique</text>
+  <text x="277" y="183" font-size="9"   fill="#5f6368">Parent nav field is an array</text>
+
+  <!-- Many to Many -->
+  <rect x="520" y="38" width="230" height="162" rx="8" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="635" y="58" text-anchor="middle" font-size="11" font-weight="700" fill="#9c27b0">Many-to-Many</text>
+  <text x="635" y="74" text-anchor="middle" font-size="10" fill="#5f6368">Task ↔ Tags</text>
+  <text x="532" y="96"  font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">tags  Tag[]   (implicit)</text>
+  <text x="532" y="112" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">tasks Task[]  (implicit)</text>
+  <text x="532" y="130" font-size="9"   fill="#5f6368">OR explicit join model:</text>
+  <text x="532" y="146" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">@@id([aId, bId])</text>
+  <text x="532" y="162" font-size="9.5" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">+ extra fields (role, date)</text>
+  <text x="532" y="180" font-size="9"   fill="#5f6368">No FK column — join table only</text>
+</svg>
+</div>
+
+<table>
+<thead><tr><th>Type</th><th>FK location</th><th>@unique on FK?</th><th>Navigation fields</th><th>Join table?</th></tr></thead>
+<tbody>
+<tr><td><strong>One-to-One</strong></td><td>Dependent model</td><td>✅ Yes</td><td>Singular + nullable ↔ singular</td><td>No</td></tr>
+<tr><td><strong>One-to-Many</strong></td><td>Child model</td><td>❌ No</td><td>Array ↔ singular</td><td>No</td></tr>
+<tr><td><strong>Many-to-Many (implicit)</strong></td><td>Neither (auto)</td><td>N/A</td><td>Array ↔ Array</td><td>Yes (auto)</td></tr>
+<tr><td><strong>Many-to-Many (explicit)</strong></td><td>Join model</td><td>N/A (composite PK)</td><td>Array ↔ Array via join</td><td>Yes (manual)</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2 id="20-exercise">20. Your Exercise (before Lesson 10)</h2>
+
+<p><strong>Part A — One-to-Many (core)</strong></p>
+<ol>
+  <li>Update <code>schema.prisma</code> with the <code>User</code> model and the <code>userId</code> FK on <code>Task</code>. Run <code>npx prisma migrate reset</code> and <code>npx prisma generate</code>.</li>
+  <li>Scaffold <code>UsersModule</code>, <code>UsersController</code>, <code>UsersService</code>. Implement <code>POST /users</code> (create), <code>GET /users/:id</code>, and <code>GET /users/:id/tasks</code> (returns the user + their tasks using <code>include</code>).</li>
+  <li>Update <code>TasksService</code> so all methods accept a <code>userId</code> argument and scope queries accordingly.</li>
+  <li>Write the seed script. Use <code>npx prisma studio</code> to verify the data.</li>
+  <li>Test the scoping — confirm User 2 cannot see or modify User 1's tasks.</li>
+</ol>
+
+<p><strong>Part B — One-to-One</strong></p>
+<ol start="6">
+  <li>Add a <code>UserProfile</code> model to <code>schema.prisma</code> with <code>bio</code>, <code>avatarUrl</code>, <code>website</code>, and a <code>userId Int @unique</code> FK. Run the migration.</li>
+  <li>Add a <code>PATCH /users/profile</code> endpoint that upserts the profile for the current user (use <code>prisma.userProfile.upsert</code>).</li>
+  <li>Update <code>GET /users/:id</code> to include the profile: <code>include: { profile: true }</code>.</li>
+  <li>Test: call <code>PATCH /users/profile</code> twice — first call should create, second should update.</li>
+</ol>
+
+<p><strong>Part C — Many-to-Many</strong></p>
+<ol start="10">
+  <li>Add a <code>Tag</code> model with <code>id</code> and <code>name String @unique</code>. Add <code>tags Tag[]</code> to <code>Task</code> and <code>tasks Task[]</code> to <code>Tag</code>. Run the migration — Prisma will create the <code>_TagToTask</code> join table automatically.</li>
+  <li>Add <code>POST /tasks/:id/tags</code> that accepts <code>{ "names": ["urgent","bug"] }</code> and uses <code>connectOrCreate</code> to add tags to the task.</li>
+  <li>Add <code>DELETE /tasks/:id/tags/:tagName</code> that disconnects a tag from a task.</li>
+  <li>Update <code>GET /tasks</code> to accept a <code>?tag=urgent</code> query param and filter with <code>where: { tags: { some: { name: tag } } }</code>.</li>
+  <li><em>Bonus:</em> Add the <code>ProjectMembership</code> explicit join model. Implement <code>POST /projects/:id/members</code> (add user with role) and <code>PATCH /projects/:id/members/:userId</code> (change role) using the composite key.</li>
+</ol>
+
+<hr />
+
+<h2 id="21-recap">21. Recap</h2>
+<ul>
+  <li>There are <strong>three relation types</strong>: one-to-one, one-to-many, many-to-many. The FK placement and <code>@unique</code> on it is the only schema difference between all three.</li>
+  <li><strong>One-to-one</strong> — the dependent model holds the FK with <code>@unique</code>. The parent side gets a singular nullable navigation field (<code>profile UserProfile?</code>). Use <code>upsert</code> to create-or-update the profile in one call.</li>
+  <li><strong>One-to-many</strong> — the child holds the FK without <code>@unique</code>. The parent gets an array navigation field (<code>tasks Task[]</code>). This is the most common type.</li>
+  <li><strong>Many-to-many implicit</strong> — both sides declare array fields, no FK on either. Prisma auto-creates the join table. Use <code>connect</code> / <code>disconnect</code> / <code>set</code> to manage the links. Only works when the relationship itself has no extra data.</li>
+  <li><strong>Many-to-many explicit</strong> — you define the join model with a <code>@@id([aId, bId])</code> composite key and add your own fields (role, date, etc.). Look up records by composite key: <code>where: { userId_projectId: { userId, projectId } }</code>.</li>
+  <li><strong><code>include</code></strong> fetches related rows and nests them in the result. Works the same across all relation types.</li>
+  <li>Always <strong>scope queries by <code>userId</code></strong> so users can only see and modify their own data. Use <code>findFirst({ where: { id, userId } })</code> for ownership checks.</li>
+  <li><strong>Nested writes</strong> (<code>create</code>, <code>connect</code>, <code>connectOrCreate</code> inside a parent's <code>data</code>) run inside a transaction automatically.</li>
+  <li><strong><code>onDelete: Cascade</code></strong> delegates child cleanup to PostgreSQL — no application-level delete loops needed.</li>
+  <li><strong><code>$transaction(async tx => { … })</code></strong> wraps multiple writes in a database transaction — all succeed or all roll back.</li>
+</ul>
+
+<blockquote>
+<p><strong>Next:</strong> Lesson 10 — Error Handling &amp; Exception Filters. You've seen <code>findUnique</code> returning <code>null</code> and Prisma throwing <code>P2025</code> — next lesson you'll intercept all of that and turn it into clean, consistent HTTP error responses. Ask me <em>"explain Lesson 10"</em> when ready.</p>
+</blockquote>
+
+</body></html>

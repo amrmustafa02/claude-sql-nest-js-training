@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 10 — Error Handling &amp; Exception Filters</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+          font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+                color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn { border-left:4px solid #e8710a; background:#fff8f1; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip  { border-left:4px solid #188038; background:#f0faf4; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+</style></head><body>
+
+<h1>Lesson 10 — Error Handling &amp; Exception Filters</h1>
+<p><em>Module 3 · Day 9 · ~2–2.5 hrs · Verified against NestJS v11 + Prisma 7 (June 2026)</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> turn every possible failure — a missing row, a duplicate email, an invalid ID, an unexpected crash — into a clean, consistent JSON error response. By the end your API will never leak a raw Prisma stack trace to the client, and every error will have the right HTTP status code with a predictable shape.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. The Problem We're Solving</h2>
+
+<p>After Lessons 8 and 9 you have a working CRUD API. But right now, when something goes wrong the responses are messy:</p>
+
+<ul>
+  <li><code>findUnique</code> returns <code>null</code> for a missing row → your controller returns <code>null</code> → NestJS sends an empty <code>200 OK</code> body. That's wrong — it should be a <code>404</code>.</li>
+  <li><code>update</code> on a non-existent id → Prisma throws <code>PrismaClientKnownRequestError P2025</code> → NestJS catches an unhandled exception → sends a <code>500 Internal Server Error</code> with a raw stack trace. Terrible for clients, terrible for security.</li>
+  <li>Duplicate email on user creation → Prisma throws <code>P2002</code> (unique constraint) → again a raw 500.</li>
+</ul>
+
+<!-- DIAGRAM 1: before vs after -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 240" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Before vs After — what the client receives on error</text>
+
+  <!-- BEFORE -->
+  <rect x="20" y="38" width="330" height="175" rx="8" fill="#fff3f2" stroke="#c62828" stroke-width="1.5"/>
+  <text x="185" y="60" text-anchor="middle" font-size="12" font-weight="700" fill="#c62828">❌ Before (unhandled)</text>
+  <text x="38" y="80"  font-size="10" fill="#c62828" font-weight="600">GET /tasks/999 → 200 with empty body</text>
+  <text x="38" y="100" font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">null</text>
+  <text x="38" y="124" font-size="10" fill="#c62828" font-weight="600">DELETE /tasks/999 → 500 with stack trace</text>
+  <text x="38" y="142" font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">&#123;"message":"PrismaClientKnown…",</text>
+  <text x="38" y="157" font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace"> "stack":"Error: P2025\n  at …\n…"&#125;</text>
+  <text x="185" y="202" text-anchor="middle" font-size="10" fill="#c62828">Leaks internals · confuses clients · wrong status</text>
+
+  <!-- AFTER -->
+  <rect x="410" y="38" width="330" height="175" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="575" y="60" text-anchor="middle" font-size="12" font-weight="700" fill="#188038">✅ After (exception filters)</text>
+  <text x="428" y="80"  font-size="10" fill="#188038" font-weight="600">GET /tasks/999 → 404 Not Found</text>
+  <text x="428" y="98"  font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">&#123;</text>
+  <text x="428" y="113" font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">  "statusCode": 404,</text>
+  <text x="428" y="128" font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">  "message": "Task 999 not found",</text>
+  <text x="428" y="143" font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">  "error": "Not Found"</text>
+  <text x="428" y="158" font-size="10" fill="#202124" font-family="SFMono-Regular,Consolas,monospace">&#125;</text>
+  <text x="575" y="202" text-anchor="middle" font-size="10" fill="#188038">Correct status · safe message · predictable shape</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>2. Where Exceptions Are Caught — The Exception Layer</h2>
+
+<p>NestJS wraps your entire request pipeline in a global <strong>exception layer</strong>. Any exception thrown anywhere — in a guard, a pipe, a service, a controller — bubbles up to this layer. The layer decides what JSON to send back.</p>
+
+<!-- DIAGRAM 2: pipeline with exception layer -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="arrr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/></marker>
+  </defs>
+
+  <!-- outer exception layer box -->
+  <rect x="10" y="10" width="740" height="140" rx="10" fill="none" stroke="#c62828" stroke-width="2" stroke-dasharray="6 3"/>
+  <text x="390" y="168" text-anchor="middle" font-size="11" fill="#c62828" font-weight="600">Exception Layer — catches ANY throw from anywhere inside</text>
+
+  <!-- pipeline boxes -->
+  <rect x="30"  y="35" width="90" height="88" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="75"  y="76" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">Middleware</text>
+
+  <rect x="145" y="35" width="90" height="88" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="190" y="72" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">Guards</text>
+  <text x="190" y="87" text-anchor="middle" font-size="9" fill="#5f6368">(auth check)</text>
+
+  <rect x="260" y="35" width="90" height="88" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="305" y="72" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">Pipes</text>
+  <text x="305" y="87" text-anchor="middle" font-size="9" fill="#5f6368">(validation)</text>
+
+  <rect x="375" y="35" width="100" height="88" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="425" y="72" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">Controller</text>
+  <text x="425" y="87" text-anchor="middle" font-size="9" fill="#5f6368">(route handler)</text>
+
+  <rect x="500" y="35" width="90" height="88" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="545" y="72" text-anchor="middle" font-size="10" font-weight="700" fill="#f9ab00">Service</text>
+  <text x="545" y="87" text-anchor="middle" font-size="9" fill="#5f6368">(throws here)</text>
+
+  <rect x="615" y="35" width="110" height="88" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="670" y="68" text-anchor="middle" font-size="10" font-weight="700" fill="#c62828">Exception</text>
+  <text x="670" y="83" text-anchor="middle" font-size="10" font-weight="700" fill="#c62828">Filter</text>
+  <text x="670" y="98" text-anchor="middle" font-size="9" fill="#5f6368">→ JSON response</text>
+
+  <!-- arrows -->
+  <path d="M120,79 H143" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+  <path d="M235,79 H258" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+  <path d="M350,79 H373" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+  <path d="M475,79 H498" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+  <!-- throw arrow going right to filter -->
+  <path d="M590,79 H613" stroke="#c62828" stroke-width="1.8" fill="none" stroke-dasharray="4 2" marker-end="url(#arrr)"/>
+</svg>
+</div>
+
+<p>By default NestJS uses a built-in <strong>global exception filter</strong>. It already handles <code>HttpException</code> subclasses perfectly — but it converts anything else (like Prisma errors) into a generic 500. Lesson 10 is about intercepting that and making everything clean.</p>
+
+<hr />
+
+<h2>3. NestJS Built-in HTTP Exceptions</h2>
+
+<p>NestJS ships a full set of exception classes in <code>@nestjs/common</code>. Each one maps to an HTTP status code. <strong>You throw them from your service</strong>, the built-in filter catches them and sends the right response automatically.</p>
+
+<pre><code class="language-typescript">import {
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  UnauthorizedException,
+  InternalServerErrorException,
+} from '@nestjs/common';
+
+// Throw a 404
+throw new NotFoundException('Task 42 not found');
+
+// Throw a 400
+throw new BadRequestException('title must not be empty');
+
+// Throw a 409
+throw new ConflictException('Email already registered');
+</code></pre>
+
+<p>Every one of these produces a consistent JSON body:</p>
+<pre><code class="language-json">{
+  "statusCode": 404,
+  "message": "Task 42 not found",
+  "error": "Not Found"
+}
+</code></pre>
+
+<!-- DIAGRAM 3: exception class hierarchy -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 310" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="ah" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">NestJS HTTP Exception Hierarchy</text>
+
+  <!-- Root -->
+  <rect x="290" y="35" width="180" height="38" rx="6" fill="#1a73e8" stroke="#1a73e8"/>
+  <text x="380" y="59" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">HttpException (base)</text>
+
+  <!-- Level 2 -->
+  <rect x="80"  y="115" width="175" height="38" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="168" y="133" text-anchor="middle" font-size="11" fill="#202124">BadRequestException</text>
+  <text x="168" y="147" text-anchor="middle" font-size="10" fill="#5f6368">400</text>
+
+  <rect x="290" y="115" width="175" height="38" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="378" y="133" text-anchor="middle" font-size="11" fill="#202124">UnauthorizedException</text>
+  <text x="378" y="147" text-anchor="middle" font-size="10" fill="#5f6368">401</text>
+
+  <rect x="500" y="115" width="175" height="38" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="588" y="133" text-anchor="middle" font-size="11" fill="#202124">ForbiddenException</text>
+  <text x="588" y="147" text-anchor="middle" font-size="10" fill="#5f6368">403</text>
+
+  <!-- Level 3 -->
+  <rect x="30"  y="210" width="160" height="38" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="110" y="228" text-anchor="middle" font-size="11" fill="#202124">NotFoundException</text>
+  <text x="110" y="242" text-anchor="middle" font-size="10" fill="#5f6368">404 — most common</text>
+
+  <rect x="210" y="210" width="160" height="38" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="290" y="228" text-anchor="middle" font-size="11" fill="#202124">ConflictException</text>
+  <text x="290" y="242" text-anchor="middle" font-size="10" fill="#5f6368">409 — duplicate data</text>
+
+  <rect x="390" y="210" width="180" height="38" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="480" y="228" text-anchor="middle" font-size="11" fill="#202124">UnprocessableEntity…</text>
+  <text x="480" y="242" text-anchor="middle" font-size="10" fill="#5f6368">422 — validation logic fail</text>
+
+  <rect x="590" y="210" width="155" height="38" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="668" y="228" text-anchor="middle" font-size="11" fill="#202124">InternalServer…</text>
+  <text x="668" y="242" text-anchor="middle" font-size="10" fill="#c62828">500 — bugs</text>
+
+  <!-- lines from root -->
+  <path d="M380,73 L380,113"  stroke="#5f6368" stroke-width="1.2" fill="none" marker-end="url(#ah)"/>
+  <path d="M380,73 L168,113" stroke="#5f6368" stroke-width="1.2" fill="none" marker-end="url(#ah)"/>
+  <path d="M380,73 L588,113" stroke="#5f6368" stroke-width="1.2" fill="none" marker-end="url(#ah)"/>
+
+  <!-- lines from 400 -->
+  <path d="M168,153 L110,208"  stroke="#5f6368" stroke-width="1.2" fill="none" marker-end="url(#ah)"/>
+  <path d="M168,153 L290,208"  stroke="#5f6368" stroke-width="1.2" fill="none" marker-end="url(#ah)"/>
+  <path d="M378,153 L480,208"  stroke="#5f6368" stroke-width="1.2" fill="none" marker-end="url(#ah)"/>
+  <path d="M588,153 L668,208"  stroke="#5f6368" stroke-width="1.2" fill="none" marker-end="url(#ah)"/>
+
+  <text x="380" y="295" text-anchor="middle" font-size="10" fill="#5f6368">All extend HttpException → built-in filter handles them automatically. You just throw.</text>
+</svg>
+</div>
+
+<p>Full list of built-in exceptions:</p>
+<table>
+<thead><tr><th>Class</th><th>Status</th><th>When to use</th></tr></thead>
+<tbody>
+<tr><td><code>BadRequestException</code></td><td>400</td><td>Invalid input, failed business rule</td></tr>
+<tr><td><code>UnauthorizedException</code></td><td>401</td><td>No or invalid token</td></tr>
+<tr><td><code>ForbiddenException</code></td><td>403</td><td>Token valid but access denied</td></tr>
+<tr><td><code>NotFoundException</code></td><td>404</td><td>Row doesn't exist</td></tr>
+<tr><td><code>ConflictException</code></td><td>409</td><td>Duplicate unique field (email)</td></tr>
+<tr><td><code>UnprocessableEntityException</code></td><td>422</td><td>Business logic validation failure</td></tr>
+<tr><td><code>InternalServerErrorException</code></td><td>500</td><td>Unexpected bugs (use sparingly)</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>4. Handling <code>null</code> from <code>findUnique</code> — The 404 Pattern</h2>
+
+<p>The most common pattern: <code>findUnique</code> returns <code>null</code> when the row doesn't exist. You check for <code>null</code> in the service and throw immediately:</p>
+
+<pre><code class="language-typescript">// src/tasks/tasks.service.ts
+async findOne(userId: number, taskId: number) {
+  const task = await this.prisma.task.findFirst({
+    where: { id: taskId, userId },
+  });
+
+  if (!task) {
+    throw new NotFoundException(`Task ${taskId} not found`);   // ← throw, don't return
+  }
+
+  return task;
+}
+</code></pre>
+
+<p>The controller stays completely clean — it never checks for <code>null</code>. It just calls the service and returns the result. If the service throws, the exception layer catches it automatically.</p>
+
+<pre><code class="language-typescript">// src/tasks/tasks.controller.ts
+@Get(':id')
+findOne(@Param('id', ParseIntPipe) id: number) {
+  return this.tasksService.findOne(this.CURRENT_USER_ID, id);
+  // If not found → service throws NotFoundException → 404 JSON response
+  // If found    → service returns task               → 200 JSON response
+  // Controller does nothing extra either way ✓
+}
+</code></pre>
+
+<blockquote>
+<p><strong>Rule:</strong> null-checking and throwing belong in the <strong>service</strong>, not the controller. The controller's only job is HTTP wiring. Keep it thin.</p>
+</blockquote>
+
+<!-- DIAGRAM 4: null check flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 220" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a3" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="a4" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">findOne — two paths through the code</text>
+
+  <!-- Controller box -->
+  <rect x="20" y="45" width="140" height="50" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="90" y="65" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">Controller</text>
+  <text x="90" y="83" text-anchor="middle" font-size="10" fill="#5f6368">GET /tasks/:id</text>
+
+  <!-- Service box -->
+  <rect x="230" y="45" width="180" height="50" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="320" y="65" text-anchor="middle" font-size="11" font-weight="700" fill="#f9ab00">Service</text>
+  <text x="320" y="83" text-anchor="middle" font-size="10" fill="#5f6368">findFirst({ where: {id, userId} })</text>
+
+  <!-- arrow controller → service -->
+  <path d="M160,70 H228" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+
+  <!-- Branch: found -->
+  <rect x="490" y="28" width="240" height="40" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="610" y="53" text-anchor="middle" font-size="11" fill="#188038">task found → return task → 200 ✓</text>
+  <path d="M410,62 L488,48" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#a4)"/>
+  <text x="448" y="47" font-size="9" fill="#188038">task != null</text>
+
+  <!-- Branch: not found -->
+  <rect x="490" y="103" width="240" height="40" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="610" y="128" text-anchor="middle" font-size="11" fill="#c62828">task null → throw NotFoundException → 404 ✗</text>
+  <path d="M410,78 L488,123" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#a3)"/>
+  <text x="448" y="120" font-size="9" fill="#c62828">task == null</text>
+
+  <!-- Exception filter -->
+  <rect x="490" y="163" width="240" height="38" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5" stroke-dasharray="4 2"/>
+  <text x="610" y="184" text-anchor="middle" font-size="10" fill="#c62828">Exception Filter catches throw</text>
+  <text x="610" y="197" text-anchor="middle" font-size="10" fill="#c62828">→ sends &#123;"statusCode":404,"message":"…"&#125;</text>
+  <path d="M610,143 L610,161" stroke="#c62828" stroke-width="1.3" fill="none" stroke-dasharray="3 2" marker-end="url(#a3)"/>
+</svg>
+</div>
+
+<hr />
+
+<h2>5. Handling Prisma Errors — Mapping to HTTP Exceptions</h2>
+
+<p>Some Prisma operations throw instead of returning null. The important error codes:</p>
+
+<table>
+<thead><tr><th>Prisma error code</th><th>When</th><th>Map to</th></tr></thead>
+<tbody>
+<tr><td><code>P2025</code></td><td><code>update</code> / <code>delete</code> on a non-existent record</td><td><code>NotFoundException</code> 404</td></tr>
+<tr><td><code>P2002</code></td><td>Unique constraint violated (e.g. duplicate email)</td><td><code>ConflictException</code> 409</td></tr>
+<tr><td><code>P2003</code></td><td>Foreign key constraint failed</td><td><code>BadRequestException</code> 400</td></tr>
+<tr><td><code>P2000</code></td><td>Value too long for column</td><td><code>BadRequestException</code> 400</td></tr>
+</tbody>
+</table>
+
+<p>You can catch these with a try/catch in the service, or — much cleaner — with a <strong>global Prisma exception filter</strong> (Section 7). Here's the service-level approach first:</p>
+
+<pre><code class="language-typescript">import { Prisma } from '../generated/prisma/client';
+
+// Option A — catch in the service method
+async update(userId: number, taskId: number, dto: UpdateTaskDto) {
+  const task = await this.prisma.task.findFirst({ where: { id: taskId, userId } });
+  if (!task) throw new NotFoundException(`Task ${taskId} not found`);
+
+  try {
+    return await this.prisma.task.update({ where: { id: taskId }, data: dto });
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
+      throw new NotFoundException(`Task ${taskId} not found`);
+    }
+    throw e;  // re-throw anything unexpected so the 500 handler catches it
+  }
+}
+
+// Option B — catch in UsersService.create (duplicate email)
+async create(email: string, password: string, name?: string) {
+  try {
+    return await this.prisma.user.create({ data: { email, password, name } });
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+      throw new ConflictException(`Email '${email}' is already registered`);
+    }
+    throw e;
+  }
+}
+</code></pre>
+
+<blockquote>
+<p><strong>Always re-throw unexpected errors.</strong> If the catch block gets a Prisma error it doesn't recognise, <code>throw e</code> passes it up to the global 500 handler. Never silently swallow unknown errors.</p>
+</blockquote>
+
+<hr />
+
+<h2>6. Custom Exception Filter — Full Control Over the Response Shape</h2>
+
+<p>The built-in filter is good, but you might want a different JSON shape — for example adding a <code>timestamp</code> and <code>path</code> to every error. A custom exception filter gives you that.</p>
+
+<pre><code class="language-typescript">// src/common/filters/http-exception.filter.ts
+import {
+  ExceptionFilter, Catch, ArgumentsHost,
+  HttpException, HttpStatus,
+} from '@nestjs/common';
+import { Request, Response } from 'express';
+
+@Catch(HttpException)                       // ← only catches HttpException and its subclasses
+export class HttpExceptionFilter implements ExceptionFilter {
+  catch(exception: HttpException, host: ArgumentsHost) {
+    const ctx      = host.switchToHttp();
+    const response = ctx.getResponse&lt;Response&gt;();
+    const request  = ctx.getRequest&lt;Request&gt;();
+    const status   = exception.getStatus();
+    const body     = exception.getResponse();
+
+    response.status(status).json({
+      statusCode: status,
+      timestamp:  new Date().toISOString(),
+      path:       request.url,
+      message:    typeof body === 'string' ? body : (body as any).message,
+      error:      typeof body === 'object' ? (body as any).error : undefined,
+    });
+  }
+}
+</code></pre>
+
+<p>This produces:</p>
+<pre><code class="language-json">{
+  "statusCode": 404,
+  "timestamp": "2026-06-04T10:30:00.000Z",
+  "path": "/tasks/999",
+  "message": "Task 999 not found",
+  "error": "Not Found"
+}
+</code></pre>
+
+<hr />
+
+<h2>7. 🔬 Global Prisma Exception Filter — The Real-World Pattern</h2>
+
+<p>Instead of scattering try/catch blocks across every service method, write one filter that catches Prisma errors globally and maps them to HTTP exceptions automatically:</p>
+
+<pre><code class="language-typescript">// src/common/filters/prisma-exception.filter.ts
+import {
+  ExceptionFilter, Catch, ArgumentsHost,
+  HttpStatus, Logger,
+} from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client';
+import { Response } from 'express';
+
+@Catch(Prisma.PrismaClientKnownRequestError)   // catches ALL Prisma known errors
+export class PrismaExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(PrismaExceptionFilter.name);
+
+  catch(exception: Prisma.PrismaClientKnownRequestError, host: ArgumentsHost) {
+    const ctx      = host.switchToHttp();
+    const response = ctx.getResponse&lt;Response&gt;();
+
+    this.logger.error(`Prisma error ${exception.code}: ${exception.message}`);
+
+    const { status, message } = this.mapError(exception);
+    response.status(status).json({ statusCode: status, message, error: exception.code });
+  }
+
+  private mapError(e: Prisma.PrismaClientKnownRequestError) {
+    switch (e.code) {
+      case 'P2025':
+        return { status: HttpStatus.NOT_FOUND,    message: 'Record not found' };
+      case 'P2002':
+        return { status: HttpStatus.CONFLICT,     message: `Duplicate value on field: ${(e.meta as any)?.target}` };
+      case 'P2003':
+        return { status: HttpStatus.BAD_REQUEST,  message: 'Foreign key constraint failed' };
+      case 'P2000':
+        return { status: HttpStatus.BAD_REQUEST,  message: 'Value too long for column' };
+      default:
+        return { status: HttpStatus.INTERNAL_SERVER_ERROR, message: 'Database error' };
+    }
+  }
+}
+</code></pre>
+
+<!-- DIAGRAM 5: two filters working together -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 230" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a5" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a6" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="a7" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#9c27b0"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Two filters cover all error types</text>
+
+  <!-- Exception thrown -->
+  <rect x="20" y="50" width="160" height="60" rx="6" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="100" y="74" text-anchor="middle" font-size="11" font-weight="700" fill="#202124">Exception thrown</text>
+  <text x="100" y="90" text-anchor="middle" font-size="10" fill="#5f6368">anywhere in the app</text>
+
+  <!-- Diamond: what type? -->
+  <polygon points="270,80 320,55 370,80 320,105" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="320" y="77" text-anchor="middle" font-size="10" font-weight="700" fill="#e8710a">type?</text>
+  <text x="320" y="92" text-anchor="middle" font-size="9" fill="#5f6368">instanceof</text>
+
+  <path d="M180,80 H268" stroke="#5f6368" stroke-width="1.5" fill="none" marker-end="url(#a5)"/>
+
+  <!-- HttpException path -->
+  <rect x="420" y="35" width="200" height="55" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="520" y="58" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">HttpExceptionFilter</text>
+  <text x="520" y="75" text-anchor="middle" font-size="10" fill="#5f6368">NotFoundException, ConflictException…</text>
+  <path d="M370,68 H418" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a5)"/>
+  <text x="394" y="62" font-size="9" fill="#1a73e8">HttpException</text>
+
+  <!-- PrismaError path -->
+  <rect x="420" y="115" width="200" height="55" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="520" y="138" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">PrismaExceptionFilter</text>
+  <text x="520" y="155" text-anchor="middle" font-size="10" fill="#5f6368">P2025 → 404, P2002 → 409…</text>
+  <path d="M370,93 L418,142" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#a6)"/>
+  <text x="380" y="128" font-size="9" fill="#c62828">PrismaClientKnown…</text>
+
+  <!-- Response -->
+  <rect x="660" y="75" width="80" height="50" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="700" y="97" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">JSON</text>
+  <text x="700" y="112" text-anchor="middle" font-size="10" fill="#188038">response</text>
+
+  <path d="M620,62  L658,90"  stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a5)"/>
+  <path d="M620,142 L658,110" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#a6)"/>
+
+  <text x="380" y="210" text-anchor="middle" font-size="10" fill="#5f6368">Together these two filters handle every error your app can produce — no raw Prisma traces ever reach the client.</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>8. Registering Filters — Three Scopes</h2>
+
+<p>You can register a filter at three levels. The higher the scope, the more it covers.</p>
+
+<h3>Method-level (narrowest)</h3>
+<pre><code class="language-typescript">@Get(':id')
+@UseFilters(HttpExceptionFilter)       // only applies to this one route
+findOne(@Param('id', ParseIntPipe) id: number) { … }
+</code></pre>
+
+<h3>Controller-level</h3>
+<pre><code class="language-typescript">@Controller('tasks')
+@UseFilters(HttpExceptionFilter)       // applies to all routes in this controller
+export class TasksController { … }
+</code></pre>
+
+<h3>Global (recommended for most cases)</h3>
+<pre><code class="language-typescript">// src/main.ts
+import { NestFactory }           from '@nestjs/core';
+import { AppModule }             from './app.module';
+import { HttpExceptionFilter }   from './common/filters/http-exception.filter';
+import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+
+  // Register globally — order matters: more specific first
+  app.useGlobalFilters(
+    new PrismaExceptionFilter(),   // catches Prisma errors first
+    new HttpExceptionFilter(),     // catches HttpException subclasses
+  );
+
+  await app.listen(3000);
+}
+bootstrap();
+</code></pre>
+
+<!-- DIAGRAM 6: filter scope levels -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Filter scope — outer scope overrides inner</text>
+
+  <!-- Global -->
+  <rect x="10" y="38" width="740" height="148" rx="10" fill="none" stroke="#1a73e8" stroke-width="2" stroke-dasharray="6 3"/>
+  <text x="30" y="58" font-size="11" font-weight="700" fill="#1a73e8">Global (app.useGlobalFilters) — covers everything</text>
+
+  <!-- Controller -->
+  <rect x="30" y="68" width="700" height="104" rx="8" fill="none" stroke="#f9ab00" stroke-width="1.8" stroke-dasharray="5 3"/>
+  <text x="50" y="86" font-size="11" font-weight="700" fill="#f9ab00">Controller (@UseFilters on class) — covers all routes in controller</text>
+
+  <!-- Method -->
+  <rect x="50" y="97" width="660" height="60" rx="6" fill="#fef7e0" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="380" y="120" text-anchor="middle" font-size="11" font-weight="700" fill="#e8710a">Method (@UseFilters on handler) — covers one route only</text>
+  <text x="380" y="142" text-anchor="middle" font-size="10" fill="#5f6368">@Get(':id') @UseFilters(HttpExceptionFilter) findOne(…) &#123;…&#125;</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>9. Custom Business Exception Classes</h2>
+
+<p>For domain-specific errors you can extend the built-in classes to give them a meaningful name:</p>
+
+<pre><code class="language-typescript">// src/common/exceptions/task-not-found.exception.ts
+import { NotFoundException } from '@nestjs/common';
+
+export class TaskNotFoundException extends NotFoundException {
+  constructor(taskId: number) {
+    super(`Task with ID ${taskId} was not found`);
+  }
+}
+
+// src/common/exceptions/email-taken.exception.ts
+import { ConflictException } from '@nestjs/common';
+
+export class EmailTakenException extends ConflictException {
+  constructor(email: string) {
+    super(`The email '${email}' is already registered to another account`);
+  }
+}
+</code></pre>
+
+<p>Now your service reads like documentation:</p>
+<pre><code class="language-typescript">if (!task)   throw new TaskNotFoundException(taskId);
+// instead of
+if (!task)   throw new NotFoundException(`Task ${taskId} not found`);
+</code></pre>
+
+<blockquote>
+<p>Custom exception classes cost nothing to create and make your service code self-documenting. When you read a stack trace, <code>TaskNotFoundException</code> tells you exactly what went wrong. Prefer them for domain-level errors.</p>
+</blockquote>
+
+<hr />
+
+<h2>10. 🔬 Global Fallback — Catching Unexpected Errors</h2>
+
+<p>Even with two filters, a truly unexpected error can slip through (a bug, an unhandled Promise rejection, an out-of-memory error). Add a catch-all filter so nothing ever leaks internals to the client:</p>
+
+<pre><code class="language-typescript">// src/common/filters/all-exceptions.filter.ts
+import {
+  ExceptionFilter, Catch, ArgumentsHost,
+  HttpException, HttpStatus, Logger,
+} from '@nestjs/common';
+import { Response } from 'express';
+
+@Catch()                                          // ← no argument = catches EVERYTHING
+export class AllExceptionsFilter implements ExceptionFilter {
+  private readonly logger = new Logger('GlobalException');
+
+  catch(exception: unknown, host: ArgumentsHost) {
+    const ctx    = host.switchToHttp();
+    const res    = ctx.getResponse&lt;Response&gt;();
+
+    const status = exception instanceof HttpException
+      ? exception.getStatus()
+      : HttpStatus.INTERNAL_SERVER_ERROR;
+
+    const message = exception instanceof HttpException
+      ? exception.message
+      : 'An unexpected error occurred';            // never expose raw error to client
+
+    this.logger.error(exception);                  // log the real error for your team
+
+    res.status(status).json({ statusCode: status, message });
+  }
+}
+</code></pre>
+
+<p>Register it as the <strong>last</strong> filter in <code>main.ts</code> (it's the fallback):</p>
+<pre><code class="language-typescript">app.useGlobalFilters(
+  new PrismaExceptionFilter(),     // 1st — catches Prisma errors
+  new HttpExceptionFilter(),       // 2nd — catches HttpException subclasses
+  new AllExceptionsFilter(),       // 3rd — catches everything else
+);
+</code></pre>
+
+<!-- DIAGRAM 7: three-layer error safety net -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a8" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5f6368"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Three-layer safety net — no error ever leaks raw internals</text>
+
+  <rect x="20" y="45" width="210" height="130" rx="8" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="125" y="68" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">PrismaExceptionFilter</text>
+  <text x="125" y="86" text-anchor="middle" font-size="10" fill="#202124">Catches P2025, P2002…</text>
+  <text x="125" y="102" text-anchor="middle" font-size="10" fill="#202124">Maps to 404, 409…</text>
+  <text x="125" y="160" text-anchor="middle" font-size="10" fill="#5f6368" font-style="italic">Layer 1</text>
+
+  <rect x="270" y="45" width="210" height="130" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="375" y="68" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">HttpExceptionFilter</text>
+  <text x="375" y="86" text-anchor="middle" font-size="10" fill="#202124">Catches HttpException</text>
+  <text x="375" y="102" text-anchor="middle" font-size="10" fill="#202124">Adds timestamp + path</text>
+  <text x="375" y="160" text-anchor="middle" font-size="10" fill="#5f6368" font-style="italic">Layer 2</text>
+
+  <rect x="530" y="45" width="210" height="130" rx="8" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="635" y="68" text-anchor="middle" font-size="11" font-weight="700" fill="#5f6368">AllExceptionsFilter</text>
+  <text x="635" y="86" text-anchor="middle" font-size="10" fill="#202124">Catches everything else</text>
+  <text x="635" y="102" text-anchor="middle" font-size="10" fill="#202124">Logs + returns safe 500</text>
+  <text x="635" y="160" text-anchor="middle" font-size="10" fill="#5f6368" font-style="italic">Layer 3 — fallback</text>
+
+  <path d="M230,110 H268" stroke="#5f6368" stroke-width="1.5" fill="none" marker-end="url(#a8)"/>
+  <text x="249" y="104" text-anchor="middle" font-size="9" fill="#5f6368">passes through</text>
+  <path d="M480,110 H528" stroke="#5f6368" stroke-width="1.5" fill="none" marker-end="url(#a8)"/>
+  <text x="504" y="104" text-anchor="middle" font-size="9" fill="#5f6368">passes through</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>11. Putting It All Together — Updated TasksService</h2>
+
+<p>Here's a clean, fully error-handled service after applying everything from this lesson:</p>
+
+<pre><code class="language-typescript">// src/tasks/tasks.service.ts
+import { Injectable } from '@nestjs/common';
+import { PrismaService }         from '../prisma.service';
+import { CreateTaskDto }         from './dto/create-task.dto';
+import { UpdateTaskDto }         from './dto/update-task.dto';
+import { TaskNotFoundException } from '../common/exceptions/task-not-found.exception';
+
+@Injectable()
+export class TasksService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async findAllForUser(userId: number, status?: string) {
+    return this.prisma.task.findMany({
+      where: {
+        userId,
+        ...(status === 'done' ? { completed: true  } : {}),
+        ...(status === 'open' ? { completed: false } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async findOne(userId: number, taskId: number) {
+    const task = await this.prisma.task.findFirst({
+      where: { id: taskId, userId },
+    });
+    if (!task) throw new TaskNotFoundException(taskId);  // clean custom exception
+    return task;
+  }
+
+  async create(userId: number, dto: CreateTaskDto) {
+    return this.prisma.task.create({
+      data: { title: dto.title, description: dto.description, userId },
+    });
+    // P2002/P2003 are caught by PrismaExceptionFilter — no try/catch needed here
+  }
+
+  async update(userId: number, taskId: number, dto: UpdateTaskDto) {
+    await this.findOne(userId, taskId);                  // reuse findOne for the 404 check
+    return this.prisma.task.update({ where: { id: taskId }, data: dto });
+  }
+
+  async remove(userId: number, taskId: number) {
+    await this.findOne(userId, taskId);                  // reuse findOne for the 404 check
+    return this.prisma.task.delete({ where: { id: taskId } });
+  }
+}
+</code></pre>
+
+<div class="tip">
+<p>💡 <strong>Reuse <code>findOne</code> for ownership checks.</strong> Notice <code>update</code> and <code>remove</code> call <code>this.findOne(userId, taskId)</code> before doing their work. This means the 404 + ownership check lives in one place — if you change the logic, you change it once and it applies everywhere.</p>
+</div>
+
+<hr />
+
+<h2>12. Consistent Error Response — Final Shape</h2>
+
+<p>After this lesson, every error your API returns looks like this, regardless of where it originated:</p>
+
+<pre><code class="language-json">// 404 — task not found
+{
+  "statusCode": 404,
+  "timestamp": "2026-06-04T10:30:00.000Z",
+  "path": "/tasks/999",
+  "message": "Task with ID 999 was not found",
+  "error": "Not Found"
+}
+
+// 409 — duplicate email
+{
+  "statusCode": 409,
+  "timestamp": "2026-06-04T10:30:01.000Z",
+  "path": "/users",
+  "message": "The email 'alice@example.com' is already registered",
+  "error": "Conflict"
+}
+
+// 400 — bad input (from ValidationPipe — Lesson 6)
+{
+  "statusCode": 400,
+  "timestamp": "2026-06-04T10:30:02.000Z",
+  "path": "/tasks",
+  "message": ["title should not be empty"],
+  "error": "Bad Request"
+}
+
+// 500 — unexpected bug (real error is logged, not exposed)
+{
+  "statusCode": 500,
+  "message": "An unexpected error occurred"
+}
+</code></pre>
+
+<hr />
+
+<h2>13. Your Exercise (before Lesson 11)</h2>
+
+<ol>
+  <li>Create the three filter files: <code>http-exception.filter.ts</code>, <code>prisma-exception.filter.ts</code>, <code>all-exceptions.filter.ts</code> in <code>src/common/filters/</code>.</li>
+  <li>Register all three globally in <code>main.ts</code> (Prisma first, fallback last).</li>
+  <li>Create <code>TaskNotFoundException</code> and <code>EmailTakenException</code> in <code>src/common/exceptions/</code>.</li>
+  <li>Update <code>TasksService</code> to use <code>TaskNotFoundException</code> in <code>findOne</code>, and reuse <code>findOne</code> in <code>update</code> and <code>remove</code>.</li>
+  <li>Update <code>UsersService.create</code> to catch <code>P2002</code> and throw <code>EmailTakenException</code>.</li>
+  <li>Test every error path with curl or Thunder Client:
+    <ul>
+      <li><code>GET /tasks/9999</code> → should get <code>404</code> with a clean message.</li>
+      <li><code>DELETE /tasks/9999</code> → should get <code>404</code>, not a 500 stack trace.</li>
+      <li><code>POST /users</code> twice with the same email → should get <code>409</code>.</li>
+      <li><code>POST /tasks</code> with an empty body → should get <code>400</code> from the ValidationPipe.</li>
+    </ul>
+  </li>
+  <li><em>Bonus:</em> add a <code>logger.error()</code> call in <code>AllExceptionsFilter</code> and deliberately trigger a crash (<code>throw new Error('boom')</code> in a route) — verify the log appears in the terminal but the client only sees the safe 500 message.</li>
+</ol>
+
+<hr />
+
+<h2>14. Recap</h2>
+
+<ul>
+  <li>NestJS wraps the entire pipeline in an <strong>exception layer</strong>. Anything you throw bubbles up to it.</li>
+  <li>Use built-in exception classes (<code>NotFoundException</code>, <code>ConflictException</code>, etc.) — they produce correct HTTP status codes and consistent JSON automatically.</li>
+  <li><code>findUnique</code> returns <code>null</code> → check in the service, throw <code>NotFoundException</code>. Never return null to the controller.</li>
+  <li>Prisma errors (<code>P2025</code>, <code>P2002</code>…) throw, not return. Catch them in a <code>PrismaExceptionFilter</code> and map to the right HTTP status.</li>
+  <li>A <strong>custom exception filter</strong> (<code>@Catch(HttpException)</code>) lets you shape the response body — add timestamps, paths, custom fields.</li>
+  <li>A <strong>fallback filter</strong> (<code>@Catch()</code> with no argument) catches everything else — logs the real error, sends a safe 500 to the client.</li>
+  <li>Register filters globally in <code>main.ts</code>: Prisma filter first, fallback last.</li>
+  <li>Reuse <code>findOne</code> (which includes the 404 check) in <code>update</code> and <code>remove</code> to keep error logic in one place.</li>
+</ul>
+
+<blockquote>
+<p><strong>Next:</strong> Lesson 11 — JWT Authentication ⭐. Your API handles errors cleanly and data is scoped by <code>userId</code>. Next you'll replace the hardcoded <code>userId = 1</code> with real authentication: users log in, receive a JWT, and every request carries it — the guard decodes it and sets <code>userId</code> automatically. Ask me <em>"explain Lesson 11"</em> when ready.</p>
+</blockquote>
+
+</body></html>
