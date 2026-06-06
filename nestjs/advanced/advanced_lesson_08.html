@@ -1,0 +1,1375 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Lesson 8 — Advanced Permissions with CASL</title>
+<style>
+  :root {
+    --blue:#1a73e8; --ink:#202124; --muted:#5f6368;
+    --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa;
+    --green:#188038; --orange:#e8710a; --red:#c62828; --purple:#9c27b0;
+  }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+         color:var(--ink); line-height:1.65; max-width:900px;
+         margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--green); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue);
+       border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.88em;
+         font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px;
+        overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.87em; line-height:1.55; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.93rem; }
+  th, td { border:1px solid var(--line); padding:8px 13px; text-align:left; vertical-align:top; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0;
+               padding:.5em 1.2em; background:#f8faff;
+               color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.6em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line);
+                 border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn   { border-left:4px solid var(--orange); background:#fff8f1; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip    { border-left:4px solid var(--green);  background:#f0faf4; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .rule   { border-left:4px solid var(--purple); background:#faf0ff; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .danger { border-left:4px solid var(--red);    background:#fff3f2; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .story  { border-left:4px solid var(--blue);   background:#f0f4ff; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .bad  { background:#fff3f2; border:1px solid #c62828; border-radius:8px; padding:14px; margin:.8em 0; }
+  .good { background:#f0faf4; border:1px solid #188038; border-radius:8px; padding:14px; margin:.8em 0; }
+  .bad h4  { color:#c62828; margin-top:0; }
+  .good h4 { color:#188038; margin-top:0; }
+</style></head><body>
+
+<h1>Advanced Lesson 8 — Advanced Permissions with CASL</h1>
+<p><em>Module 3 · Advanced Track · ~3 hrs · Prerequisite: Advanced Lessons 1–7</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> move beyond coarse-grained role checks and implement fine-grained, resource-level authorization using CASL. By the end you will have an <code>AbilityFactory</code> that encodes every permission rule for every role in one place, an <code>AbilitiesGuard</code> that enforces those rules on every route, ownership conditions baked into the ability rules so you never forget them, and <code>@casl/prisma</code> converting your ability rules directly into Prisma <code>where</code> clauses so list endpoints are automatically scoped to what each user is allowed to see.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. RBAC vs ABAC — The Real Difference</h2>
+
+<p>Every authorization system ultimately answers one question: <em>can this principal do this action?</em> Where systems diverge is in how they define "this principal" and how they define "this action" — and whether the answer can depend on the specific resource being accessed.</p>
+
+<h3>Role-Based Access Control (RBAC)</h3>
+
+<p>RBAC answers: <strong>"Does this ROLE have permission to perform this action?"</strong> The check is coarse-grained and role-level. The subject being accessed is irrelevant to the decision.</p>
+
+<pre><code class="language-typescript">// RBAC check — only the role matters
+if (user.role === 'admin') {
+  // can do anything
+} else if (user.role === 'user') {
+  // can update tasks
+}
+</code></pre>
+
+<p>RBAC is fast to implement, easy to reason about at a high level, and works well when all users of a role have uniform access. It works for: "only admins can delete users", "only managers can approve expenses". What it cannot express cleanly: "a user can update their own task but not another user's task."</p>
+
+<h3>Attribute-Based Access Control (ABAC)</h3>
+
+<p>ABAC answers: <strong>"Does THIS USER have permission on THIS SPECIFIC RESOURCE, given the attributes of both?"</strong> The check is fine-grained and resource-level. The attributes of the subject (the resource being accessed) factor directly into the decision.</p>
+
+<pre><code class="language-typescript">// ABAC check — user attributes AND resource attributes both matter
+if (user.role === 'user' && task.userId === user.id) {
+  // can update — it's their own task
+}
+if (user.role === 'admin') {
+  // can update — admins can update any task
+}
+</code></pre>
+
+<p>ABAC can express every RBAC rule plus all ownership and attribute-based rules. The tradeoff is complexity: rules are more involved to define and must be consistently enforced everywhere.</p>
+
+<h3>The problem RBAC cannot solve cleanly</h3>
+
+<p>The canonical case: a regular user should be able to update their own tasks but not other users' tasks. With RBAC, your guard checks the role and allows the action for any user — you then need a separate ownership guard (a second DB query, a second check, a second place to maintain). With ABAC, the rule <code>can('update', Task, { userId: user.id })</code> captures both the permission and the ownership constraint in one declaration. Forget to add the separate ownership guard anywhere, and users can touch data that isn't theirs.</p>
+
+<div class="story">
+<p><strong>War story: the refactor that opened a delete-anything hole for 6 hours.</strong> A team was refactoring their tasks controller to use a new service abstraction. The JWT guard was kept. The role guard was kept. But the <code>TaskOwnerGuard</code> — a small, unassuming guard that verified <code>task.userId === req.user.id</code> before allowing deletes — was accidentally omitted from the new controller's decorator list. It had been on the old controller, but the developer doing the refactor didn't notice it was separate from the role guard. The code review passed because the JWT and role guards were still present and the diff looked clean. For six hours in production, any authenticated user could call <code>DELETE /tasks/:id</code> with any ID and it would succeed. A confused customer reported that some of their tasks had "disappeared." Postmortem logs showed 23 cross-user delete calls, all from one session. The fix was a one-line decorator addition — but the root cause was that ownership logic was scattered in a separate guard that was easy to miss. If the ownership constraint had been part of the central permission rules, it would have been impossible to leave out.</p>
+</div>
+
+<!-- DIAGRAM 1: RBAC vs ABAC -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 290" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="d1a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="d1r" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="d1g" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+
+  <!-- Title -->
+  <text x="380" y="20" text-anchor="middle" font-size="13" font-weight="700" fill="#202124">RBAC vs ABAC — side by side</text>
+
+  <!-- RBAC Column -->
+  <rect x="10" y="35" width="355" height="240" rx="8" fill="#f8faff" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="187" y="57" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">RBAC — Role-Based</text>
+  <text x="187" y="73" text-anchor="middle" font-size="10" fill="#5f6368">"Does this ROLE have permission?"</text>
+
+  <rect x="30" y="85" width="80" height="36" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.2"/>
+  <text x="70" y="107" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">User (role=user)</text>
+
+  <path d="M110,103 H160" stroke="#1a73e8" stroke-width="1.2" fill="none" marker-end="url(#d1a)"/>
+  <text x="135" y="97" text-anchor="middle" font-size="8" fill="#5f6368">DELETE /tasks/5</text>
+
+  <rect x="160" y="85" width="80" height="36" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.2"/>
+  <text x="200" y="100" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">Role Guard</text>
+  <text x="200" y="114" text-anchor="middle" font-size="8" fill="#5f6368">role === 'user'?</text>
+
+  <path d="M240,103 H290" stroke="#188038" stroke-width="1.2" fill="none" marker-end="url(#d1g)"/>
+  <text x="265" y="97" text-anchor="middle" font-size="8" fill="#188038">PASS</text>
+
+  <rect x="290" y="85" width="60" height="36" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.2"/>
+  <text x="320" y="100" text-anchor="middle" font-size="9" fill="#188038">Deletes</text>
+  <text x="320" y="114" text-anchor="middle" font-size="8" fill="#c62828">task #5!</text>
+
+  <text x="187" y="148" text-anchor="middle" font-size="9" fill="#c62828" font-weight="700">Problem: task #5 belongs to another user.</text>
+  <text x="187" y="163" text-anchor="middle" font-size="9" fill="#5f6368">RBAC only checks the role — not the resource.</text>
+  <text x="187" y="178" text-anchor="middle" font-size="9" fill="#5f6368">You need a SEPARATE ownership guard...</text>
+  <text x="187" y="193" text-anchor="middle" font-size="9" fill="#5f6368">...which is easy to forget in a refactor.</text>
+
+  <rect x="30" y="205" width="315" height="56" rx="5" fill="#fff3f2" stroke="#c62828" stroke-width="1"/>
+  <text x="187" y="223" text-anchor="middle" font-size="8" font-weight="700" fill="#c62828">Scattered guards — easy to miss one:</text>
+  <text x="50" y="240" font-size="8" font-family="monospace" fill="#202124">@UseGuards(JwtAuthGuard, RolesGuard)</text>
+  <text x="50" y="254" font-size="8" font-family="monospace" fill="#c62828">// TaskOwnerGuard forgotten ← bug!</text>
+
+  <!-- ABAC Column -->
+  <rect x="395" y="35" width="355" height="240" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="572" y="57" text-anchor="middle" font-size="12" font-weight="700" fill="#188038">ABAC — Attribute-Based (CASL)</text>
+  <text x="572" y="73" text-anchor="middle" font-size="10" fill="#5f6368">"Does THIS USER have permission on THIS resource?"</text>
+
+  <rect x="410" y="85" width="80" height="36" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.2"/>
+  <text x="450" y="107" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">User (id=1)</text>
+
+  <path d="M490,103 H540" stroke="#1a73e8" stroke-width="1.2" fill="none" marker-end="url(#d1a)"/>
+  <text x="515" y="97" text-anchor="middle" font-size="8" fill="#5f6368">DELETE /tasks/5</text>
+
+  <rect x="540" y="85" width="90" height="36" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.2"/>
+  <text x="585" y="100" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">CASL Guard</text>
+  <text x="585" y="114" text-anchor="middle" font-size="8" fill="#5f6368">task.userId === 1?</text>
+
+  <path d="M630,103 H680" stroke="#c62828" stroke-width="1.2" fill="none" marker-end="url(#d1r)"/>
+  <text x="655" y="97" text-anchor="middle" font-size="8" fill="#c62828">DENY</text>
+
+  <rect x="680" y="85" width="60" height="36" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.2"/>
+  <text x="710" y="100" text-anchor="middle" font-size="9" fill="#c62828">403</text>
+  <text x="710" y="114" text-anchor="middle" font-size="8" fill="#c62828">Forbidden</text>
+
+  <text x="572" y="148" text-anchor="middle" font-size="9" fill="#188038" font-weight="700">Correct: task #5 belongs to user #2, not user #1.</text>
+  <text x="572" y="163" text-anchor="middle" font-size="9" fill="#5f6368">Ownership is PART of the permission rule itself.</text>
+  <text x="572" y="178" text-anchor="middle" font-size="9" fill="#5f6368">Cannot be accidentally removed — it lives in</text>
+  <text x="572" y="193" text-anchor="middle" font-size="9" fill="#5f6368">AbilityFactory, applied to ALL routes automatically.</text>
+
+  <rect x="410" y="205" width="326" height="56" rx="5" fill="#f0faf4" stroke="#188038" stroke-width="1"/>
+  <text x="572" y="223" text-anchor="middle" font-size="8" font-weight="700" fill="#188038">One guard, ownership embedded in rules:</text>
+  <text x="427" y="240" font-size="8" font-family="monospace" fill="#202124">@UseGuards(JwtAuthGuard, AbilitiesGuard)</text>
+  <text x="427" y="254" font-size="8" font-family="monospace" fill="#188038">@CheckAbilities(new DeleteTaskHandler())</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>2. CASL Introduction</h2>
+
+<p><code>@casl/ability</code> is a JavaScript/TypeScript library for defining what a user <em>can</em> do in your application. It is isomorphic (works in browser and Node.js), framework-agnostic, and built around a simple but powerful mental model: an <strong>ability</strong> is a list of rules, and each rule says "this subject can (or cannot) do this action, optionally constrained to resources that match these conditions."</p>
+
+<h3>Mental model</h3>
+
+<p>Think of an ability as a permission matrix written as executable rules:</p>
+
+<pre><code class="language-typescript">// An ability for a regular user might look like this — a list of rules:
+can('read',   Task, { userId: user.id })    // can read their own tasks
+can('create', Task)                          // can create any task
+can('update', Task, { userId: user.id })    // can update only their own tasks
+can('delete', Task, { userId: user.id })    // can delete only their own tasks
+can('read',   User, { id: user.id })        // can read their own profile
+can('update', User, { id: user.id })        // can update their own profile
+
+// An ability for an admin:
+can('manage', 'all')                         // can do everything
+</code></pre>
+
+<p>When you later call <code>ability.can('update', task)</code>, CASL evaluates all matching rules and returns <code>true</code> only if at least one rule grants the action AND none of the <code>cannot()</code> rules deny it.</p>
+
+<h3>The four components of a CASL rule</h3>
+
+<table>
+<thead><tr><th>Component</th><th>Description</th><th>Example</th></tr></thead>
+<tbody>
+<tr>
+  <td><strong>Action</strong></td>
+  <td>The verb — what operation is being checked</td>
+  <td><code>'create'</code>, <code>'read'</code>, <code>'update'</code>, <code>'delete'</code>, <code>'manage'</code></td>
+</tr>
+<tr>
+  <td><strong>Subject</strong></td>
+  <td>The noun — what type of resource the rule applies to</td>
+  <td><code>Task</code>, <code>User</code>, <code>'all'</code> (matches anything)</td>
+</tr>
+<tr>
+  <td><strong>Conditions</strong></td>
+  <td>Object conditions that the resource must match for the rule to apply</td>
+  <td><code>{ userId: user.id }</code>, <code>{ status: 'open' }</code></td>
+</tr>
+<tr>
+  <td><strong>Fields</strong></td>
+  <td>Optional — restricts the rule to specific fields of the subject</td>
+  <td><code>['title', 'status']</code> — user can only update these fields</td>
+</tr>
+</tbody>
+</table>
+
+<h3>can() grants, cannot() explicitly denies</h3>
+
+<pre><code class="language-typescript">// can() grants permission
+can('update', Task, { userId: user.id })    // user can update own tasks
+
+// cannot() explicitly denies — always overrides any can() rule
+cannot('update', Task, { status: 'closed' }) // even own tasks, if closed, cannot be updated
+
+// Rule: if a closed task belongs to the user, cannot() wins — update is DENIED
+// CASL's priority: explicit cannot() beats any can()
+</code></pre>
+
+<div class="rule">
+<p><strong>The cannot() rule always wins.</strong> If both a <code>can()</code> rule and a <code>cannot()</code> rule match the same action + subject + conditions, the <code>cannot()</code> takes precedence regardless of order. This is intentional: explicit denials are authoritative and should not be overridable by a subsequent <code>can()</code>.</p>
+</div>
+
+<h3>The AppAbility type</h3>
+
+<pre><code class="language-typescript">import { MongoAbility } from '@casl/ability';
+
+// Actions: what can be done
+export type Actions = 'create' | 'read' | 'update' | 'delete' | 'manage';
+//                                                                  ↑
+//                                          'manage' is CASL's built-in wildcard: matches all actions
+
+// Subjects: what the actions can be performed on
+// 'all' is CASL's wildcard subject: matches any subject
+export type Subjects = typeof Task | typeof User | Task | User | 'all';
+
+// AppAbility: the combination — MongoAbility supports condition-based rules
+export type AppAbility = MongoAbility&lt;[Actions, Subjects]&gt;;
+</code></pre>
+
+<div class="tip">
+<p><strong>Why MongoAbility?</strong> CASL has multiple ability variants. <code>MongoAbility</code> is the most capable: it supports MongoDB-style condition operators (<code>$gt</code>, <code>$in</code>, <code>$regex</code> etc.) in rule conditions, not just plain equality. It is also the variant that <code>@casl/prisma</code> knows how to translate into Prisma <code>where</code> clauses. Always use <code>MongoAbility</code> for backend NestJS applications.</p>
+</div>
+
+<hr />
+
+<h2>3. Installation &amp; AbilityFactory</h2>
+
+<h3>Installation</h3>
+
+<pre><code class="language-bash">npm install @casl/ability
+npm install @casl/prisma   # for converting abilities to Prisma where clauses (Section 9)
+</code></pre>
+
+<h3>Project structure</h3>
+
+<pre><code class="language-bash">src/
+└── casl/
+    ├── casl.module.ts             # CaslModule — provides AbilityFactory
+    ├── ability.factory.ts         # AbilityFactory service — builds abilities per user
+    ├── abilities.guard.ts         # AbilitiesGuard — runs policy handlers
+    ├── check-abilities.decorator.ts  # @CheckAbilities(...handlers) decorator
+    ├── policy-handlers.ts         # PolicyHandler interface + sample handlers
+    └── index.ts                   # barrel export
+</code></pre>
+
+<h3>Defining actions and subjects</h3>
+
+<pre><code class="language-typescript">// src/casl/ability.factory.ts
+import { AbilityBuilder, MongoAbility, createMongoAbility, ExtractSubjectType } from '@casl/ability';
+import { Injectable } from '@nestjs/common';
+import { Task } from '../tasks/entities/task.entity';
+import { User } from '../users/entities/user.entity';
+import { Role } from '../users/enums/role.enum';
+
+// ── Type definitions ──────────────────────────────────────────────────────────
+
+export type Actions = 'create' | 'read' | 'update' | 'delete' | 'manage';
+
+export type Subjects = typeof Task | typeof User | Task | User | 'all';
+//                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+//                     We include BOTH the class (typeof Task) and instances (Task)
+//                     because CASL matches conditions against instances but needs
+//                     classes to register subject types.
+
+export type AppAbility = MongoAbility&lt;[Actions, Subjects]&gt;;
+</code></pre>
+
+<h3>The AbilityFactory service</h3>
+
+<pre><code class="language-typescript">// src/casl/ability.factory.ts  (continued)
+
+@Injectable()
+export class AbilityFactory {
+  /**
+   * Builds the complete ability set for the given user.
+   * Called once per request — the result is used by the AbilitiesGuard
+   * and can also be injected directly into services for resource-level checks.
+   */
+  createForUser(user: User): AppAbility {
+    const { can, cannot, build } = new AbilityBuilder&lt;AppAbility&gt;(createMongoAbility);
+
+    if (user.role === Role.Admin) {
+      // ── Admin: full access to everything ───────────────────────────────────
+      can('manage', 'all');
+      // 'manage' + 'all' = the CASL super-permission: can do anything to anything
+
+    } else if (user.role === Role.Moderator) {
+      // ── Moderator: can read all tasks, but only delete their own ───────────
+      can('read',   Task);                           // read ANY task
+      can('create', Task);                           // create tasks
+      can('update', Task, { userId: user.id });      // update only own tasks
+      can('delete', Task, { userId: user.id });      // delete only own tasks
+      cannot('delete', Task, { status: 'locked' }); // never delete locked tasks
+
+      can('read',   User);                           // can read user profiles
+      can('update', User, { id: user.id });          // update own profile only
+
+    } else {
+      // ── Regular user: CRUD their own tasks, read/update own profile ────────
+      can('create', Task);                           // create tasks (userId set in service)
+      can('read',   Task, { userId: user.id });      // read only own tasks
+      can('update', Task, { userId: user.id });      // update only own tasks
+      can('delete', Task, { userId: user.id });      // delete only own tasks
+
+      // Explicit denial: even own tasks cannot be updated if closed
+      cannot('update', Task, { status: 'closed' });
+
+      can('read',   User, { id: user.id });          // read own profile only
+      can('update', User, { id: user.id });          // update own profile only
+    }
+
+    return build({
+      // detectSubjectType: tells CASL how to figure out what "type" a subject instance is.
+      // Without this, CASL cannot match condition-based rules against plain objects.
+      detectSubjectType: (item) =>
+        item.constructor as ExtractSubjectType&lt;Subjects&gt;,
+    });
+  }
+}
+</code></pre>
+
+<h3>CaslModule</h3>
+
+<pre><code class="language-typescript">// src/casl/casl.module.ts
+import { Module }          from '@nestjs/common';
+import { AbilityFactory }  from './ability.factory';
+
+@Module({
+  providers: [AbilityFactory],
+  exports:   [AbilityFactory],
+  // Export AbilityFactory so any module that imports CaslModule can inject it
+})
+export class CaslModule {}
+</code></pre>
+
+<div class="tip">
+<p><strong>All permission logic lives in AbilityFactory.</strong> This is the most important architectural decision CASL encourages. Instead of permission checks scattered across guards, services, and controllers, every rule is defined in one place. When requirements change — "moderators can now update any open task" — you change one line in <code>AbilityFactory</code> and it propagates everywhere.</p>
+</div>
+
+<hr />
+
+<h2>4. The AbilitiesGuard</h2>
+
+<p>The guard's job is mechanical: read the policy handlers from route metadata, get the current user's ability from <code>AbilityFactory</code>, run each policy handler, and throw <code>ForbiddenException</code> if any handler returns <code>false</code>.</p>
+
+<h3>The PolicyHandler interface</h3>
+
+<pre><code class="language-typescript">// src/casl/policy-handlers.ts
+import { AppAbility } from './ability.factory';
+
+// A PolicyHandler is a callable that receives an ability and returns true/false.
+// You can implement it as a function or a class.
+
+// Function form — concise, for simple checks:
+export type PolicyHandlerFn = (ability: AppAbility) => boolean;
+
+// Class form — for checks that need extra data (e.g., which specific task to check):
+export interface IPolicyHandler {
+  handle(ability: AppAbility): boolean;
+}
+
+// Union type — the guard accepts either form:
+export type PolicyHandler = IPolicyHandler | PolicyHandlerFn;
+</code></pre>
+
+<h3>The @CheckAbilities decorator</h3>
+
+<pre><code class="language-typescript">// src/casl/check-abilities.decorator.ts
+import { SetMetadata }    from '@nestjs/common';
+import { PolicyHandler }  from './policy-handlers';
+
+export const CHECK_ABILITIES_KEY = 'check_ability';
+
+/**
+ * Attach one or more policy handlers to a route.
+ * The AbilitiesGuard reads these and runs them against the user's ability.
+ *
+ * Usage:
+ *   @CheckAbilities(new ReadTaskPolicyHandler())
+ *   @CheckAbilities(new ReadTaskPolicyHandler(), new AnotherPolicyHandler())
+ *   @CheckAbilities((ability) => ability.can('create', Task))
+ */
+export const CheckAbilities = (...handlers: PolicyHandler[]) =>
+  SetMetadata(CHECK_ABILITIES_KEY, handlers);
+</code></pre>
+
+<h3>The AbilitiesGuard</h3>
+
+<pre><code class="language-typescript">// src/casl/abilities.guard.ts
+import {
+  Injectable, CanActivate, ExecutionContext, ForbiddenException,
+} from '@nestjs/common';
+import { Reflector }            from '@nestjs/core';
+import { AbilityFactory }       from './ability.factory';
+import { CHECK_ABILITIES_KEY }  from './check-abilities.decorator';
+import { PolicyHandler, IPolicyHandler, PolicyHandlerFn } from './policy-handlers';
+import { type Request }         from 'express';
+
+@Injectable()
+export class AbilitiesGuard implements CanActivate {
+  constructor(
+    private readonly reflector:      Reflector,
+    private readonly abilityFactory: AbilityFactory,
+  ) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    // 1. Read policy handlers from route metadata
+    const handlers = this.reflector.getAllAndOverride&lt;PolicyHandler[]&gt;(
+      CHECK_ABILITIES_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+
+    // If no @CheckAbilities decorator, allow the request through.
+    // This means AbilitiesGuard can be applied globally without breaking
+    // public routes — but you should still use @CheckAbilities on every
+    // protected route to make the contract explicit.
+    if (!handlers || handlers.length === 0) return true;
+
+    // 2. Get the current authenticated user (set by JwtAuthGuard)
+    const request = context.switchToHttp().getRequest&lt;Request &amp; { user: any }&gt;();
+    const user    = request.user;
+
+    if (!user) {
+      throw new ForbiddenException('User not authenticated');
+    }
+
+    // 3. Build the ability set for this user
+    const ability = this.abilityFactory.createForUser(user);
+
+    // 4. Run each policy handler — ALL must pass
+    const allAllowed = handlers.every((handler) =>
+      this.execPolicyHandler(handler, ability),
+    );
+
+    if (!allAllowed) {
+      throw new ForbiddenException(
+        'You do not have permission to perform this action',
+      );
+    }
+
+    return true;
+  }
+
+  // Supports both function and class-based handlers
+  private execPolicyHandler(
+    handler: PolicyHandler,
+    ability: ReturnType&lt;AbilityFactory['createForUser']&gt;,
+  ): boolean {
+    if (typeof handler === 'function') {
+      // Function-based handler: (ability) => boolean
+      return (handler as PolicyHandlerFn)(ability);
+    }
+    // Class-based handler: implements IPolicyHandler
+    return (handler as IPolicyHandler).handle(ability);
+  }
+}
+</code></pre>
+
+<h3>Sample policy handler classes</h3>
+
+<pre><code class="language-typescript">// src/casl/policy-handlers.ts (continued)
+import { Task } from '../tasks/entities/task.entity';
+import { User } from '../users/entities/user.entity';
+
+// ── Function-based handlers (inline, no class needed) ─────────────────────
+
+// Anyone who can create a Task can reach this route:
+export const canCreateTask: PolicyHandlerFn = (ability) =>
+  ability.can('create', Task);
+
+// ── Class-based handlers (prefer for reuse and testability) ───────────────
+
+export class ReadTaskPolicyHandler implements IPolicyHandler {
+  handle(ability: AppAbility): boolean {
+    // Route-level check: can the user READ tasks at all?
+    // (The specific-task ownership check happens later in the service)
+    return ability.can('read', Task);
+  }
+}
+
+export class CreateTaskPolicyHandler implements IPolicyHandler {
+  handle(ability: AppAbility): boolean {
+    return ability.can('create', Task);
+  }
+}
+
+export class UpdateTaskPolicyHandler implements IPolicyHandler {
+  handle(ability: AppAbility): boolean {
+    return ability.can('update', Task);
+  }
+}
+
+export class DeleteTaskPolicyHandler implements IPolicyHandler {
+  handle(ability: AppAbility): boolean {
+    return ability.can('delete', Task);
+  }
+}
+
+export class ManageAllPolicyHandler implements IPolicyHandler {
+  handle(ability: AppAbility): boolean {
+    return ability.can('manage', 'all');
+  }
+}
+</code></pre>
+
+<h3>Integrating with the existing JWT guard</h3>
+
+<pre><code class="language-typescript">// src/tasks/tasks.controller.ts
+import { Controller, Get, Post, Patch, Delete, Param, Body, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard }              from '../auth/guards/jwt-auth.guard';
+import { AbilitiesGuard }            from '../casl/abilities.guard';
+import { CheckAbilities }            from '../casl/check-abilities.decorator';
+import {
+  ReadTaskPolicyHandler,
+  CreateTaskPolicyHandler,
+  UpdateTaskPolicyHandler,
+  DeleteTaskPolicyHandler,
+} from '../casl/policy-handlers';
+
+// Apply both guards at the controller level.
+// Order matters: JwtAuthGuard runs first — it populates req.user.
+// AbilitiesGuard runs second — it reads req.user to build the ability.
+@UseGuards(JwtAuthGuard, AbilitiesGuard)
+@Controller('tasks')
+export class TasksController {
+
+  @Get()
+  @CheckAbilities(new ReadTaskPolicyHandler())
+  findAll() { /* ... */ }
+
+  @Post()
+  @CheckAbilities(new CreateTaskPolicyHandler())
+  create(@Body() dto: CreateTaskDto) { /* ... */ }
+
+  @Patch(':id')
+  @CheckAbilities(new UpdateTaskPolicyHandler())
+  update(@Param('id') id: string, @Body() dto: UpdateTaskDto) { /* ... */ }
+
+  @Delete(':id')
+  @CheckAbilities(new DeleteTaskPolicyHandler())
+  remove(@Param('id') id: string) { /* ... */ }
+}
+</code></pre>
+
+<!-- DIAGRAM 3: AbilitiesGuard in the request pipeline -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 195" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="d3a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="d3r" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="d3g" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="19" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">AbilitiesGuard in the NestJS request pipeline</text>
+
+  <!-- Request -->
+  <rect x="8" y="33" width="80" height="40" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+  <text x="48" y="55" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">HTTP</text>
+  <text x="48" y="67" text-anchor="middle" font-size="8" fill="#1a73e8">Request</text>
+  <path d="M88,53 H115" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#d3a)"/>
+
+  <!-- JwtAuthGuard -->
+  <rect x="115" y="28" width="105" height="52" rx="5" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="167" y="48" text-anchor="middle" font-size="9" font-weight="700" fill="#9c27b0">JwtAuthGuard</text>
+  <text x="167" y="62" text-anchor="middle" font-size="8" fill="#5f6368">verify JWT token</text>
+  <text x="167" y="74" text-anchor="middle" font-size="8" fill="#5f6368">set req.user</text>
+  <path d="M220,53 H248" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#d3a)"/>
+
+  <!-- AbilitiesGuard -->
+  <rect x="248" y="23" width="165" height="62" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="2"/>
+  <text x="330" y="43" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">AbilitiesGuard</text>
+  <text x="330" y="57" text-anchor="middle" font-size="8" fill="#5f6368">1. read @CheckAbilities metadata</text>
+  <text x="330" y="70" text-anchor="middle" font-size="8" fill="#5f6368">2. abilityFactory.createForUser(user)</text>
+  <text x="330" y="83" text-anchor="middle" font-size="8" fill="#5f6368">3. run each PolicyHandler</text>
+  <path d="M413,53 H440" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#d3a)"/>
+
+  <!-- Decision -->
+  <polygon points="440,53 470,33 530,33 560,53 530,73 470,73" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="500" y="50" text-anchor="middle" font-size="8" font-weight="700" fill="#e8710a">All</text>
+  <text x="500" y="62" text-anchor="middle" font-size="8" font-weight="700" fill="#e8710a">handlers</text>
+  <text x="500" y="74" text-anchor="middle" font-size="8" font-weight="700" fill="#e8710a">pass?</text>
+
+  <!-- Yes branch -->
+  <path d="M560,53 H600" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#d3g)"/>
+  <text x="580" y="47" text-anchor="middle" font-size="8" fill="#188038">YES</text>
+  <rect x="600" y="33" width="80" height="40" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.3"/>
+  <text x="640" y="55" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">Handler</text>
+  <text x="640" y="67" text-anchor="middle" font-size="8" fill="#188038">executes</text>
+
+  <!-- No branch -->
+  <path d="M500,73 V125" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#d3r)"/>
+  <text x="508" y="103" font-size="8" fill="#c62828">NO</text>
+  <rect x="420" y="125" width="160" height="40" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.3"/>
+  <text x="500" y="145" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">ForbiddenException</text>
+  <text x="500" y="158" text-anchor="middle" font-size="8" fill="#c62828">403 — permission denied</text>
+
+  <!-- AbilityFactory note -->
+  <rect x="248" y="103" width="165" height="40" rx="5" fill="#f8faff" stroke="#1a73e8" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="330" y="120" text-anchor="middle" font-size="8" fill="#1a73e8">AbilityFactory</text>
+  <text x="330" y="133" text-anchor="middle" font-size="8" fill="#5f6368">injects all role rules once</text>
+  <path d="M330,103 V85" stroke="#1a73e8" stroke-width="1" fill="none" stroke-dasharray="3,3" marker-end="url(#d3a)"/>
+
+  <text x="380" y="185" text-anchor="middle" font-size="9" fill="#5f6368">JwtAuthGuard runs first (populates req.user), then AbilitiesGuard uses req.user to build abilities.</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>5. Subject Type Detection</h2>
+
+<p>CASL's condition matching works by comparing rule conditions against the resource. For this to work, CASL must know the "type" of the resource instance — otherwise it cannot match conditions to the right rules.</p>
+
+<h3>The problem with plain objects</h3>
+
+<pre><code class="language-typescript">// When Prisma returns a task, it's a plain object:
+const task = await prisma.task.findUnique({ where: { id } });
+// task = { id: 1, title: '...', userId: 2, status: 'open', ... }
+// task.constructor === Object — CASL cannot determine the subject type
+
+// This check FAILS with a plain object:
+ability.can('update', task)  // ← CASL doesn't know this is a Task, not a User
+</code></pre>
+
+<h3>Solution 1: the subject() helper</h3>
+
+<pre><code class="language-typescript">import { subject } from '@casl/ability';
+
+// Wrap the plain object with type information:
+const wrappedTask = subject('Task', task);
+//                          ^^^^^^ string matching the subject name
+
+ability.can('update', wrappedTask)   // ← now CASL knows it's a Task ✓
+
+// Or inline in a single expression:
+ability.can('delete', subject('Task', task))
+</code></pre>
+
+<h3>Solution 2: use class instances (recommended for entity classes)</h3>
+
+<pre><code class="language-typescript">// src/tasks/entities/task.entity.ts
+export class Task {
+  id:       number;
+  title:    string;
+  status:   TaskStatus;
+  userId:   number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Because the entity is a proper class, CASL can use .constructor to identify it:
+const taskEntity = Object.assign(new Task(), taskFromPrisma);
+ability.can('update', taskEntity)  // ← CASL sees Task via .constructor ✓
+</code></pre>
+
+<h3>The detectSubjectType configuration</h3>
+
+<pre><code class="language-typescript">// In AbilityFactory.createForUser() — the build() call:
+return build({
+  detectSubjectType: (item) =>
+    item.constructor as ExtractSubjectType&lt;Subjects&gt;,
+  // This tells CASL: "to find the type of any subject instance,
+  // look at item.constructor" — i.e., use the class as the type identifier.
+  // Works for class instances. For plain objects, use subject() helper instead.
+});
+</code></pre>
+
+<div class="warn">
+<p><strong>Prisma returns plain objects, not class instances.</strong> If you use Prisma without a custom entity class, tasks returned from Prisma queries will have <code>task.constructor === Object</code>. CASL will not be able to match subject-type-based rules. Always either: (a) assign the result to a class instance (<code>Object.assign(new Task(), result)</code>), or (b) use the <code>subject('Task', result)</code> wrapper when calling <code>ability.can()</code>. For list queries, use <code>@casl/prisma</code> (Section 9) which handles this automatically.</p>
+</div>
+
+<hr />
+
+<h2>6. Conditions-Based Ownership in Depth</h2>
+
+<p>Conditions are the heart of CASL's expressive power. A condition is a MongoDB-style query document applied to the subject. CASL evaluates whether the subject's properties match the condition before granting permission.</p>
+
+<h3>Simple equality conditions</h3>
+
+<pre><code class="language-typescript">// User can only update their own tasks:
+can('update', Task, { userId: user.id })
+// Means: update is allowed only when task.userId === user.id
+
+// User can only see tasks with status 'open':
+can('read', Task, { status: 'open' })
+// Means: read is allowed only when task.status === 'open'
+</code></pre>
+
+<h3>Multiple can() calls — union of grants</h3>
+
+<pre><code class="language-typescript">// Each can() call ADDS a rule. The union of all matching rules determines permission.
+// A user is granted access if ANY matching can() rule allows it:
+
+can('read', Task, { userId: user.id })   // rule 1: own tasks
+can('read', Task, { status: 'open' })    // rule 2: any open task
+
+// Now the user can read:
+// - any task they own (regardless of status)
+// - any open task (regardless of ownership)
+// - (own open tasks match both rules — still allowed, not a problem)
+
+ability.can('read', subject('Task', { userId: 99, status: 'open'  })) // → true  (matches rule 2)
+ability.can('read', subject('Task', { userId: 1,  status: 'closed'})) // → true  (matches rule 1, user.id = 1)
+ability.can('read', subject('Task', { userId: 99, status: 'closed'})) // → false (matches neither)
+</code></pre>
+
+<h3>cannot() — explicit denial that always wins</h3>
+
+<pre><code class="language-typescript">// Base permission: user can update their own tasks
+can('update', Task, { userId: user.id })
+
+// Override: even own tasks cannot be updated if they are closed
+cannot('update', Task, { status: 'closed' })
+
+// Result for user with id=1:
+ability.can('update', subject('Task', { userId: 1, status: 'open'   })) // → true   (can() matches, cannot() does not)
+ability.can('update', subject('Task', { userId: 1, status: 'closed' })) // → false  (cannot() matches → denial wins)
+ability.can('update', subject('Task', { userId: 2, status: 'open'   })) // → false  (can() doesn't match userId)
+</code></pre>
+
+<h3>Real-world example: moderator role</h3>
+
+<pre><code class="language-typescript">// Moderator: can read ALL tasks, update own tasks, delete own non-locked tasks
+if (user.role === Role.Moderator) {
+  can('read',   Task);                             // all tasks (no conditions = universal)
+  can('create', Task);
+  can('update', Task, { userId: user.id });        // own tasks only
+  can('delete', Task, { userId: user.id });        // own tasks only
+  cannot('delete', Task, { status: 'locked' });    // never delete locked tasks, even own
+}
+
+// Test cases:
+// can('read',   anyTask)                           → true  (no conditions on read)
+// can('update', { userId: user.id, status: any }) → true  (conditions match userId)
+// can('update', { userId: other.id })             → false (userId mismatch)
+// can('delete', { userId: user.id, status: 'open'   }) → true
+// can('delete', { userId: user.id, status: 'locked' }) → false (cannot() wins)
+// can('delete', { userId: other.id, status: 'open'  }) → false (userId mismatch)
+</code></pre>
+
+<!-- DIAGRAM 4: Rule evaluation flowchart -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 340" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="d4a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="d4r" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="d4g" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="20" text-anchor="middle" font-size="13" font-weight="700" fill="#202124">CASL rule evaluation — can/cannot decision tree</text>
+
+  <!-- Start: ability.can() call -->
+  <rect x="280" y="33" width="200" height="42" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="380" y="52" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">ability.can('update', task)</text>
+  <text x="380" y="68" text-anchor="middle" font-size="9" fill="#5f6368">evaluate all rules for action+subject</text>
+  <path d="M380,75 V108" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#d4a)"/>
+
+  <!-- Q1: any cannot() rules match? -->
+  <polygon points="380,108 480,108 510,128 480,148 380,148 350,128" fill="#fff3f2" stroke="#c62828" stroke-width="1.5"/>
+  <text x="430" y="126" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">Any cannot()</text>
+  <text x="430" y="140" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">rule matches?</text>
+
+  <!-- Yes → DENY -->
+  <path d="M510,128 H590" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#d4r)"/>
+  <text x="550" y="122" text-anchor="middle" font-size="9" fill="#c62828">YES</text>
+  <rect x="590" y="108" width="130" height="42" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="655" y="127" text-anchor="middle" font-size="10" font-weight="700" fill="#c62828">DENY</text>
+  <text x="655" y="142" text-anchor="middle" font-size="9" fill="#c62828">cannot() always wins</text>
+
+  <!-- No → Q2 -->
+  <path d="M350,128 H310" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#d4a)"/>
+  <text x="330" y="122" text-anchor="middle" font-size="9" fill="#5f6368">NO</text>
+  <path d="M310,128 V180" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#d4a)"/>
+
+  <!-- Q2: any can() rules match? -->
+  <polygon points="310,180 410,180 440,200 410,220 310,220 280,200" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="360" y="198" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">Any can()</text>
+  <text x="360" y="212" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">rule matches?</text>
+
+  <!-- Yes → ALLOW -->
+  <path d="M440,200 H520" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#d4g)"/>
+  <text x="480" y="194" text-anchor="middle" font-size="9" fill="#188038">YES</text>
+  <rect x="520" y="180" width="130" height="42" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="585" y="199" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">ALLOW</text>
+  <text x="585" y="214" text-anchor="middle" font-size="9" fill="#188038">at least one rule grants</text>
+
+  <!-- No → DENY -->
+  <path d="M280,200 H210" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#d4r)"/>
+  <text x="245" y="194" text-anchor="middle" font-size="9" fill="#c62828">NO</text>
+  <rect x="60" y="180" width="150" height="42" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="135" y="199" text-anchor="middle" font-size="10" font-weight="700" fill="#c62828">DENY</text>
+  <text x="135" y="214" text-anchor="middle" font-size="9" fill="#c62828">no matching grant</text>
+
+  <!-- Condition matching detail -->
+  <rect x="60" y="265" width="640" height="60" rx="6" fill="#f8faff" stroke="#1a73e8" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="380" y="283" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">How "matches" is evaluated for condition-based rules:</text>
+  <text x="380" y="298" text-anchor="middle" font-size="9" fill="#5f6368">can('update', Task, { userId: 1 }) matches only when task.userId === 1</text>
+  <text x="380" y="313" text-anchor="middle" font-size="9" fill="#5f6368">can('update', Task)  (no conditions) matches ALL tasks of type Task</text>
+  <text x="380" y="328" text-anchor="middle" font-size="9" fill="#5f6368">can('manage', 'all') matches any action on any subject</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>7. Using CASL in Services</h2>
+
+<p>Guards protect routes at the HTTP layer — they run before the handler and can check action + subject type. But they often cannot check ownership conditions because the resource hasn't been loaded from the database yet. The guard doesn't know if task #5 belongs to this user until someone fetches task #5. This is the two-layer pattern:</p>
+
+<ol>
+  <li><strong>Guard (route-level):</strong> "Can this user update Tasks at all?" — fast check on type only, no DB query.</li>
+  <li><strong>Service (resource-level):</strong> "Can this user update THIS specific task?" — after loading the resource from DB, check against the actual instance.</li>
+</ol>
+
+<pre><code class="language-typescript">// src/tasks/tasks.service.ts
+import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { PrismaService }   from '../prisma/prisma.service';
+import { AbilityFactory }  from '../casl/ability.factory';
+import { subject }         from '@casl/ability';
+import { Task }            from './entities/task.entity';
+import { User }            from '../users/entities/user.entity';
+
+@Injectable()
+export class TasksService {
+  constructor(
+    private readonly prisma:          PrismaService,
+    private readonly abilityFactory:  AbilityFactory,
+  ) {}
+
+  async update(id: number, dto: UpdateTaskDto, currentUser: User): Promise&lt;Task&gt; {
+    // 1. Load the task from the database first
+    const task = await this.prisma.task.findUnique({ where: { id } });
+    if (!task) throw new NotFoundException(`Task #${id} not found`);
+
+    // 2. Build the ability for the current user
+    const ability = this.abilityFactory.createForUser(currentUser);
+
+    // 3. Check: can this user update THIS specific task?
+    //    subject('Task', task) wraps the plain Prisma object with type info
+    if (ability.cannot('update', subject('Task', task))) {
+      throw new ForbiddenException(
+        `You do not have permission to update task #${id}`,
+      );
+    }
+
+    // 4. Proceed with the update — permission confirmed
+    return this.prisma.task.update({
+      where: { id },
+      data:  dto,
+    });
+  }
+
+  async remove(id: number, currentUser: User): Promise&lt;void&gt; {
+    const task = await this.prisma.task.findUnique({ where: { id } });
+    if (!task) throw new NotFoundException(`Task #${id} not found`);
+
+    const ability = this.abilityFactory.createForUser(currentUser);
+
+    if (ability.cannot('delete', subject('Task', task))) {
+      throw new ForbiddenException(
+        `You do not have permission to delete task #${id}`,
+      );
+    }
+
+    await this.prisma.task.delete({ where: { id } });
+  }
+
+  async findOne(id: number, currentUser: User): Promise&lt;Task&gt; {
+    const task = await this.prisma.task.findUnique({ where: { id } });
+    if (!task) throw new NotFoundException(`Task #${id} not found`);
+
+    const ability = this.abilityFactory.createForUser(currentUser);
+
+    if (ability.cannot('read', subject('Task', task))) {
+      // Return 404 instead of 403 to avoid revealing existence of the resource
+      throw new NotFoundException(`Task #${id} not found`);
+    }
+
+    return task;
+  }
+}
+</code></pre>
+
+<div class="tip">
+<p><strong>Return 404 instead of 403 for resource-level read checks.</strong> If a user asks for <code>GET /tasks/42</code> and task #42 doesn't belong to them, returning <code>403 Forbidden</code> reveals that task #42 exists in the system. Returning <code>404 Not Found</code> is safer — from the user's perspective, resources they cannot access simply don't exist. Use 403 only for action-level checks where the resource type itself is known.</p>
+</div>
+
+<h3>Pattern summary</h3>
+
+<table>
+<thead><tr><th>Layer</th><th>Check</th><th>DB query needed?</th><th>Example</th></tr></thead>
+<tbody>
+<tr>
+  <td><strong>AbilitiesGuard</strong></td>
+  <td>Can user perform this action on this <em>type</em> of resource?</td>
+  <td>No</td>
+  <td><code>ability.can('update', Task)</code></td>
+</tr>
+<tr>
+  <td><strong>Service</strong></td>
+  <td>Can user perform this action on this <em>specific resource</em>?</td>
+  <td>Yes — must load first</td>
+  <td><code>ability.can('update', subject('Task', task))</code></td>
+</tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>8. Replace TaskOwnerGuard with CASL</h2>
+
+<p>Many NestJS codebases have a hand-rolled <code>TaskOwnerGuard</code> (or similar) that manually checks ownership. CASL makes this unnecessary — and more importantly, makes it impossible to forget.</p>
+
+<div class="bad">
+<h4>Before — hand-rolled TaskOwnerGuard</h4>
+<pre><code class="language-typescript">// src/tasks/guards/task-owner.guard.ts
+// Problems:
+// 1. Duplicates DB query (service also loads the task later)
+// 2. Not reusable — only checks "is this the owner?", doesn't compose with other rules
+// 3. Silently removed during refactors — nothing enforces it must be present
+// 4. Error-prone: what if the task doesn't exist? What about admins?
+
+@Injectable()
+export class TaskOwnerGuard implements CanActivate {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async canActivate(context: ExecutionContext): Promise&lt;boolean&gt; {
+    const request = context.switchToHttp().getRequest();
+    const user    = request.user;
+    const taskId  = parseInt(request.params.id, 10);
+
+    const task = await this.prisma.task.findUnique({ where: { id: taskId } });
+
+    if (!task) {
+      throw new NotFoundException(`Task #${taskId} not found`);
+    }
+
+    // Only checks userId — doesn't consider role, status, or other attributes
+    if (task.userId !== user.id) {
+      throw new ForbiddenException('You do not own this task');
+    }
+
+    return true;
+  }
+}
+
+// Controller usage — easy to forget one of these guards:
+@Delete(':id')
+@UseGuards(JwtAuthGuard, RolesGuard, TaskOwnerGuard)  // ← three guards, easy to miss one
+async remove(@Param('id') id: string) { /* ... */ }
+</code></pre>
+</div>
+
+<div class="good">
+<h4>After — CASL: ownership rule defined once, checked in service</h4>
+<pre><code class="language-typescript">// src/casl/ability.factory.ts — define the rule ONCE
+can('delete', Task, { userId: user.id })   // regular users only delete own tasks
+// Admins already have can('manage', 'all') — they can delete any task
+
+// Controller — one guard, no TaskOwnerGuard needed:
+@Delete(':id')
+@UseGuards(JwtAuthGuard, AbilitiesGuard)
+@CheckAbilities(new DeleteTaskPolicyHandler())
+async remove(@Param('id') id: string) {
+  // The guard checks: can this user delete Tasks at all?
+  // The service checks: can this user delete THIS specific task?
+  return this.tasksService.remove(+id, req.user);
+}
+
+// Service — resource-level ownership check using CASL:
+async remove(id: number, currentUser: User): Promise&lt;void&gt; {
+  const task = await this.prisma.task.findUnique({ where: { id } });
+  if (!task) throw new NotFoundException(`Task #${id} not found`);
+
+  const ability = this.abilityFactory.createForUser(currentUser);
+
+  // This single line checks: role, ownership, and any other conditions (e.g., locked)
+  if (ability.cannot('delete', subject('Task', task))) {
+    throw new ForbiddenException('You do not have permission to delete this task');
+  }
+
+  await this.prisma.task.delete({ where: { id } });
+}
+
+// What changed:
+// - No TaskOwnerGuard class to maintain
+// - No duplicate DB query in the guard
+// - No separate ownership check to forget
+// - Admin bypass is automatic (manage all)
+// - Rule changes go in AbilityFactory — one place
+</code></pre>
+</div>
+
+<div class="rule">
+<p><strong>The CASL pattern for ownership:</strong> define the ownership condition in <code>AbilityFactory</code>, apply a type-level policy handler in the guard, and check the specific resource in the service after loading it. The guard prevents unauthorized users from even attempting the action. The service prevents authorized users from acting on resources they don't own. Both layers use the same <code>AbilityFactory</code> — no duplication.</p>
+</div>
+
+<hr />
+
+<h2>9. @casl/prisma — Convert Abilities to WHERE Clauses</h2>
+
+<p>The CASL rule <code>can('read', Task, { userId: user.id })</code> encodes a filtering condition. When you call <code>prisma.task.findMany()</code>, you want Prisma to automatically apply that condition as a <code>WHERE</code> clause. <code>@casl/prisma</code> does exactly this — it translates your ability rules into Prisma query conditions.</p>
+
+<pre><code class="language-bash">npm install @casl/prisma
+</code></pre>
+
+<pre><code class="language-typescript">// src/tasks/tasks.service.ts — list endpoint using @casl/prisma
+import { accessibleBy } from '@casl/prisma';
+import { AbilityFactory } from '../casl/ability.factory';
+
+@Injectable()
+export class TasksService {
+  constructor(
+    private readonly prisma:         PrismaService,
+    private readonly abilityFactory: AbilityFactory,
+  ) {}
+
+  async findAll(currentUser: User, filters?: TaskFiltersDto): Promise&lt;Task[]&gt; {
+    // Build the ability for the current user
+    const ability = this.abilityFactory.createForUser(currentUser);
+
+    // accessibleBy(ability, 'read').Task generates the Prisma where clause
+    // that represents all the 'read' permission rules for the Task subject.
+    //
+    // For a regular user with:  can('read', Task, { userId: user.id })
+    // This generates:           { userId: user.id }
+    //
+    // For an admin with:        can('manage', 'all')
+    // This generates:           {} (no filter — can read everything)
+    //
+    // For a moderator with:     can('read', Task) [no conditions]
+    // This generates:           {} (no filter — can read all tasks)
+
+    return this.prisma.task.findMany({
+      where: {
+        // Merge CASL's generated where clause with any additional filters:
+        AND: [
+          accessibleBy(ability, 'read').Task,
+          filters?.status ? { status: filters.status } : {},
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+}
+</code></pre>
+
+<h3>Multiple conditions — CASL generates OR clauses</h3>
+
+<pre><code class="language-typescript">// If a user has multiple 'read' rules with different conditions:
+can('read', Task, { userId: user.id })    // rule 1: own tasks
+can('read', Task, { status: 'open' })    // rule 2: any open task
+
+// accessibleBy(ability, 'read').Task generates:
+// { OR: [{ userId: user.id }, { status: 'open' }] }
+// — which Prisma translates to:
+// WHERE (task.userId = 1) OR (task.status = 'open')
+
+// This is exactly the correct SQL filter — no manual OR logic needed.
+</code></pre>
+
+<h3>Combining with pagination</h3>
+
+<pre><code class="language-typescript">// src/tasks/tasks.service.ts — paginated list with CASL filtering
+async findAllPaginated(
+  currentUser: User,
+  query: PaginationQueryDto,
+): Promise&lt;PaginatedResponseDto&lt;Task&gt;&gt; {
+  const ability = this.abilityFactory.createForUser(currentUser);
+  const caslWhere = accessibleBy(ability, 'read').Task;
+
+  const [tasks, total] = await this.prisma.$transaction([
+    this.prisma.task.findMany({
+      where:   caslWhere,
+      skip:    (query.page - 1) * query.limit,
+      take:    query.limit,
+      orderBy: { createdAt: 'desc' },
+    }),
+    this.prisma.task.count({ where: caslWhere }),
+  ]);
+
+  return {
+    data: tasks,
+    meta: {
+      total,
+      page:      query.page,
+      limit:     query.limit,
+      totalPages: Math.ceil(total / query.limit),
+    },
+  };
+}
+</code></pre>
+
+<!-- DIAGRAM 5: @casl/prisma WHERE clause generation -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 290" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="d5a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="d5g" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+
+  <text x="380" y="20" text-anchor="middle" font-size="13" font-weight="700" fill="#202124">@casl/prisma — from ability rules to Prisma WHERE clause</text>
+
+  <!-- Column headers -->
+  <text x="110" y="42" text-anchor="middle" font-size="11" font-weight="700" fill="#9c27b0">AbilityFactory rules</text>
+  <text x="380" y="42" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">accessibleBy()</text>
+  <text x="620" y="42" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">Prisma query</text>
+
+  <!-- Arrow between columns -->
+  <path d="M215,145 H265" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#d5a)"/>
+  <path d="M500,145 H548" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#d5g)"/>
+
+  <!-- Rules box (regular user) -->
+  <rect x="15" y="53" width="200" height="100" rx="6" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="115" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#9c27b0">Regular user (id=7):</text>
+  <text x="30" y="90"  font-size="8" font-family="monospace" fill="#202124">can('read', Task,</text>
+  <text x="30" y="104" font-size="8" font-family="monospace" fill="#202124">  { userId: 7 })</text>
+  <text x="30" y="122" font-size="8" font-family="monospace" fill="#202124">can('read', Task,</text>
+  <text x="30" y="136" font-size="8" font-family="monospace" fill="#202124">  { status: 'open' })</text>
+
+  <!-- accessibleBy box (regular user) -->
+  <rect x="265" y="53" width="235" height="100" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="382" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">accessibleBy(ability, 'read').Task</text>
+  <text x="280" y="90"  font-size="8" font-family="monospace" fill="#202124">{</text>
+  <text x="280" y="104" font-size="8" font-family="monospace" fill="#202124">  OR: [</text>
+  <text x="280" y="118" font-size="8" font-family="monospace" fill="#202124">    { userId: 7 },</text>
+  <text x="280" y="132" font-size="8" font-family="monospace" fill="#202124">    { status: 'open' }</text>
+  <text x="280" y="146" font-size="8" font-family="monospace" fill="#202124">  ]</text>
+  <text x="280" y="158" font-size="8" font-family="monospace" fill="#202124">}</text>
+
+  <!-- Prisma box (regular user) -->
+  <rect x="548" y="53" width="200" height="100" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="648" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">Generated SQL:</text>
+  <text x="563" y="92" font-size="8" font-family="monospace" fill="#202124">WHERE (</text>
+  <text x="563" y="106" font-size="8" font-family="monospace" fill="#202124">  userId = 7</text>
+  <text x="563" y="120" font-size="8" font-family="monospace" fill="#202124">  OR status = 'open'</text>
+  <text x="563" y="134" font-size="8" font-family="monospace" fill="#202124">)</text>
+  <text x="648" y="152" text-anchor="middle" font-size="8" fill="#5f6368">auto-scoped query!</text>
+
+  <!-- Divider -->
+  <line x1="15" y1="172" x2="748" y2="172" stroke="#e0e3e7" stroke-width="1" stroke-dasharray="4,3"/>
+
+  <!-- Rules box (admin) -->
+  <rect x="15" y="182" width="200" height="74" rx="6" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="115" y="202" text-anchor="middle" font-size="9" font-weight="700" fill="#9c27b0">Admin:</text>
+  <text x="30" y="220"  font-size="8" font-family="monospace" fill="#202124">can('manage', 'all')</text>
+  <text x="30" y="238"  font-size="8" font-family="monospace" fill="#5f6368">// no conditions</text>
+  <text x="30" y="252"  font-size="8" font-family="monospace" fill="#5f6368">// full access</text>
+
+  <!-- Arrow (admin) -->
+  <path d="M215,218 H265" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#d5a)"/>
+  <path d="M500,218 H548" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#d5g)"/>
+
+  <!-- accessibleBy box (admin) -->
+  <rect x="265" y="182" width="235" height="74" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="382" y="202" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">accessibleBy(ability, 'read').Task</text>
+  <text x="280" y="220"  font-size="8" font-family="monospace" fill="#202124">{ }</text>
+  <text x="280" y="238"  font-size="8" font-family="monospace" fill="#5f6368">// empty where clause</text>
+  <text x="280" y="252"  font-size="8" font-family="monospace" fill="#5f6368">// no filtering applied</text>
+
+  <!-- Prisma box (admin) -->
+  <rect x="548" y="182" width="200" height="74" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="648" y="202" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">Generated SQL:</text>
+  <text x="563" y="222" font-size="8" font-family="monospace" fill="#202124">WHERE 1=1</text>
+  <text x="563" y="238" font-size="8" font-family="monospace" fill="#5f6368">// no filter</text>
+  <text x="648" y="256" text-anchor="middle" font-size="8" fill="#188038">returns ALL tasks</text>
+
+  <text x="380" y="278" text-anchor="middle" font-size="9" fill="#5f6368">No manual userId filtering needed — CASL generates the correct WHERE clause for each user automatically.</text>
+</svg>
+</div>
+
+<div class="warn">
+<p><strong>@casl/prisma requires @casl/ability v6+ and Prisma 4+.</strong> Install the matching versions. Also, <code>accessibleBy()</code> throws a <code>ForbiddenError</code> if the ability has no rules at all for that action+subject (not even an allow-all rule). Wrap it in a try/catch or check first with <code>ability.can(action, subject)</code> if you want to return an empty array instead of throwing.</p>
+</div>
+
+<hr />
+
+<h2>10. Permission Matrix</h2>
+
+<p>This table is the authoritative reference for what each role is allowed to do. Derive your <code>AbilityFactory</code> rules directly from this matrix and keep them in sync.</p>
+
+<table>
+<thead>
+<tr>
+  <th>Resource</th>
+  <th>Action</th>
+  <th>Admin</th>
+  <th>Regular User</th>
+  <th>Moderator</th>
+  <th>Guest (unauthenticated)</th>
+</tr>
+</thead>
+<tbody>
+<tr><td rowspan="4"><strong>Task</strong></td><td>create</td><td>yes</td><td>yes</td><td>yes</td><td>no</td></tr>
+<tr><td>read</td><td>any</td><td>own tasks only</td><td>any</td><td>public/open tasks only</td></tr>
+<tr><td>update</td><td>any</td><td>own tasks only (not if closed)</td><td>own tasks only</td><td>no</td></tr>
+<tr><td>delete</td><td>any</td><td>own tasks only</td><td>own tasks only (not if locked)</td><td>no</td></tr>
+<tr><td rowspan="4"><strong>User</strong></td><td>create</td><td>yes (admin panel)</td><td>no (self-register only)</td><td>no</td><td>no</td></tr>
+<tr><td>read</td><td>any</td><td>own profile</td><td>any profile</td><td>no</td></tr>
+<tr><td>update</td><td>any</td><td>own profile</td><td>own profile</td><td>no</td></tr>
+<tr><td>delete</td><td>any</td><td>no (cannot delete self)</td><td>no</td><td>no</td></tr>
+<tr><td rowspan="2"><strong>All</strong></td><td>manage</td><td>yes</td><td>no</td><td>no</td><td>no</td></tr>
+<tr><td>read public</td><td>yes</td><td>yes</td><td>yes</td><td>open tasks only</td></tr>
+</tbody>
+</table>
+
+<h3>The full AbilityFactory reflecting this matrix</h3>
+
+<pre><code class="language-typescript">// src/casl/ability.factory.ts — complete, production-ready version
+import {
+  AbilityBuilder, MongoAbility, createMongoAbility, ExtractSubjectType, InferSubjects,
+} from '@casl/ability';
+import { Injectable }  from '@nestjs/common';
+import { Task }        from '../tasks/entities/task.entity';
+import { User }        from '../users/entities/user.entity';
+import { Role }        from '../users/enums/role.enum';
+
+export type Actions  = 'create' | 'read' | 'update' | 'delete' | 'manage';
+export type Subjects = InferSubjects&lt;typeof Task | typeof User&gt; | 'all';
+export type AppAbility = MongoAbility&lt;[Actions, Subjects]&gt;;
+
+@Injectable()
+export class AbilityFactory {
+  createForUser(user: User): AppAbility {
+    const { can, cannot, build } = new AbilityBuilder&lt;AppAbility&gt;(createMongoAbility);
+
+    switch (user.role) {
+      // ── Admin ─────────────────────────────────────────────────────
+      case Role.Admin:
+        can('manage', 'all');
+        // Admin can do everything. No restrictions.
+        // One exception as an example: admins cannot delete themselves
+        cannot('delete', User, { id: user.id });
+        break;
+
+      // ── Moderator ─────────────────────────────────────────────────
+      case Role.Moderator:
+        // Tasks
+        can('create', Task);
+        can('read',   Task);                             // any task
+        can('update', Task, { userId: user.id });        // own only
+        can('delete', Task, { userId: user.id });        // own only
+        cannot('delete', Task, { status: 'locked' });   // never locked tasks
+
+        // Users
+        can('read',   User);                             // any profile
+        can('update', User, { id: user.id });            // own profile
+        break;
+
+      // ── Regular User ──────────────────────────────────────────────
+      default: // Role.User
+        // Tasks
+        can('create', Task);
+        can('read',   Task, { userId: user.id });
+        can('update', Task, { userId: user.id });
+        cannot('update', Task, { status: 'closed' });   // cannot reopen closed tasks
+        can('delete', Task, { userId: user.id });
+
+        // Users
+        can('read',   User, { id: user.id });
+        can('update', User, { id: user.id });
+        // Fields restriction: users can only update name and email, not role
+        cannot('update', User, ['role']);
+        break;
+    }
+
+    return build({
+      detectSubjectType: (item) =>
+        item.constructor as ExtractSubjectType&lt;Subjects&gt;,
+    });
+  }
+}
+</code></pre>
+
+<div class="tip">
+<p><strong>Fields restriction in CASL.</strong> The fourth argument to <code>can()</code> and <code>cannot()</code> is an array of field names. <code>cannot('update', User, ['role'])</code> means: a user cannot update the <code>role</code> field of a User record, even if they can update other fields. This is checked with <code>ability.can('update', user, 'role')</code> — three arguments. This is how you prevent privilege escalation via API: a user submits a PATCH with <code>{ "role": "admin" }</code> in the body, and the service checks per-field before applying the update.</p>
+</div>
+
+<hr />
+
+<h2>11. Exercise</h2>
+
+<ol>
+  <li>
+    <strong>Install CASL.</strong> Run <code>npm install @casl/ability @casl/prisma</code>. Create the <code>src/casl/</code> directory. Create <code>casl.module.ts</code> with <code>AbilityFactory</code> as a provider and export.
+  </li>
+  <li>
+    <strong>Define types.</strong> In <code>ability.factory.ts</code>, define <code>Actions</code>, <code>Subjects</code>, and <code>AppAbility</code> using the exact pattern from Section 2. Use <code>InferSubjects&lt;typeof Task | typeof User&gt;</code> for the subject type — this makes TypeScript infer all subject variants automatically.
+  </li>
+  <li>
+    <strong>Implement AbilityFactory.</strong> Write the full <code>createForUser(user: User): AppAbility</code> method. Admin gets <code>can('manage', 'all')</code>. Regular user gets ownership-conditioned rules for Task and their own User record. Add at least one <code>cannot()</code> rule (e.g., cannot update closed tasks). Test in isolation by instantiating the factory directly and calling <code>ability.can()</code> with different scenarios.
+  </li>
+  <li>
+    <strong>Build the guard infrastructure.</strong> Create <code>check-abilities.decorator.ts</code> (using <code>SetMetadata</code>), <code>policy-handlers.ts</code> (the <code>PolicyHandler</code> union type and at least four handler classes), and <code>abilities.guard.ts</code>. The guard must: read metadata from <code>Reflector</code>, build the ability, run every handler, and throw <code>ForbiddenException</code> if any fails.
+  </li>
+  <li>
+    <strong>Apply to TasksController.</strong> Add <code>@UseGuards(JwtAuthGuard, AbilitiesGuard)</code> at the controller level. Add <code>@CheckAbilities()</code> with the appropriate policy handler to each route: create, findAll, findOne, update, delete. Import <code>CaslModule</code> into <code>TasksModule</code>.
+  </li>
+  <li>
+    <strong>Implement resource-level checks in TasksService.</strong> In <code>update()</code> and <code>remove()</code>: load the task first, build the ability, call <code>ability.cannot('update', subject('Task', task))</code> and throw <code>ForbiddenException</code> if denied. In <code>findOne()</code>: throw <code>NotFoundException</code> (not <code>ForbiddenException</code>) if the user cannot read the specific task.
+  </li>
+  <li>
+    <strong>Remove TaskOwnerGuard.</strong> Delete <code>task-owner.guard.ts</code> (or the equivalent hand-rolled ownership guard). Verify that all routes still correctly enforce ownership via CASL. Test by logging in as user A and attempting to update a task created by user B — you should receive 403.
+  </li>
+  <li>
+    <strong>Implement findAll with @casl/prisma.</strong> In <code>TasksService.findAll()</code>, use <code>accessibleBy(ability, 'read').Task</code> as the Prisma <code>where</code> clause. Test: a regular user should only see their own tasks in the list. An admin should see all tasks. A moderator should see all tasks.
+  </li>
+  <li>
+    <strong>Add fields restriction.</strong> In <code>AbilityFactory</code>, add <code>cannot('update', User, ['role'])</code> for regular users. In <code>UsersService.update()</code>, check <code>ability.can('update', subject('User', user), 'role')</code> before allowing the role field to be changed. Test: a regular user PATCH to <code>/users/me</code> with <code>{ "role": "admin" }</code> should fail with 403.
+  </li>
+  <li>
+    <strong>Challenge — guest access.</strong> Create a public endpoint <code>GET /tasks/public</code> (no JWT required) that returns only tasks with <code>status: 'open'</code>. Build a "guest" ability (no <code>user</code> object) with <code>can('read', Task, { status: 'open' })</code> and use <code>accessibleBy(guestAbility).Task</code> as the Prisma filter. Ensure the route is excluded from <code>JwtAuthGuard</code> using <code>@Public()</code>.
+  </li>
+</ol>
+
+<hr />
+
+<h2>12. Recap</h2>
+
+<ul>
+  <li><strong>RBAC answers "does this role have permission?" — ABAC answers "does this user have permission on this specific resource?"</strong> RBAC cannot express ownership constraints without scattered supplemental guards. CASL implements ABAC in a composable, centralised way.</li>
+  <li><strong>The war story matters.</strong> The TaskOwnerGuard that was removed during refactoring is a real category of production bug. Centralising all permission rules in <code>AbilityFactory</code> eliminates that failure mode — the rules travel with the application, not with individual controller decorators.</li>
+  <li><strong>AppAbility = <code>MongoAbility&lt;[Actions, Subjects]&gt;</code>.</strong> Always use <code>MongoAbility</code> for backend NestJS: it supports condition operators and is what <code>@casl/prisma</code> expects.</li>
+  <li><strong>AbilityFactory is the single source of truth.</strong> Every permission rule for every role lives there. When the product changes — "moderators can now approve tasks" — change one line in <code>AbilityFactory</code>. All guards and services using it pick up the change automatically.</li>
+  <li><strong>The two-layer pattern.</strong> Guard: type-level check (fast, no DB). Service: resource-level check (after loading from DB). Both use the same <code>AbilityFactory</code>. The guard filters who can attempt the action. The service filters which specific resources they can act on.</li>
+  <li><strong>subject() wraps plain objects.</strong> Prisma returns plain objects. <code>subject('Task', task)</code> tells CASL the type so condition matching works. For class instances, the constructor is used automatically via <code>detectSubjectType</code>.</li>
+  <li><strong>cannot() always wins over can().</strong> Explicit denials are authoritative. Use them to carve out exceptions: "user can update own tasks, but NOT if status is closed."</li>
+  <li><strong>@casl/prisma converts abilities to WHERE clauses.</strong> <code>accessibleBy(ability, 'read').Task</code> generates the exact Prisma filter that represents the user's read permissions. No manual <code>userId</code> filtering, no forgetting to add it, no inconsistent filtering between endpoints.</li>
+  <li><strong>Fields restriction prevents privilege escalation.</strong> <code>cannot('update', User, ['role'])</code> prevents users from patching themselves to admin. Check with the three-argument form: <code>ability.can('update', user, 'role')</code>.</li>
+  <li><strong>Return 404 not 403 for resource-level read denials.</strong> Returning 403 reveals that the resource exists. Return 404 — resources the user cannot access simply do not exist from their perspective.</li>
+</ul>
+
+<blockquote>
+<p><strong>Next:</strong> Advanced Lesson 9 — Advanced Testing: Integration Tests, Mocking Prisma, and Test Containers. The application's business logic and security model are now solid. Time to build a comprehensive test suite: unit tests for services and guards with mocked dependencies, integration tests that run against a real database in a Docker container, and e2e tests that exercise the full HTTP pipeline — auth, guards, validation, and response shape all in one pass.</p>
+</blockquote>
+
+</body></html>

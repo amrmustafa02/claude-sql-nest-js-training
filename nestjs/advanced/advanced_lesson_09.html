@@ -1,0 +1,1375 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Lesson 9 — File Upload &amp; Storage (S3)</title>
+<style>
+  :root {
+    --blue:#1a73e8; --ink:#202124; --muted:#5f6368;
+    --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa;
+    --green:#188038; --orange:#e8710a; --red:#c62828; --purple:#9c27b0;
+  }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+         color:var(--ink); line-height:1.65; max-width:900px;
+         margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue);
+       border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.88em;
+         font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px;
+        overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.87em; line-height:1.55; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.93rem; }
+  th, td { border:1px solid var(--line); padding:8px 13px; text-align:left; vertical-align:top; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0;
+               padding:.5em 1.2em; background:#f8faff;
+               color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.6em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line);
+                 border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn   { border-left:4px solid var(--orange); background:#fff8f1; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip    { border-left:4px solid var(--green);  background:#f0faf4; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .rule   { border-left:4px solid var(--purple); background:#faf0ff; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .danger { border-left:4px solid var(--red);    background:#fff3f2; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .story  { border-left:4px solid var(--blue);   background:#f0f4ff; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .bad  { background:#fff3f2; border:1px solid #c62828; border-radius:8px; padding:14px; margin:.8em 0; }
+  .good { background:#f0faf4; border:1px solid #188038; border-radius:8px; padding:14px; margin:.8em 0; }
+  .bad h4  { color:#c62828; margin-top:0; }
+  .good h4 { color:#188038; margin-top:0; }
+</style></head><body>
+
+<h1>Advanced Lesson 9 — File Upload &amp; Storage (S3)</h1>
+<p><em>Module 3 · Advanced Track · ~3 hrs · Prerequisite: Advanced Lessons 1–8</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> handle file uploads correctly end-to-end — multipart parsing with Multer, strict validation including magic-byte verification, local storage for development, and production-grade storage on AWS S3. By the end you will have a complete avatar upload feature: validating incoming files, storing them in S3 under a user-scoped key, saving only the key in Postgres, generating pre-signed download URLs, and cleaning up orphaned S3 objects when a user is deleted.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. Why File Uploads Are Different</h2>
+
+<p>Everything you have built so far sends and receives JSON. File uploads break almost every assumption that makes JSON convenient: the body is binary, it can be enormous, it cannot be held in memory as a parsed object, and it arrives in a completely different HTTP encoding.</p>
+
+<h3>multipart/form-data vs application/json</h3>
+
+<table>
+<thead><tr><th>Property</th><th>application/json</th><th>multipart/form-data</th></tr></thead>
+<tbody>
+<tr><td><strong>Content</strong></td><td>UTF-8 text only</td><td>Text fields + binary file parts</td></tr>
+<tr><td><strong>Body parsing</strong></td><td>NestJS body parser (built-in)</td><td>Multer (separate middleware)</td></tr>
+<tr><td><strong>Size</strong></td><td>Typically &lt; 1 MB</td><td>Up to many GB</td></tr>
+<tr><td><strong>Memory</strong></td><td>Parsed into JS object in RAM</td><td>Can be streamed to disk/S3 without loading into RAM</td></tr>
+<tr><td><strong>HTTP header</strong></td><td><code>Content-Type: application/json</code></td><td><code>Content-Type: multipart/form-data; boundary=---XYZ</code></td></tr>
+<tr><td><strong>Multiple values</strong></td><td>Array in JSON</td><td>Multiple parts with same field name</td></tr>
+</tbody>
+</table>
+
+<p>The <code>multipart/form-data</code> format divides the body into named <em>parts</em> separated by a boundary string. Each part has its own headers (Content-Disposition, Content-Type) and then its data. Multer reads these parts and makes them available on <code>req.file</code> or <code>req.files</code>. NestJS's default body parser cannot do this — it only handles JSON.</p>
+
+<h3>Why base64 in JSON is always wrong</h3>
+
+<div class="bad">
+<h4>Anti-pattern — sending files as base64 inside a JSON body</h4>
+<pre><code class="language-json">// Client encodes file as base64 and stuffs it into JSON:
+POST /users/avatar
+Content-Type: application/json
+
+{
+  "name": "Alice",
+  "avatar": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ..."
+  //                                     ↑ potentially megabytes of base64 here
+}</code></pre>
+</div>
+
+<p>Base64 encoding increases the raw byte count by 33%. A 3 MB JPEG becomes a 4 MB base64 string inside the JSON body. That entire 4 MB must be held in memory as a parsed JS string before you can do anything with it. Because it is JSON, it blocks the stream — you cannot start processing until the entire body is received and parsed. You get no streaming, no progress tracking, no early rejection of files that are too large.</p>
+
+<div class="story">
+<p><strong>War story:</strong> A product team built a social platform and decided that storing user avatar images was "simpler" as base64 strings in a Postgres JSONB column on the User table. Each avatar was around 3 MB; the base64 representation was ~4 MB. This was fine at first. When they ran their first routine <code>SELECT * FROM "User" WHERE ...</code> across a thousand users — say, to build an admin report — the query returned 4 GB of base64 blobs to Node.js's memory. The API process ran out of RAM and crashed. Even pagination did not help because fetching 50 users returned 200 MB per page. They also discovered that Postgres TOAST compression barely worked on base64 (it is already pseudo-random bytes). Database disk grew 40&times; their original projection. It took three days, a Prisma migration, a custom backfill script, and re-uploading every avatar to S3 to fix the problem. The correct solution — storing a 40-byte S3 key in the database — would have cost one afternoon on day one.</p>
+</div>
+
+<div class="rule">
+<p><strong>Rule:</strong> never put binary data in JSON. Use <code>multipart/form-data</code> for file uploads and store only a reference (an S3 key or a URL) in the database.</p>
+</div>
+
+<!-- DIAGRAM 1: multipart upload flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 200" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="d1arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="d1arrg" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="410" y="18" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">multipart/form-data upload flow — end to end</text>
+
+  <!-- Client -->
+  <rect x="8" y="35" width="105" height="55" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="60" y="58" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">Client</text>
+  <text x="60" y="72" text-anchor="middle" font-size="8" fill="#5f6368">FormData</text>
+  <text x="60" y="84" text-anchor="middle" font-size="8" fill="#5f6368">multipart POST</text>
+
+  <path d="M113,62 H148" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#d1arr)"/>
+
+  <!-- Multer -->
+  <rect x="148" y="35" width="110" height="55" rx="5" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="203" y="58" text-anchor="middle" font-size="9" font-weight="700" fill="#e8710a">Multer</text>
+  <text x="203" y="72" text-anchor="middle" font-size="8" fill="#5f6368">parse multipart</text>
+  <text x="203" y="84" text-anchor="middle" font-size="8" fill="#5f6368">req.file populated</text>
+
+  <path d="M258,62 H293" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#d1arr)"/>
+
+  <!-- FileInterceptor -->
+  <rect x="293" y="35" width="115" height="55" rx="5" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="350" y="55" text-anchor="middle" font-size="9" font-weight="700" fill="#e8710a">FileInterceptor</text>
+  <text x="350" y="69" text-anchor="middle" font-size="8" fill="#5f6368">@UploadedFile()</text>
+  <text x="350" y="83" text-anchor="middle" font-size="8" fill="#5f6368">Express.Multer.File</text>
+
+  <path d="M408,62 H443" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#d1arr)"/>
+
+  <!-- ParseFilePipe -->
+  <rect x="443" y="35" width="115" height="55" rx="5" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="500" y="55" text-anchor="middle" font-size="9" font-weight="700" fill="#9c27b0">ParseFilePipe</text>
+  <text x="500" y="69" text-anchor="middle" font-size="8" fill="#5f6368">size + type</text>
+  <text x="500" y="83" text-anchor="middle" font-size="8" fill="#5f6368">magic bytes</text>
+
+  <path d="M558,62 H593" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#d1arr)"/>
+
+  <!-- S3 -->
+  <rect x="593" y="35" width="100" height="55" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="643" y="58" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">AWS S3</text>
+  <text x="643" y="72" text-anchor="middle" font-size="8" fill="#5f6368">PutObject</text>
+  <text x="643" y="84" text-anchor="middle" font-size="8" fill="#5f6368">returns key</text>
+
+  <path d="M693,62 H718" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#d1arrg)"/>
+
+  <!-- DB -->
+  <rect x="718" y="35" width="92" height="55" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="764" y="58" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">Postgres</text>
+  <text x="764" y="72" text-anchor="middle" font-size="8" fill="#5f6368">save key</text>
+  <text x="764" y="84" text-anchor="middle" font-size="8" fill="#5f6368">not binary</text>
+
+  <!-- Return path -->
+  <text x="410" y="120" text-anchor="middle" font-size="9" font-weight="600" fill="#5f6368">Response path:</text>
+  <path d="M718,145 H148" stroke="#188038" stroke-width="1.3" stroke-dasharray="5,3" fill="none" marker-end="url(#d1arrg)"/>
+  <text x="430" y="140" text-anchor="middle" font-size="8" fill="#188038">{ avatarUrl: "https://cdn.example.com/users/42/abc.jpg" }</text>
+
+  <text x="410" y="175" text-anchor="middle" font-size="9" fill="#5f6368">Only the S3 object key (e.g. "users/42/3f9a…jpg") is stored in Postgres — never the binary</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>2. NestJS + Multer Basics</h2>
+
+<p>NestJS bundles Multer and exposes it through interceptors. You do not configure Express middleware manually; you use the <code>FileInterceptor</code> or <code>FilesInterceptor</code> decorator on the controller method.</p>
+
+<h3>Installing the type definitions</h3>
+<pre><code class="language-bash">npm install --save-dev @types/multer</code></pre>
+
+<h3>Single file — FileInterceptor</h3>
+<pre><code class="language-typescript">// src/users/users.controller.ts
+import {
+  Controller, Post, UseInterceptors, UploadedFile,
+  ParseFilePipe, MaxFileSizeValidator, FileTypeValidator,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { Express } from 'express';
+
+@Controller('users')
+export class UsersController {
+  // 'file' is the multipart field name — must match what the client sends
+  @Post('avatar')
+  @UseInterceptors(FileInterceptor('file'))
+  uploadAvatar(
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    console.log(file.originalname);  // e.g. "portrait.jpg"
+    console.log(file.mimetype);      // e.g. "image/jpeg"
+    console.log(file.size);          // bytes
+    console.log(file.buffer);        // Buffer (when using memory storage)
+    return { message: 'received', size: file.size };
+  }
+}</code></pre>
+
+<h3>The Express.Multer.File type — every field</h3>
+
+<table>
+<thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>fieldname</code></td><td><code>string</code></td><td>The multipart field name from the HTML form / client code (e.g. <code>"file"</code>)</td></tr>
+<tr><td><code>originalname</code></td><td><code>string</code></td><td>The filename as provided by the client — <strong>never trust this</strong> for storage</td></tr>
+<tr><td><code>encoding</code></td><td><code>string</code></td><td>Transfer encoding (usually <code>"7bit"</code>)</td></tr>
+<tr><td><code>mimetype</code></td><td><code>string</code></td><td>MIME type from the Content-Type header — stated by client, not verified</td></tr>
+<tr><td><code>size</code></td><td><code>number</code></td><td>File size in bytes</td></tr>
+<tr><td><code>buffer</code></td><td><code>Buffer</code></td><td>Present when using <strong>memory storage</strong>. The entire file in RAM.</td></tr>
+<tr><td><code>path</code></td><td><code>string</code></td><td>Present when using <strong>disk storage</strong>. Path to the temp file on disk.</td></tr>
+<tr><td><code>destination</code></td><td><code>string</code></td><td>The upload destination directory (disk storage only)</td></tr>
+<tr><td><code>filename</code></td><td><code>string</code></td><td>The generated filename on disk (disk storage only)</td></tr>
+</tbody>
+</table>
+
+<h3>Multiple files — FilesInterceptor</h3>
+<pre><code class="language-typescript">import {
+  Controller, Post, UseInterceptors, UploadedFiles,
+} from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
+
+@Controller('documents')
+export class DocumentsController {
+  // Accept up to 10 files under the field name 'files'
+  @Post('upload')
+  @UseInterceptors(FilesInterceptor('files', 10))
+  uploadMany(
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
+    return files.map(f =&gt; ({
+      name: f.originalname,
+      size: f.size,
+      type: f.mimetype,
+    }));
+  }
+}</code></pre>
+
+<div class="tip">
+<p><strong>Tip:</strong> <code>FileInterceptor</code> is for a single file. <code>FilesInterceptor</code> is for multiple files with the same field name. <code>FileFieldsInterceptor</code> is for multiple fields each carrying a file (e.g. <code>{ name: 'avatar', maxCount: 1 }, { name: 'banner', maxCount: 1 }</code>). Use the right one — Multer will silently ignore extra files if you use the wrong interceptor.</p>
+</div>
+
+<hr />
+
+<h2>3. File Validation with ParseFilePipe</h2>
+
+<p>Never trust an uploaded file without validating it. At minimum you need a size limit and a MIME type check. NestJS ships <code>ParseFilePipe</code> with built-in validators that run before your controller method receives the file.</p>
+
+<h3>Combining size and type validators</h3>
+<pre><code class="language-typescript">import {
+  Post, UseInterceptors, UploadedFile,
+  ParseFilePipe, MaxFileSizeValidator, FileTypeValidator,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+
+@Post('avatar')
+@UseInterceptors(FileInterceptor('file'))
+uploadAvatar(
+  @UploadedFile(
+    new ParseFilePipe({
+      validators: [
+        // 5 MB limit — always set this or clients can upload unlimited data
+        new MaxFileSizeValidator({ maxSize: 5 * 1024 * 1024 }),
+
+        // Only accept JPEG, PNG, or WebP — regex matched against file.mimetype
+        new FileTypeValidator({ fileType: /^image\/(jpeg|png|webp)$/ }),
+      ],
+      // Returns 400 Bad Request with a descriptive message on failure
+    }),
+  )
+  file: Express.Multer.File,
+) {
+  return { size: file.size, type: file.mimetype };
+}</code></pre>
+
+<h3>Making the file optional</h3>
+<pre><code class="language-typescript">@Patch('avatar')
+@UseInterceptors(FileInterceptor('file'))
+updateAvatar(
+  @UploadedFile(
+    new ParseFilePipe({
+      fileIsRequired: false,   // ← file may be absent; no 400 if missing
+      validators: [
+        new MaxFileSizeValidator({ maxSize: 5 * 1024 * 1024 }),
+        new FileTypeValidator({ fileType: /^image\/(jpeg|png|webp)$/ }),
+      ],
+    }),
+  )
+  file: Express.Multer.File | undefined,
+) {
+  if (!file) return { message: 'no file provided' };
+  return { size: file.size };
+}</code></pre>
+
+<h3>Custom validator — extending FileValidator</h3>
+<pre><code class="language-typescript">// src/common/validators/image-dimensions.validator.ts
+import { FileValidator } from '@nestjs/common';
+
+export interface ImageDimensionsOptions {
+  maxWidth:  number;
+  maxHeight: number;
+}
+
+export class ImageDimensionsValidator extends FileValidator&lt;ImageDimensionsOptions&gt; {
+  buildErrorMessage(): string {
+    return `Image must be at most ${this.validationOptions.maxWidth}x${this.validationOptions.maxHeight} px`;
+  }
+
+  // isValid() can be async — returning a Promise is fine
+  async isValid(file: Express.Multer.File): Promise&lt;boolean&gt; {
+    // Example: use the 'sharp' package to read dimensions without writing to disk
+    // const meta = await sharp(file.buffer).metadata();
+    // return (meta.width ?? 0) &lt;= this.validationOptions.maxWidth
+    //     &amp;&amp; (meta.height ?? 0) &lt;= this.validationOptions.maxHeight;
+
+    // Simplified stub for this lesson:
+    return file.size &lt; 10 * 1024 * 1024;
+  }
+}
+
+// Usage:
+new ParseFilePipe({
+  validators: [
+    new MaxFileSizeValidator({ maxSize: 5 * 1024 * 1024 }),
+    new FileTypeValidator({ fileType: /^image\/(jpeg|png|webp)$/ }),
+    new ImageDimensionsValidator({ maxWidth: 2000, maxHeight: 2000 }),
+  ],
+})</code></pre>
+
+<div class="warn">
+<p><strong>Warning:</strong> <code>MaxFileSizeValidator</code> uses the <code>size</code> property on the Multer file object. With <em>memory storage</em> this is populated correctly. With <em>disk storage</em>, Multer writes the entire file to disk before the validator runs — a huge file will fill your <code>/tmp</code> before you can reject it. Set Multer's own <code>limits.fileSize</code> option as a first-line defence at the stream level (see Section 5).</p>
+</div>
+
+<hr />
+
+<h2>4. MIME Type Spoofing — The Security Hole and the Fix</h2>
+
+<p><code>FileTypeValidator</code> checks the <code>mimetype</code> property on the Multer file object. That property comes from the <code>Content-Type</code> header that the HTTP client sends — it is whatever the client says it is. The client can lie.</p>
+
+<h3>The attack</h3>
+<pre><code class="language-bash"># Attacker renames a PHP script to look like a JPEG
+mv malicious.php avatar.jpg
+
+# Then uploads with a faked MIME type
+curl -F "file=@avatar.jpg;type=image/jpeg" https://api.example.com/users/avatar
+
+# FileTypeValidator sees mimetype = "image/jpeg" → passes
+# Server saves the file as avatar.jpg
+# If the server ever executes files from the upload directory, the PHP runs</code></pre>
+
+<div class="danger">
+<p><strong>Danger:</strong> this attack is trivially easy and has caused real breaches. If your upload directory is ever web-accessible or executed by a scripting engine, a spoofed MIME upload is a remote code execution vulnerability. The defence is to verify the actual file content, not the stated MIME type.</p>
+</div>
+
+<h3>Magic bytes — what files actually are</h3>
+
+<p>Every file format starts with a known sequence of bytes called a <em>magic number</em> or <em>file signature</em>. These are embedded in the binary content, not in any header the client can fake.</p>
+
+<table>
+<thead><tr><th>Format</th><th>Magic bytes (hex)</th><th>Human-readable</th></tr></thead>
+<tbody>
+<tr><td>JPEG</td><td><code>FF D8 FF</code></td><td>First 3 bytes of every valid JPEG</td></tr>
+<tr><td>PNG</td><td><code>89 50 4E 47 0D 0A 1A 0A</code></td><td><code>‰PNG\r\n\x1a\n</code></td></tr>
+<tr><td>GIF</td><td><code>47 49 46 38</code></td><td><code>GIF8</code></td></tr>
+<tr><td>WebP</td><td><code>52 49 46 46 ?? ?? ?? ?? 57 45 42 50</code></td><td><code>RIFF....WEBP</code></td></tr>
+<tr><td>PDF</td><td><code>25 50 44 46</code></td><td><code>%PDF</code></td></tr>
+<tr><td>ZIP / DOCX / XLSX</td><td><code>50 4B 03 04</code></td><td><code>PK\x03\x04</code></td></tr>
+<tr><td>EXE / PE</td><td><code>4D 5A</code></td><td><code>MZ</code></td></tr>
+</tbody>
+</table>
+
+<h3>Using the file-type package</h3>
+<pre><code class="language-bash">npm install file-type</code></pre>
+
+<pre><code class="language-typescript">// src/common/validators/magic-bytes.validator.ts
+import { FileValidator } from '@nestjs/common';
+import { fromBuffer } from 'file-type';
+
+export interface MagicBytesOptions {
+  allowedMimeTypes: string[];
+}
+
+export class MagicBytesFileValidator extends FileValidator&lt;MagicBytesOptions&gt; {
+  buildErrorMessage(): string {
+    return (
+      `File content does not match an allowed type. ` +
+      `Allowed: ${this.validationOptions.allowedMimeTypes.join(', ')}`
+    );
+  }
+
+  async isValid(file: Express.Multer.File): Promise&lt;boolean&gt; {
+    // file.buffer is populated when using Multer's memory storage
+    if (!file?.buffer) return false;
+
+    // Read the actual magic bytes from the buffer — the client cannot fake this
+    const detected = await fromBuffer(file.buffer);
+
+    if (!detected) {
+      // file-type could not recognise the format at all
+      return false;
+    }
+
+    return this.validationOptions.allowedMimeTypes.includes(detected.mime);
+  }
+}
+
+// Usage — combine with the header-level FileTypeValidator for defence in depth:
+new ParseFilePipe({
+  validators: [
+    new MaxFileSizeValidator({ maxSize: 5 * 1024 * 1024 }),
+    new FileTypeValidator({ fileType: /^image\/(jpeg|png|webp)$/ }), // header check (fast)
+    new MagicBytesFileValidator({ allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'] }), // content check (secure)
+  ],
+})</code></pre>
+
+<!-- DIAGRAM 3: MIME spoofing attack and defense -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 240" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="d3r" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="d3g" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="d3b" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+
+  <text x="410" y="18" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">MIME spoofing attack vs magic-bytes defence</text>
+
+  <!-- ATTACK PATH (top) -->
+  <text x="8" y="48" font-size="9" font-weight="700" fill="#c62828">ATTACK PATH — FileTypeValidator only (vulnerable):</text>
+
+  <rect x="8" y="58" width="110" height="50" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="63" y="79" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">malicious.php</text>
+  <text x="63" y="93" text-anchor="middle" font-size="8" fill="#c62828">renamed avatar.jpg</text>
+  <text x="63" y="105" text-anchor="middle" font-size="8" fill="#c62828">Content-Type: image/jpeg</text>
+
+  <path d="M118,83 H160" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#d3r)"/>
+
+  <rect x="160" y="58" width="130" height="50" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="225" y="79" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">FileTypeValidator</text>
+  <text x="225" y="93" text-anchor="middle" font-size="8" fill="#c62828">checks mimetype header</text>
+  <text x="225" y="105" text-anchor="middle" font-size="8" fill="#c62828">"image/jpeg" → PASS ✓</text>
+
+  <path d="M290,83 H332" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#d3r)"/>
+
+  <rect x="332" y="58" width="120" height="50" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="2"/>
+  <text x="392" y="79" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">Saved as avatar.jpg</text>
+  <text x="392" y="93" text-anchor="middle" font-size="8" fill="#c62828">contains PHP code</text>
+  <text x="392" y="105" text-anchor="middle" font-size="8" fill="#c62828">RCE if executed ⚠</text>
+
+  <!-- DEFENSE PATH (bottom) -->
+  <text x="8" y="145" font-size="9" font-weight="700" fill="#188038">DEFENCE PATH — MagicBytesFileValidator (secure):</text>
+
+  <rect x="8" y="155" width="110" height="50" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="63" y="176" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">malicious.php</text>
+  <text x="63" y="190" text-anchor="middle" font-size="8" fill="#c62828">renamed avatar.jpg</text>
+  <text x="63" y="202" text-anchor="middle" font-size="8" fill="#c62828">Content-Type: image/jpeg</text>
+
+  <path d="M118,180 H160" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#d3g)"/>
+
+  <rect x="160" y="155" width="130" height="50" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="225" y="173" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">MagicBytesValidator</text>
+  <text x="225" y="187" text-anchor="middle" font-size="8" fill="#188038">reads buffer bytes</text>
+  <text x="225" y="200" text-anchor="middle" font-size="8" fill="#188038">PHP: 3C 3F 70 68 70</text>
+  <text x="225" y="212" text-anchor="middle" font-size="8" fill="#188038">"&lt;?php" → not JPEG ✗</text>
+
+  <path d="M290,180 H332" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#d3g)"/>
+
+  <rect x="332" y="155" width="120" height="50" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="2"/>
+  <text x="392" y="176" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">400 Bad Request</text>
+  <text x="392" y="190" text-anchor="middle" font-size="8" fill="#188038">File rejected</text>
+  <text x="392" y="205" text-anchor="middle" font-size="8" fill="#188038">never saved</text>
+
+  <!-- Legend -->
+  <rect x="500" y="140" width="310" height="90" rx="6" fill="#f6f8fa" stroke="#e0e3e7" stroke-width="1"/>
+  <text x="515" y="160" font-size="9" font-weight="700" fill="#202124">Valid JPEG starts with:</text>
+  <text x="515" y="177" font-size="8" font-family="monospace" fill="#1a73e8">FF D8 FF E0  (JFIF)</text>
+  <text x="515" y="193" font-size="8" font-family="monospace" fill="#1a73e8">FF D8 FF E1  (Exif)</text>
+  <text x="515" y="210" font-size="9" font-weight="700" fill="#202124">PHP file starts with:</text>
+  <text x="515" y="225" font-size="8" font-family="monospace" fill="#c62828">3C 3F 70 68 70  (&lt;?php)</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>5. Local Disk Storage (Development)</h2>
+
+<p>The default Multer storage is <em>memory storage</em> — files are loaded entirely into RAM as a <code>Buffer</code>. This is fine for small files in development but dangerous for large files in production. Disk storage writes the file to a temporary location first.</p>
+
+<h3>Configuring disk storage</h3>
+<pre><code class="language-typescript">// src/common/multer/disk-storage.config.ts
+import { diskStorage } from 'multer';
+import { extname } from 'path';
+import { randomUUID } from 'crypto';
+
+export const localDiskStorage = diskStorage({
+  destination: './uploads',   // directory must exist; create it or add it to .gitignore
+
+  filename: (_req, file, callback) =&gt; {
+    // NEVER use file.originalname directly:
+    //   1. It can contain path separators: "../../etc/passwd.jpg"
+    //   2. Name collisions between users
+    //   3. Non-ASCII characters can break file systems
+    // Generate a UUID filename, keep only the extension (lowercased)
+    const ext  = extname(file.originalname).toLowerCase();
+    const safe = `${randomUUID()}${ext}`;
+    callback(null, safe);
+  },
+});
+
+// Usage in controller:
+@Post('avatar')
+@UseInterceptors(
+  FileInterceptor('file', {
+    storage: localDiskStorage,
+    limits: { fileSize: 5 * 1024 * 1024 },  // 5 MB — stream-level limit, rejects early
+  }),
+)
+uploadAvatar(@UploadedFile() file: Express.Multer.File) {
+  // file.path = './uploads/3f9a1b2c-…-uuid.jpg'
+  return { path: file.path };
+}</code></pre>
+
+<h3>Serving static files with ServeStaticModule</h3>
+<pre><code class="language-typescript">// app.module.ts
+import { ServeStaticModule } from '@nestjs/serve-static';
+import { join } from 'path';
+
+@Module({
+  imports: [
+    ServeStaticModule.forRoot({
+      rootPath:   join(__dirname, '..', 'uploads'),
+      serveRoot:  '/files',   // accessible at GET /files/:filename
+    }),
+  ],
+})
+export class AppModule {}
+</code></pre>
+
+<!-- DIAGRAM 4: Local storage vs S3 multi-instance problem -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 230" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="d4arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="d4r" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="d4g" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+
+  <text x="205" y="18" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">Local Disk — breaks with multiple instances</text>
+  <text x="605" y="18" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">S3 — shared, works at any scale</text>
+
+  <!-- Divider -->
+  <line x1="410" y1="25" x2="410" y2="220" stroke="#e0e3e7" stroke-width="2" stroke-dasharray="6,4"/>
+
+  <!-- LEFT: Local disk problem -->
+  <!-- Client -->
+  <rect x="20" y="40" width="75" height="38" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+  <text x="57" y="63" text-anchor="middle" font-size="8" font-weight="700" fill="#1a73e8">Client</text>
+
+  <!-- Load balancer -->
+  <path d="M95,59 H130" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#d4arr)"/>
+  <rect x="130" y="40" width="75" height="38" rx="5" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.3"/>
+  <text x="167" y="60" text-anchor="middle" font-size="8" fill="#5f6368">Load</text>
+  <text x="167" y="72" text-anchor="middle" font-size="8" fill="#5f6368">Balancer</text>
+
+  <!-- Instance A -->
+  <path d="M205,50 H240" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#d4r)"/>
+  <rect x="240" y="32" width="90" height="38" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.3"/>
+  <text x="285" y="50" text-anchor="middle" font-size="8" font-weight="700" fill="#c62828">Instance A</text>
+  <text x="285" y="63" text-anchor="middle" font-size="7" fill="#c62828">saves /uploads/x.jpg</text>
+
+  <!-- Instance B -->
+  <path d="M205,70 H240" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#d4r)"/>
+  <rect x="240" y="80" width="90" height="38" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.3"/>
+  <text x="285" y="98" text-anchor="middle" font-size="8" font-weight="700" fill="#c62828">Instance B</text>
+  <text x="285" y="111" text-anchor="middle" font-size="7" fill="#c62828">can't see x.jpg ✗</text>
+
+  <!-- Disk A -->
+  <rect x="348" y="32" width="52" height="38" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.3"/>
+  <text x="374" y="50" text-anchor="middle" font-size="7" fill="#c62828">Disk A</text>
+  <text x="374" y="63" text-anchor="middle" font-size="7" fill="#c62828">x.jpg ✓</text>
+  <path d="M330,51 H346" stroke="#c62828" stroke-width="1" fill="none" marker-end="url(#d4r)"/>
+
+  <!-- Disk B -->
+  <rect x="348" y="80" width="52" height="38" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.3"/>
+  <text x="374" y="98" text-anchor="middle" font-size="7" fill="#c62828">Disk B</text>
+  <text x="374" y="111" text-anchor="middle" font-size="7" fill="#c62828">empty ✗</text>
+  <path d="M330,99 H346" stroke="#c62828" stroke-width="1" fill="none" marker-end="url(#d4r)"/>
+
+  <text x="205" y="150" text-anchor="middle" font-size="9" fill="#c62828">Read request for x.jpg routed</text>
+  <text x="205" y="163" text-anchor="middle" font-size="9" fill="#c62828">to Instance B → 404 Not Found ✗</text>
+  <text x="205" y="185" text-anchor="middle" font-size="8" fill="#5f6368">Also fails: restarts, deployments,</text>
+  <text x="205" y="198" text-anchor="middle" font-size="8" fill="#5f6368">container resets wipe /uploads</text>
+
+  <!-- RIGHT: S3 solution -->
+  <rect x="425" y="40" width="75" height="38" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+  <text x="462" y="63" text-anchor="middle" font-size="8" font-weight="700" fill="#1a73e8">Client</text>
+
+  <path d="M500,59 H535" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#d4arr)"/>
+  <rect x="535" y="40" width="75" height="38" rx="5" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.3"/>
+  <text x="572" y="60" text-anchor="middle" font-size="8" fill="#5f6368">Load</text>
+  <text x="572" y="72" text-anchor="middle" font-size="8" fill="#5f6368">Balancer</text>
+
+  <path d="M610,50 H645" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#d4g)"/>
+  <rect x="645" y="32" width="90" height="38" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.3"/>
+  <text x="690" y="50" text-anchor="middle" font-size="8" font-weight="700" fill="#188038">Instance A</text>
+  <text x="690" y="63" text-anchor="middle" font-size="7" fill="#188038">uploads to S3</text>
+
+  <path d="M610,70 H645" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#d4g)"/>
+  <rect x="645" y="80" width="90" height="38" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.3"/>
+  <text x="690" y="98" text-anchor="middle" font-size="8" font-weight="700" fill="#188038">Instance B</text>
+  <text x="690" y="111" text-anchor="middle" font-size="7" fill="#188038">uploads to S3</text>
+
+  <!-- S3 bucket -->
+  <rect x="748" y="48" width="62" height="65" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="2"/>
+  <text x="779" y="70" text-anchor="middle" font-size="8" font-weight="700" fill="#188038">S3</text>
+  <text x="779" y="84" text-anchor="middle" font-size="7" fill="#188038">Bucket</text>
+  <text x="779" y="98" text-anchor="middle" font-size="7" fill="#188038">x.jpg ✓</text>
+  <text x="779" y="109" text-anchor="middle" font-size="7" fill="#188038">y.jpg ✓</text>
+  <path d="M735,51 H746" stroke="#188038" stroke-width="1" fill="none" marker-end="url(#d4g)"/>
+  <path d="M735,99 H746" stroke="#188038" stroke-width="1" fill="none" marker-end="url(#d4g)"/>
+
+  <text x="610" y="155" text-anchor="middle" font-size="9" fill="#188038">Any instance can read any file.</text>
+  <text x="610" y="168" text-anchor="middle" font-size="9" fill="#188038">Survives restarts and deploys. ✓</text>
+  <text x="610" y="190" text-anchor="middle" font-size="8" fill="#5f6368">Also: versioning, CDN, lifecycle rules,</text>
+  <text x="610" y="203" text-anchor="middle" font-size="8" fill="#5f6368">cross-region replication, access logs</text>
+</svg>
+</div>
+
+<div class="warn">
+<p><strong>Warning:</strong> local disk storage works fine for local development but breaks the moment you run more than one instance of your API — whether via horizontal scaling, blue-green deploys, or even a simple restart that wipes a container's ephemeral filesystem. Use S3 (or a compatible object store) for all production uploads.</p>
+</div>
+
+<hr />
+
+<h2>6. AWS S3 Storage</h2>
+
+<p>The AWS SDK v3 splits what was once a monolithic package into small, tree-shakeable clients. You only install what you need.</p>
+
+<h3>Installation</h3>
+<pre><code class="language-bash"># Core S3 client and the streaming upload helper
+npm install @aws-sdk/client-s3 @aws-sdk/lib-storage @aws-sdk/s3-request-presigner</code></pre>
+
+<h3>Environment variables</h3>
+<pre><code class="language-bash"># .env
+AWS_REGION=eu-central-1
+AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE
+AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
+S3_BUCKET_NAME=prod-taskmanager-uploads
+</code></pre>
+
+<p>Bucket naming strategy: <code>{env}-{appname}-uploads</code>. This keeps environments separate (<code>dev-taskmanager-uploads</code>, <code>staging-taskmanager-uploads</code>, <code>prod-taskmanager-uploads</code>) and makes IAM policy writing straightforward.</p>
+
+<p>Key naming strategy: <code>{userId}/{uuid}.{ext}</code>. This scopes each file to a user, makes it trivial to delete all files for a user (list prefix <code>users/42/</code>), and guarantees no collisions.</p>
+
+<h3>S3StorageService — full implementation</h3>
+<pre><code class="language-typescript">// src/storage/s3-storage.service.ts
+import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  S3Client,
+  PutObjectCommand,
+  DeleteObjectCommand,
+  GetObjectCommand,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { extname } from 'path';
+import { randomUUID } from 'crypto';
+
+@Injectable()
+export class S3StorageService {
+  private readonly client: S3Client;
+  private readonly bucket: string;
+  private readonly logger = new Logger(S3StorageService.name);
+
+  constructor(private readonly config: ConfigService) {
+    this.client = new S3Client({
+      region: this.config.getOrThrow&lt;string&gt;('AWS_REGION'),
+      credentials: {
+        accessKeyId:     this.config.getOrThrow&lt;string&gt;('AWS_ACCESS_KEY_ID'),
+        secretAccessKey: this.config.getOrThrow&lt;string&gt;('AWS_SECRET_ACCESS_KEY'),
+      },
+    });
+    this.bucket = this.config.getOrThrow&lt;string&gt;('S3_BUCKET_NAME');
+  }
+
+  // ── Upload ─────────────────────────────────────────────────────────────────
+  async uploadFile(
+    buffer:   Buffer,
+    userId:   number,
+    mimeType: string,
+    originalName: string,
+  ): Promise&lt;string&gt; {
+    const ext = extname(originalName).toLowerCase() || '.bin';
+    const key = `users/${userId}/${randomUUID()}${ext}`;
+
+    try {
+      await this.client.send(
+        new PutObjectCommand({
+          Bucket:      this.bucket,
+          Key:         key,
+          Body:        buffer,
+          ContentType: mimeType,
+          // Optional: make publicly readable (remove if using pre-signed URLs instead)
+          // ACL: 'public-read',
+        }),
+      );
+      this.logger.log(`Uploaded ${key} (${buffer.length} bytes)`);
+      return key;
+    } catch (err) {
+      this.logger.error(`S3 upload failed for key ${key}`, err);
+      throw new InternalServerErrorException('File upload failed');
+    }
+  }
+
+  // ── Delete ─────────────────────────────────────────────────────────────────
+  async deleteFile(key: string): Promise&lt;void&gt; {
+    try {
+      await this.client.send(
+        new DeleteObjectCommand({ Bucket: this.bucket, Key: key }),
+      );
+      this.logger.log(`Deleted ${key}`);
+    } catch (err) {
+      // Log but do not throw — a missing S3 object should not block a user deletion
+      this.logger.warn(`S3 delete failed for key ${key}`, err);
+    }
+  }
+
+  // ── Pre-signed download URL ────────────────────────────────────────────────
+  async getSignedDownloadUrl(key: string, expiresIn = 3600): Promise&lt;string&gt; {
+    const command = new GetObjectCommand({ Bucket: this.bucket, Key: key });
+    return getSignedUrl(this.client, command, { expiresIn });
+    // Returns a URL valid for `expiresIn` seconds (default 1 hour)
+    // The file does not need to be public — the signature grants temporary access
+  }
+
+  // ── Pre-signed upload URL (Pattern B) ─────────────────────────────────────
+  async getSignedUploadUrl(
+    userId:   number,
+    mimeType: string,
+    ext:      string,
+    expiresIn = 300,   // 5 minutes to complete the upload
+  ): Promise&lt;{ uploadUrl: string; key: string }&gt; {
+    const { getSignedUrl: gsu } = await import('@aws-sdk/s3-request-presigner');
+    const key = `users/${userId}/${randomUUID()}.${ext}`;
+    const command = new PutObjectCommand({
+      Bucket:      this.bucket,
+      Key:         key,
+      ContentType: mimeType,
+    });
+    const uploadUrl = await gsu(this.client, command, { expiresIn });
+    return { uploadUrl, key };
+  }
+}</code></pre>
+
+<h3>StorageModule</h3>
+<pre><code class="language-typescript">// src/storage/storage.module.ts
+import { Module }          from '@nestjs/common';
+import { S3StorageService } from './s3-storage.service';
+
+@Module({
+  providers: [S3StorageService],
+  exports:   [S3StorageService],
+})
+export class StorageModule {}
+</code></pre>
+
+<hr />
+
+<h2>7. Pre-Signed URLs — Two Upload Patterns</h2>
+
+<p>There are two architecturally distinct ways to get a file from a browser into S3. The right choice depends on file size and how much you want your API server to handle.</p>
+
+<!-- DIAGRAM 2: Pre-signed URL comparison -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 310" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="d2b" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="d2g" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="d2o" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#e8710a"/></marker>
+  </defs>
+
+  <!-- PATTERN A (top half) -->
+  <text x="8" y="20" font-size="11" font-weight="700" fill="#1a73e8">Pattern A — Server-side upload (simple, for small files &lt; 10 MB)</text>
+
+  <rect x="8"   y="30" width="80" height="40" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="48"  y="53" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">Client</text>
+
+  <path d="M88,50 H128" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#d2b)"/>
+  <text x="108" y="44" text-anchor="middle" font-size="7" fill="#1a73e8">POST /users/avatar</text>
+  <text x="108" y="56" text-anchor="middle" font-size="7" fill="#1a73e8">multipart body</text>
+
+  <rect x="128" y="30" width="100" height="40" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="178" y="50" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">NestJS API</text>
+  <text x="178" y="63" text-anchor="middle" font-size="7" fill="#1a73e8">validates file</text>
+
+  <path d="M228,50 H268" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#d2b)"/>
+  <text x="248" y="44" text-anchor="middle" font-size="7" fill="#1a73e8">PutObject</text>
+
+  <rect x="268" y="30" width="80" height="40" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="308" y="53" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">S3</text>
+
+  <path d="M348,50 H388" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#d2g)"/>
+  <text x="368" y="44" text-anchor="middle" font-size="7" fill="#188038">save key</text>
+
+  <rect x="388" y="30" width="80" height="40" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="428" y="50" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">Postgres</text>
+  <text x="428" y="63" text-anchor="middle" font-size="7" fill="#188038">avatarKey = key</text>
+
+  <path d="M468,50 H508" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#d2g)"/>
+
+  <rect x="508" y="30" width="100" height="40" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="558" y="48" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">{ avatarUrl }</text>
+  <text x="558" y="61" text-anchor="middle" font-size="7" fill="#188038">returned to client</text>
+
+  <text x="650" y="53" font-size="8" fill="#5f6368">Simple. File flows</text>
+  <text x="650" y="66" font-size="8" fill="#5f6368">through your server.</text>
+
+  <!-- Divider -->
+  <line x1="0" y1="100" x2="820" y2="100" stroke="#e0e3e7" stroke-width="1.5" stroke-dasharray="6,4"/>
+
+  <!-- PATTERN B (bottom half) -->
+  <text x="8" y="120" font-size="11" font-weight="700" fill="#e8710a">Pattern B — Direct client-to-S3 upload (scalable, for large files)</text>
+
+  <rect x="8"   y="130" width="80" height="40" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="48"  y="153" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">Client</text>
+
+  <!-- Step 1 -->
+  <path d="M88,150 H128" stroke="#e8710a" stroke-width="1.5" fill="none" marker-end="url(#d2o)"/>
+  <text x="108" y="143" text-anchor="middle" font-size="7" fill="#e8710a">① GET /upload-url</text>
+  <text x="108" y="155" text-anchor="middle" font-size="7" fill="#e8710a">{ mimeType, ext }</text>
+
+  <rect x="128" y="130" width="100" height="40" rx="5" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="178" y="150" text-anchor="middle" font-size="9" font-weight="700" fill="#e8710a">NestJS API</text>
+  <text x="178" y="163" text-anchor="middle" font-size="7" fill="#e8710a">generates signed URL</text>
+
+  <!-- Step 2 - return signed URL -->
+  <path d="M128,160 H88" stroke="#e8710a" stroke-width="1.5" fill="none" marker-end="url(#d2o)"/>
+  <text x="108" y="183" text-anchor="middle" font-size="7" fill="#e8710a">② { uploadUrl, key }</text>
+
+  <!-- Step 3 - client uploads direct -->
+  <path d="M88,200 H268" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#d2b)"/>
+  <text x="178" y="215" text-anchor="middle" font-size="7" fill="#1a73e8">③ PUT uploadUrl (binary — direct to S3, bypasses API)</text>
+
+  <rect x="268" y="190" width="80" height="40" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="308" y="213" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">S3</text>
+
+  <!-- Step 4 - client tells NestJS the key -->
+  <path d="M88,240 H128" stroke="#e8710a" stroke-width="1.5" fill="none" marker-end="url(#d2o)"/>
+  <text x="108" y="255" text-anchor="middle" font-size="7" fill="#e8710a">④ POST /users/me/avatar { key }</text>
+
+  <rect x="128" y="245" width="100" height="38" rx="5" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="178" y="263" text-anchor="middle" font-size="9" font-weight="700" fill="#e8710a">NestJS saves key</text>
+  <text x="178" y="276" text-anchor="middle" font-size="7" fill="#e8710a">to Postgres</text>
+
+  <text x="460" y="200" font-size="8" fill="#5f6368">Large files never touch</text>
+  <text x="460" y="213" font-size="8" fill="#5f6368">your server. No memory</text>
+  <text x="460" y="226" font-size="8" fill="#5f6368">pressure. S3 handles</text>
+  <text x="460" y="239" font-size="8" fill="#5f6368">bandwidth and throughput.</text>
+
+  <text x="410" y="295" text-anchor="middle" font-size="9" fill="#5f6368">Pattern A: simple, fine for avatars/documents under ~10 MB.  Pattern B: correct for video, CAD files, datasets — anything large.</text>
+</svg>
+</div>
+
+<h3>Pattern A — Server-side upload controller</h3>
+<pre><code class="language-typescript">// src/users/users.controller.ts — Pattern A
+@Post('avatar')
+@UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
+async uploadAvatarPatternA(
+  @GetUser() user: User,
+  @UploadedFile(
+    new ParseFilePipe({
+      validators: [
+        new MaxFileSizeValidator({ maxSize: 10 * 1024 * 1024 }),
+        new FileTypeValidator({ fileType: /^image\/(jpeg|png|webp)$/ }),
+        new MagicBytesFileValidator({ allowedMimeTypes: ['image/jpeg','image/png','image/webp'] }),
+      ],
+    }),
+  )
+  file: Express.Multer.File,
+) {
+  const avatarUrl = await this.usersService.updateAvatar(user.id, file);
+  return { avatarUrl };
+}</code></pre>
+
+<h3>Pattern B — Pre-signed upload URL controller</h3>
+<pre><code class="language-typescript">// src/users/users.controller.ts — Pattern B
+
+// Step 1: client requests a pre-signed PUT URL
+@Get('upload-url')
+async getUploadUrl(
+  @GetUser() user: User,
+  @Query('mimeType') mimeType: string,
+  @Query('ext') ext: string,
+) {
+  // Validate mimeType before generating the URL
+  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4'];
+  if (!allowed.includes(mimeType)) {
+    throw new BadRequestException('Unsupported file type');
+  }
+  return this.s3Service.getSignedUploadUrl(user.id, mimeType, ext);
+  // Returns { uploadUrl: 'https://s3.amazonaws.com/...?X-Amz-Signature=...', key: 'users/42/uuid.jpg' }
+}
+
+// Step 2: after client uploads directly to S3, it tells us the key
+@Post('me/avatar')
+async confirmAvatarUpload(
+  @GetUser() user: User,
+  @Body() body: ConfirmAvatarDto,   // { key: string }
+) {
+  // Verify the key belongs to this user (prefix check)
+  if (!body.key.startsWith(`users/${user.id}/`)) {
+    throw new ForbiddenException('Key does not belong to your account');
+  }
+  // Optionally: verify the object actually exists in S3 before saving to DB
+  await this.usersService.setAvatarKey(user.id, body.key);
+  return { message: 'Avatar updated' };
+}</code></pre>
+
+<hr />
+
+<h2>8. Store Only the Key in the Database</h2>
+
+<p>The single most important database rule for file uploads: store the S3 object <em>key</em>, not the full URL, and never store binary data.</p>
+
+<h3>Why the key, not the URL?</h3>
+<ul>
+  <li>URLs contain the bucket name and region: <code>https://prod-taskmanager-uploads.s3.eu-central-1.amazonaws.com/users/42/abc.jpg</code></li>
+  <li>If you switch regions, migrate to CloudFront, rename the bucket, or move to a different object store, you would have to update every row in the database</li>
+  <li>The key (<code>users/42/abc.jpg</code>) is stable — it does not change when infrastructure changes</li>
+  <li>Reconstruct the URL at runtime from the key when needed</li>
+</ul>
+
+<h3>Prisma schema</h3>
+<pre><code class="language-prisma">// prisma/schema.prisma
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  name      String
+  avatarKey String?  // S3 object key — null if no avatar uploaded
+  // … other fields
+}</code></pre>
+
+<h3>UserService — full avatar lifecycle</h3>
+<pre><code class="language-typescript">// src/users/users.service.ts
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService }    from '../prisma/prisma.service';
+import { S3StorageService } from '../storage/s3-storage.service';
+import { ConfigService }    from '@nestjs/config';
+
+@Injectable()
+export class UsersService {
+  constructor(
+    private readonly prisma:   PrismaService,
+    private readonly s3:       S3StorageService,
+    private readonly config:   ConfigService,
+  ) {}
+
+  // ── Build public URL from key ──────────────────────────────────────────
+  // Call this whenever you need to return the URL to a client.
+  // The key is the source of truth; the URL is derived.
+  getAvatarUrl(key: string | null): string | null {
+    if (!key) return null;
+    const region = this.config.get('AWS_REGION');
+    const bucket = this.config.get('S3_BUCKET_NAME');
+    return `https://${bucket}.s3.${region}.amazonaws.com/${key}`;
+    // Or: return `https://cdn.yourapp.com/${key}`; — just change this one place
+  }
+
+  // ── Upload avatar (Pattern A) ──────────────────────────────────────────
+  async updateAvatar(userId: number, file: Express.Multer.File): Promise&lt;string&gt; {
+    // 1. Get the current avatar key — we must delete it from S3 afterward
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+
+    // 2. Upload the new file to S3
+    const newKey = await this.s3.uploadFile(
+      file.buffer,
+      userId,
+      file.mimetype,
+      file.originalname,
+    );
+
+    // 3. Update the DB with the new key
+    await this.prisma.user.update({
+      where: { id: userId },
+      data:  { avatarKey: newKey },
+    });
+
+    // 4. Delete the old file from S3 AFTER the DB is updated
+    // (if we deleted first and the DB update failed, the user has no avatar)
+    if (user.avatarKey) {
+      await this.s3.deleteFile(user.avatarKey);
+    }
+
+    return this.getAvatarUrl(newKey)!;
+  }
+
+  // ── Set avatar key (Pattern B — client uploaded directly) ─────────────
+  async setAvatarKey(userId: number, newKey: string): Promise&lt;void&gt; {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    await this.prisma.user.update({ where: { id: userId }, data: { avatarKey: newKey } });
+    if (user.avatarKey &amp;&amp; user.avatarKey !== newKey) {
+      await this.s3.deleteFile(user.avatarKey);
+    }
+  }
+
+  // ── Delete user — cascade to S3 ───────────────────────────────────────
+  // Always clean up S3 objects when deleting a user.
+  // If you delete the DB row first and then S3 fails, you have an orphaned file forever.
+  // If you delete S3 first and DB fails, you just roll back (file was going to be gone anyway).
+  async deleteUser(userId: number): Promise&lt;void&gt; {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException(`User ${userId} not found`);
+
+    // 1. Delete S3 object first
+    if (user.avatarKey) {
+      await this.s3.deleteFile(user.avatarKey);
+    }
+
+    // 2. Delete DB record — foreign key cascades handle related records
+    await this.prisma.user.delete({ where: { id: userId } });
+  }
+}</code></pre>
+
+<div class="rule">
+<p><strong>Rule:</strong> delete S3 objects before deleting database records, not after. If the S3 delete fails, you can retry it. If the DB delete runs first and then S3 fails, you have an orphaned object you can never trace back to a user — it leaks storage silently forever.</p>
+</div>
+
+<hr />
+
+<h2>9. Streaming Large Files</h2>
+
+<p>Multer's default memory storage loads the entire file into a <code>Buffer</code> in RAM before your controller receives it. For a 100 MB video upload on a server with 10 concurrent upload requests, that is 1 GB of RAM consumed by file buffers alone — before any application logic runs.</p>
+
+<h3>Memory vs disk storage trade-offs</h3>
+
+<table>
+<thead><tr><th>Storage mode</th><th>Where file lives</th><th>RAM impact</th><th>Best for</th></tr></thead>
+<tbody>
+<tr><td><strong>memory</strong></td><td><code>file.buffer</code> in process RAM</td><td>High — entire file in RAM</td><td>Small files (&lt; 5 MB), where you need the buffer for S3 upload or processing</td></tr>
+<tr><td><strong>disk</strong></td><td><code>/tmp</code> on disk, path in <code>file.path</code></td><td>Low — only metadata in RAM</td><td>Medium files (5–100 MB), server-side processing</td></tr>
+<tr><td><strong>streaming</strong></td><td>Never on disk or in RAM — piped directly to S3</td><td>Minimal — only stream chunks</td><td>Large files (&gt; 100 MB): video, datasets, archives</td></tr>
+</tbody>
+</table>
+
+<h3>Streaming directly to S3 with @aws-sdk/lib-storage</h3>
+<pre><code class="language-typescript">// src/storage/s3-storage.service.ts — streaming upload method
+import { Upload }       from '@aws-sdk/lib-storage';
+import { PassThrough }  from 'stream';
+
+@Injectable()
+export class S3StorageService {
+  // … (constructor and other methods from Section 6)
+
+  async streamToS3(
+    stream:    NodeJS.ReadableStream,
+    key:       string,
+    mimeType:  string,
+  ): Promise&lt;string&gt; {
+    const passthrough = new PassThrough();
+    stream.pipe(passthrough);
+
+    const upload = new Upload({
+      client: this.client,
+      params: {
+        Bucket:      this.bucket,
+        Key:         key,
+        Body:        passthrough,
+        ContentType: mimeType,
+      },
+      // Split file into 10 MB parts — S3 multipart upload
+      partSize: 10 * 1024 * 1024,
+      // Upload up to 4 parts in parallel
+      queueSize: 4,
+    });
+
+    // Optional progress tracking
+    upload.on('httpUploadProgress', (progress) =&gt; {
+      const pct = progress.total
+        ? Math.round(((progress.loaded ?? 0) / progress.total) * 100)
+        : '?';
+      this.logger.debug(`Upload ${key}: ${pct}%`);
+    });
+
+    await upload.done();
+    this.logger.log(`Streamed upload complete: ${key}`);
+    return key;
+  }
+}
+
+// In the controller — use Multer's memory storage but convert buffer to stream:
+@Post('video')
+@UseInterceptors(
+  FileInterceptor('video', {
+    storage: memoryStorage(),       // or diskStorage() — depends on file size
+    limits: { fileSize: 500 * 1024 * 1024 },  // 500 MB
+  })
+)
+async uploadVideo(
+  @GetUser() user: User,
+  @UploadedFile() file: Express.Multer.File,
+) {
+  const ext = extname(file.originalname).toLowerCase();
+  const key = `users/${user.id}/videos/${randomUUID()}${ext}`;
+
+  // Pipe the buffer as a readable stream — avoids a second full copy in memory
+  const { Readable } = await import('stream');
+  const stream = Readable.from(file.buffer);
+  await this.s3.streamToS3(stream, key, file.mimetype);
+
+  return { key };
+}</code></pre>
+
+<div class="tip">
+<p><strong>Tip:</strong> for truly large files where you do not want the file in memory at all, use Pattern B (pre-signed URLs) from Section 7. The client uploads directly to S3 — the file never touches your Node.js process. This is the correct approach for video, large datasets, or any file over ~50 MB.</p>
+</div>
+
+<hr />
+
+<h2>10. Complete End-to-End Example — Profile Avatar</h2>
+
+<p>This section pulls together everything: validation, magic bytes, S3 upload, DB update, old-file cleanup, and returning a usable URL.</p>
+
+<!-- DIAGRAM 5: Complete avatar upload flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 270" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="d5b" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="d5g" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="d5r" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="d5o" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#e8710a"/></marker>
+  </defs>
+
+  <text x="410" y="18" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">Complete avatar upload — all components</text>
+
+  <!-- Layer labels -->
+  <text x="62" y="42" text-anchor="middle" font-size="8" font-weight="700" fill="#5f6368">CLIENT</text>
+  <text x="175" y="42" text-anchor="middle" font-size="8" font-weight="700" fill="#5f6368">GUARD</text>
+  <text x="295" y="42" text-anchor="middle" font-size="8" font-weight="700" fill="#5f6368">MULTER</text>
+  <text x="420" y="42" text-anchor="middle" font-size="8" font-weight="700" fill="#5f6368">PIPE (VALIDATION)</text>
+  <text x="580" y="42" text-anchor="middle" font-size="8" font-weight="700" fill="#5f6368">AVATAR SERVICE</text>
+  <text x="740" y="42" text-anchor="middle" font-size="8" font-weight="700" fill="#5f6368">STORAGE / DB</text>
+
+  <!-- Client -->
+  <rect x="10" y="55" width="103" height="55" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="61" y="76" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">Browser</text>
+  <text x="61" y="90" text-anchor="middle" font-size="8" fill="#5f6368">POST /users/avatar</text>
+  <text x="61" y="103" text-anchor="middle" font-size="8" fill="#5f6368">multipart/form-data</text>
+
+  <path d="M113,82 H133" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#d5b)"/>
+
+  <!-- JWT Guard -->
+  <rect x="133" y="55" width="83" height="55" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="174" y="75" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">JWT Guard</text>
+  <text x="174" y="89" text-anchor="middle" font-size="8" fill="#5f6368">@UseGuards</text>
+  <text x="174" y="103" text-anchor="middle" font-size="8" fill="#5f6368">verify token</text>
+
+  <path d="M216,82 H238" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#d5b)"/>
+
+  <!-- FileInterceptor / Multer -->
+  <rect x="238" y="55" width="115" height="55" rx="5" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="295" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#e8710a">FileInterceptor</text>
+  <text x="295" y="87" text-anchor="middle" font-size="8" fill="#5f6368">Multer parses body</text>
+  <text x="295" y="100" text-anchor="middle" font-size="8" fill="#5f6368">file.buffer populated</text>
+
+  <path d="M353,82 H370" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#d5b)"/>
+
+  <!-- ParseFilePipe -->
+  <rect x="370" y="45" width="100" height="75" rx="5" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="420" y="63" text-anchor="middle" font-size="9" font-weight="700" fill="#9c27b0">ParseFilePipe</text>
+  <text x="420" y="77" text-anchor="middle" font-size="8" fill="#5f6368">① MaxFileSize</text>
+  <text x="420" y="90" text-anchor="middle" font-size="8" fill="#5f6368">② FileType</text>
+  <text x="420" y="103" text-anchor="middle" font-size="8" fill="#5f6368">③ MagicBytes</text>
+  <text x="420" y="116" text-anchor="middle" font-size="8" fill="#9c27b0">all must pass</text>
+
+  <path d="M470,82 H497" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#d5b)"/>
+
+  <!-- AvatarService -->
+  <rect x="497" y="45" width="165" height="165" rx="5" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="579" y="65" text-anchor="middle" font-size="9" font-weight="700" fill="#e8710a">AvatarService</text>
+
+  <text x="509" y="83" font-size="8" fill="#5f6368">① fetch user.avatarKey from DB</text>
+  <text x="509" y="98" font-size="8" fill="#5f6368">② upload new file to S3</text>
+  <text x="509" y="113" font-size="8" fill="#188038">   → returns newKey</text>
+  <text x="509" y="128" font-size="8" fill="#5f6368">③ update DB (avatarKey=newKey)</text>
+  <text x="509" y="143" font-size="8" fill="#c62828">④ delete old S3 object</text>
+  <text x="509" y="158" font-size="8" fill="#5f6368">⑤ build &amp; return avatarUrl</text>
+
+  <path d="M662,100 H693" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#d5b)"/>
+  <path d="M662,140 H693" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#d5r)"/>
+
+  <!-- S3 -->
+  <rect x="693" y="60" width="117" height="50" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="751" y="81" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">S3 Bucket</text>
+  <text x="751" y="95" text-anchor="middle" font-size="8" fill="#188038">PutObject (new)</text>
+  <text x="751" y="108" text-anchor="middle" font-size="7" fill="#5f6368">users/42/uuid.jpg</text>
+
+  <!-- DB -->
+  <rect x="693" y="120" width="117" height="50" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="751" y="140" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">Postgres</text>
+  <text x="751" y="154" text-anchor="middle" font-size="8" fill="#188038">UPDATE users SET</text>
+  <text x="751" y="167" text-anchor="middle" font-size="7" fill="#5f6368">avatarKey = key</text>
+
+  <!-- Response back -->
+  <path d="M497,195 H10" stroke="#188038" stroke-width="1.3" stroke-dasharray="5,3" fill="none" marker-end="url(#d5g)"/>
+  <text x="250" y="215" text-anchor="middle" font-size="8" fill="#188038">{ avatarUrl: "https://prod-taskmanager-uploads.s3.eu-central-1.amazonaws.com/users/42/uuid.jpg" }</text>
+
+  <!-- Error path -->
+  <rect x="370" y="235" width="200" height="30" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1"/>
+  <text x="470" y="255" text-anchor="middle" font-size="8" fill="#c62828">Validation failure → 400 Bad Request — file never reaches service</text>
+</svg>
+</div>
+
+<h3>Controller</h3>
+<pre><code class="language-typescript">// src/users/users.controller.ts
+import {
+  Controller, Post, UseInterceptors, UploadedFile,
+  ParseFilePipe, MaxFileSizeValidator, FileTypeValidator,
+  UseGuards, HttpCode, HttpStatus,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage }   from 'multer';
+import { JwtAuthGuard }    from '../auth/guards/jwt-auth.guard';
+import { GetUser }         from '../auth/decorators/get-user.decorator';
+import { User }            from '@prisma/client';
+import { UsersService }    from './users.service';
+import { MagicBytesFileValidator } from '../common/validators/magic-bytes.validator';
+
+@Controller('users')
+@UseGuards(JwtAuthGuard)
+export class UsersController {
+  constructor(private readonly usersService: UsersService) {}
+
+  @Post('avatar')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),             // buffer needed for S3 upload
+      limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB stream-level hard limit
+    }),
+  )
+  async uploadAvatar(
+    @GetUser() user: User,
+    @UploadedFile(
+      new ParseFilePipe({
+        validators: [
+          new MaxFileSizeValidator({ maxSize: 5 * 1024 * 1024 }),
+          new FileTypeValidator({ fileType: /^image\/(jpeg|png|webp)$/ }),
+          new MagicBytesFileValidator({
+            allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+          }),
+        ],
+      }),
+    )
+    file: Express.Multer.File,
+  ) {
+    const avatarUrl = await this.usersService.updateAvatar(user.id, file);
+    return { avatarUrl };
+  }
+}</code></pre>
+
+<h3>AvatarService (inside UsersService)</h3>
+<pre><code class="language-typescript">// src/users/users.service.ts — updateAvatar (full production version)
+async updateAvatar(userId: number, file: Express.Multer.File): Promise&lt;string&gt; {
+  // ── Step 1: load the user to get their current avatarKey ────────────
+  const user = await this.prisma.user.findUniqueOrThrow({
+    where:  { id: userId },
+    select: { avatarKey: true },
+  });
+
+  // ── Step 2: upload the new file ─────────────────────────────────────
+  const newKey = await this.s3.uploadFile(
+    file.buffer,
+    userId,
+    file.mimetype,
+    file.originalname,
+  );
+  // newKey = "users/42/3f9a1b2c-0000-4000-a000-000000000000.jpg"
+
+  // ── Step 3: update the DB with the new key ──────────────────────────
+  // Do this BEFORE deleting the old object.
+  // If this throws (DB down, constraint violation, etc.), we have an orphaned
+  // S3 object — far better than losing the user's avatar entirely.
+  await this.prisma.user.update({
+    where: { id: userId },
+    data:  { avatarKey: newKey },
+  });
+
+  // ── Step 4: delete the old S3 object ────────────────────────────────
+  // Only after the DB is updated. A failure here is logged but not thrown —
+  // the user now has a valid new avatar even if the old one isn't cleaned up yet.
+  if (user.avatarKey) {
+    await this.s3.deleteFile(user.avatarKey);
+  }
+
+  // ── Step 5: return the public URL ───────────────────────────────────
+  return this.getAvatarUrl(newKey)!;
+}</code></pre>
+
+<h3>S3StorageService (full, referenced above)</h3>
+
+<p>The complete <code>S3StorageService</code> is shown in Section 6. Register <code>StorageModule</code> in <code>UsersModule</code>:</p>
+
+<pre><code class="language-typescript">// src/users/users.module.ts
+import { Module }        from '@nestjs/common';
+import { UsersController } from './users.controller';
+import { UsersService }    from './users.service';
+import { StorageModule }   from '../storage/storage.module';
+import { PrismaModule }    from '../prisma/prisma.module';
+
+@Module({
+  imports:     [StorageModule, PrismaModule],
+  controllers: [UsersController],
+  providers:   [UsersService],
+  exports:     [UsersService],
+})
+export class UsersModule {}
+</code></pre>
+
+<hr />
+
+<h2>11. Exercise</h2>
+
+<ol>
+  <li>Install the required packages: <code>@types/multer</code>, <code>@aws-sdk/client-s3</code>, <code>@aws-sdk/lib-storage</code>, <code>@aws-sdk/s3-request-presigner</code>, and <code>file-type</code>. Add <code>AWS_REGION</code>, <code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code>, and <code>S3_BUCKET_NAME</code> to your <code>.env</code> and <code>ConfigModule</code>.</li>
+
+  <li>Create <code>src/storage/s3-storage.service.ts</code> with the three methods from Section 6: <code>uploadFile()</code>, <code>deleteFile()</code>, and <code>getSignedDownloadUrl()</code>. Wrap it in a <code>StorageModule</code> and export it.</li>
+
+  <li>Add <code>avatarKey String?</code> to your Prisma <code>User</code> model and run <code>npx prisma migrate dev --name add-avatar-key</code>.</li>
+
+  <li>Create <code>src/common/validators/magic-bytes.validator.ts</code> using the <code>file-type</code> package as shown in Section 4. Write a quick unit test: create a <code>Buffer</code> containing the bytes <code>FF D8 FF E0</code> and assert it passes; create a buffer containing <code>&lt;?php</code> and assert it fails.</li>
+
+  <li>Add <code>POST /users/avatar</code> to <code>UsersController</code>. Use <code>FileInterceptor</code> with <code>memoryStorage()</code> and a 5 MB stream-level limit. Apply <code>ParseFilePipe</code> with <code>MaxFileSizeValidator</code>, <code>FileTypeValidator</code>, and your <code>MagicBytesFileValidator</code>. Test the endpoint via Swagger or Postman — send a valid JPEG and verify you get a URL back.</li>
+
+  <li>Implement <code>UsersService.updateAvatar()</code> following the four-step sequence from Section 10: load user → upload to S3 → update DB → delete old S3 object. Verify that uploading a second avatar deletes the first one from S3.</li>
+
+  <li>Implement <code>UsersService.deleteUser()</code>. It must delete the S3 avatar first, then delete the Postgres record. Write an integration test (or manually verify) that confirms no orphaned S3 objects remain after a user deletion.</li>
+
+  <li>Add the Pattern B endpoints from Section 7: <code>GET /upload-url</code> (returns a pre-signed PUT URL and key) and <code>POST /me/avatar</code> (accepts the key and saves it to the DB). Test Pattern B end-to-end: call <code>GET /upload-url</code>, use <code>curl</code> to <code>PUT</code> directly to the returned URL, then call <code>POST /me/avatar</code> with the key.</li>
+
+  <li>Add a <code>GET /users/me/avatar</code> endpoint that calls <code>getSignedDownloadUrl()</code> and returns a 1-hour pre-signed URL. Verify the URL works in a browser and expires after 1 hour.</li>
+
+  <li><em>Challenge:</em> implement the streaming upload from Section 9 for a <code>POST /users/me/video</code> endpoint with a 200 MB limit. Use <code>@aws-sdk/lib-storage</code> <code>Upload</code> with a 10 MB part size and log upload progress. Send a large test file and observe the progress logs. Confirm the upload completes successfully and the key is returned.</li>
+</ol>
+
+<hr />
+
+<h2>12. Recap</h2>
+
+<ul>
+  <li><strong>Files are not JSON.</strong> Use <code>multipart/form-data</code> and Multer. Never encode files as base64 in JSON bodies — 33% size overhead, all in RAM, kills JSON streaming, and destroys database performance if stored.</li>
+
+  <li><strong><code>FileInterceptor</code> for one file, <code>FilesInterceptor</code> for many.</strong> The <code>Express.Multer.File</code> object gives you <code>buffer</code> (memory storage) or <code>path</code> (disk storage), plus <code>originalname</code>, <code>mimetype</code>, and <code>size</code>.</li>
+
+  <li><strong><code>ParseFilePipe</code> validates before your controller runs.</strong> Always combine <code>MaxFileSizeValidator</code> (prevent oversized uploads), <code>FileTypeValidator</code> (check stated MIME), and <code>MagicBytesFileValidator</code> (check actual file content). Also set Multer's <code>limits.fileSize</code> as a stream-level first line of defence.</li>
+
+  <li><strong><code>FileTypeValidator</code> checks the stated MIME — it can be spoofed.</strong> A renamed PHP file with <code>Content-Type: image/jpeg</code> passes the MIME check. Magic bytes read the actual first bytes of the file and cannot be faked without corrupting the file. Use both for defence in depth.</li>
+
+  <li><strong>Local disk storage fails in production.</strong> Multiple instances cannot share a local filesystem. Container restarts wipe <code>/tmp</code>. Local storage is development-only.</li>
+
+  <li><strong>Use AWS S3 SDK v3 (<code>@aws-sdk/client-s3</code>).</strong> The tree-shakeable v3 API uses <code>PutObjectCommand</code>, <code>DeleteObjectCommand</code>, and <code>GetObjectCommand</code>. Pre-signed URLs use <code>getSignedUrl</code> from <code>@aws-sdk/s3-request-presigner</code>.</li>
+
+  <li><strong>Two upload patterns:</strong> Pattern A (server receives and uploads to S3) is simple and correct for small files. Pattern B (client gets a pre-signed PUT URL and uploads directly) is correct for large files — the binary never touches your server.</li>
+
+  <li><strong>Store only the S3 key in the database.</strong> The key is stable; the URL is derived from the key at runtime. This lets you change regions, CDN, or bucket names by editing one line of code, not millions of DB rows. Never store binary in the database.</li>
+
+  <li><strong>Delete S3 objects before database records.</strong> If S3 delete fails, you can retry. If the DB record is gone first and S3 delete fails, the orphan is permanent and untraceable.</li>
+
+  <li><strong>Stream large files.</strong> Memory storage loads the whole file into RAM — dangerous for anything over ~10 MB under concurrent load. Use <code>@aws-sdk/lib-storage</code> <code>Upload</code> for multipart streaming upload. For very large files, use Pattern B pre-signed URLs to bypass your server entirely.</li>
+</ul>
+
+<blockquote>
+<p><strong>Next:</strong> Advanced Lesson 10 — WebSockets &amp; Real-Time Events. REST works for request-response but breaks for push notifications, live dashboards, and collaborative features. We will build a WebSocket gateway with NestJS and Socket.IO, integrate it with guards and the existing authentication system, and implement real-time task updates that push to subscribed clients the instant a record changes in the database.</p>
+</blockquote>
+
+</body></html>

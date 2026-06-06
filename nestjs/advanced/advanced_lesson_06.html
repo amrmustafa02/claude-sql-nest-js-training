@@ -1,0 +1,1113 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Lesson 6 — Interceptors Deep Dive</title>
+<style>
+  :root {
+    --blue:#1a73e8; --ink:#202124; --muted:#5f6368;
+    --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa;
+    --green:#188038; --orange:#e8710a; --red:#c62828; --purple:#9c27b0;
+  }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+         color:var(--ink); line-height:1.65; max-width:900px;
+         margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--orange); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue);
+       border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.88em;
+         font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px;
+        overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.87em; line-height:1.55; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.93rem; }
+  th, td { border:1px solid var(--line); padding:8px 13px; text-align:left; vertical-align:top; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0;
+               padding:.5em 1.2em; background:#f8faff;
+               color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.6em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line);
+                 border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn   { border-left:4px solid var(--orange); background:#fff8f1; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip    { border-left:4px solid var(--green);  background:#f0faf4; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .rule   { border-left:4px solid var(--purple); background:#faf0ff; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .danger { border-left:4px solid var(--red);    background:#fff3f2; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .story  { border-left:4px solid var(--blue);   background:#f0f4ff; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .bad  { background:#fff3f2; border:1px solid #c62828; border-radius:8px; padding:14px; margin:.8em 0; }
+  .good { background:#f0faf4; border:1px solid #188038; border-radius:8px; padding:14px; margin:.8em 0; }
+  .bad h4  { color:#c62828; margin-top:0; }
+  .good h4 { color:#188038; margin-top:0; }
+</style></head><body>
+
+<h1>Advanced Lesson 6 — Interceptors Deep Dive</h1>
+<p><em>Module 2 · Advanced Track · ~3 hrs · Prerequisite: Advanced Lessons 1–5</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> understand exactly where interceptors fit in the NestJS request lifecycle, master the RxJS Observable pipeline that powers them, and build four production interceptors applied globally — logging, response transformation, timeout protection, and field-level serialisation. By the end every request will be logged, every response will follow a consistent shape, runaway handlers will be killed automatically, and sensitive fields will never leak.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. What Interceptors Are — and What They Are Not</h2>
+
+<p>NestJS has several mechanisms that run code around requests: middleware, guards, pipes, interceptors, and exception filters. Each has a specific position in the lifecycle and a specific job. Mixing them up leads to logic in the wrong layer.</p>
+
+<!-- DIAGRAM 1: full request lifecycle -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 115" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="arrB" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#5f6368"/></marker>
+  </defs>
+  <text x="380" y="18" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">NestJS request lifecycle — every layer in order</text>
+
+  <!-- Boxes -->
+  <rect x="8"   y="30" width="88" height="38" rx="5" fill="#f6f8fa" stroke="#9c9c9c" stroke-width="1.3"/>
+  <text x="52"  y="51" text-anchor="middle" font-size="8" font-weight="700" fill="#5f6368">Middleware</text>
+  <text x="52"  y="63" text-anchor="middle" font-size="7" fill="#9c9c9c">Express-level</text>
+
+  <rect x="106" y="30" width="88" height="38" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.3"/>
+  <text x="150" y="51" text-anchor="middle" font-size="8" font-weight="700" fill="#c62828">Guards</text>
+  <text x="150" y="63" text-anchor="middle" font-size="7" fill="#c62828">auth / RBAC</text>
+
+  <rect x="204" y="30" width="88" height="38" rx="5" fill="#fff8f1" stroke="#e8710a" stroke-width="2"/>
+  <text x="248" y="51" text-anchor="middle" font-size="8" font-weight="700" fill="#e8710a">Interceptors</text>
+  <text x="248" y="63" text-anchor="middle" font-size="7" fill="#e8710a">before + after ←</text>
+
+  <rect x="302" y="30" width="88" height="38" rx="5" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.3"/>
+  <text x="346" y="51" text-anchor="middle" font-size="8" font-weight="700" fill="#9c27b0">Pipes</text>
+  <text x="346" y="63" text-anchor="middle" font-size="7" fill="#9c27b0">transform/validate</text>
+
+  <rect x="400" y="30" width="88" height="38" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+  <text x="444" y="51" text-anchor="middle" font-size="8" font-weight="700" fill="#1a73e8">Handler</text>
+  <text x="444" y="63" text-anchor="middle" font-size="7" fill="#1a73e8">controller method</text>
+
+  <rect x="498" y="30" width="88" height="38" rx="5" fill="#fff8f1" stroke="#e8710a" stroke-width="2"/>
+  <text x="542" y="51" text-anchor="middle" font-size="8" font-weight="700" fill="#e8710a">Interceptors</text>
+  <text x="542" y="63" text-anchor="middle" font-size="7" fill="#e8710a">← wraps response</text>
+
+  <rect x="596" y="30" width="88" height="38" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.3"/>
+  <text x="640" y="51" text-anchor="middle" font-size="8" font-weight="700" fill="#c62828">Exception</text>
+  <text x="640" y="63" text-anchor="middle" font-size="7" fill="#c62828">Filters</text>
+
+  <!-- Arrows -->
+  <path d="M96,49  H104" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#arr)"/>
+  <path d="M194,49 H202" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#arr)"/>
+  <path d="M292,49 H300" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#arr)"/>
+  <path d="M390,49 H398" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#arr)"/>
+  <path d="M488,49 H496" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#arr)"/>
+  <path d="M586,49 H594" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#arr)"/>
+
+  <!-- Note -->
+  <text x="380" y="100" text-anchor="middle" font-size="9" fill="#e8710a" font-weight="700">Interceptors are the only layer that runs BOTH before AND after the handler.</text>
+</svg>
+</div>
+
+<table>
+<thead><tr><th>Layer</th><th>Runs when</th><th>Can do</th><th>Cannot do</th></tr></thead>
+<tbody>
+<tr><td><strong>Middleware</strong></td><td>Before guards</td><td>Modify req/res objects, CORS, body parsing</td><td>Access NestJS execution context, DI</td></tr>
+<tr><td><strong>Guards</strong></td><td>After middleware</td><td>Allow or deny access</td><td>Modify response shape</td></tr>
+<tr><td><strong>Interceptors</strong></td><td>Before <em>and</em> after handler</td><td>Log, transform response, add headers, timeout, cache</td><td>Block access (that's Guards)</td></tr>
+<tr><td><strong>Pipes</strong></td><td>After interceptors (pre-handler)</td><td>Validate and transform input</td><td>See the response</td></tr>
+<tr><td><strong>Exception Filters</strong></td><td>When an exception is thrown</td><td>Shape error responses</td><td>See successful responses</td></tr>
+</tbody>
+</table>
+
+<p>The unique power of interceptors: they run a piece of code, then <em>yield control to the handler</em>, then run more code on the way back. This bidirectional wrapping is what makes logging, timeouts, and response transformation possible in a single class.</p>
+
+<hr />
+
+<h2>2. The NestInterceptor Interface — Anatomy</h2>
+
+<pre><code class="language-typescript">import {
+  Injectable,
+  NestInterceptor,
+  ExecutionContext,
+  CallHandler,
+} from '@nestjs/common';
+import { Observable } from 'rxjs';
+
+@Injectable()
+export class MyInterceptor implements NestInterceptor {
+  intercept(context: ExecutionContext, next: CallHandler): Observable&lt;unknown&gt; {
+    // ── Code here runs BEFORE the handler ──────────────────────────
+    console.log('before handler');
+
+    return next
+      .handle()           // ← this calls the route handler and returns its result as an Observable
+      .pipe(
+        // ── Everything in .pipe() runs AFTER the handler ───────────
+        // The Observable emits the handler's return value
+        // You can map(), tap(), catchError(), timeout() it here
+      );
+  }
+}
+</code></pre>
+
+<h3>The three key objects explained</h3>
+
+<table>
+<thead><tr><th>Object</th><th>Type</th><th>What it gives you</th></tr></thead>
+<tbody>
+<tr>
+  <td><code>context</code></td>
+  <td><code>ExecutionContext</code></td>
+  <td>Access to the HTTP request/response (<code>context.switchToHttp().getRequest()</code>), the handler class and method name, the current route metadata.</td>
+</tr>
+<tr>
+  <td><code>next</code></td>
+  <td><code>CallHandler</code></td>
+  <td>The gateway to the route handler. Calling <code>next.handle()</code> executes the handler and all pipes. It returns an <code>Observable</code> that emits the handler's return value.</td>
+</tr>
+<tr>
+  <td><code>next.handle()</code></td>
+  <td><code>Observable&lt;T&gt;</code></td>
+  <td>An RxJS Observable stream. The handler's return value flows through this stream. You attach RxJS operators to transform, log, timeout, or handle errors.</td>
+</tr>
+</tbody>
+</table>
+
+<div class="warn">
+<p>⚠️ <strong>You must call <code>next.handle()</code></strong> and return its result (or a derived Observable). If you forget to call it, the handler never executes and the request hangs forever. Unlike middleware where you call <code>next()</code> as a side effect, here the call is the return value.</p>
+</div>
+
+<hr />
+
+<h2>3. The RxJS Pipeline — Why Interceptors Use Observables</h2>
+
+<p>NestJS interceptors use RxJS Observables rather than simple async/await for a specific reason: Observables are lazy and cancellable. The timeout operator can cancel a hanging request mid-stream. The catchError operator can intercept errors and return alternative Observables. None of this is possible with plain Promises.</p>
+
+<p>You only need four RxJS operators to build every production interceptor:</p>
+
+<table>
+<thead><tr><th>Operator</th><th>What it does</th><th>Use in interceptors</th></tr></thead>
+<tbody>
+<tr>
+  <td><code>tap(fn)</code></td>
+  <td>Side effect — runs <code>fn</code> for each emitted value, passes value through unchanged</td>
+  <td>Logging: observe the response without modifying it</td>
+</tr>
+<tr>
+  <td><code>map(fn)</code></td>
+  <td>Transforms the emitted value: <code>value → fn(value)</code></td>
+  <td>Response transformation: wrap data in an envelope</td>
+</tr>
+<tr>
+  <td><code>timeout(ms)</code></td>
+  <td>Throws <code>TimeoutError</code> if no value emits within <code>ms</code> milliseconds</td>
+  <td>Kill requests that take too long</td>
+</tr>
+<tr>
+  <td><code>catchError(fn)</code></td>
+  <td>Catches errors in the stream, returns a new Observable</td>
+  <td>Convert <code>TimeoutError</code> into a proper HTTP exception</td>
+</tr>
+</tbody>
+</table>
+
+<!-- DIAGRAM 2: Observable stream through interceptor -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a2r" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c62828"/></marker>
+  </defs>
+  <text x="380" y="18" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">Observable stream through the interceptor pipeline</text>
+
+  <!-- Phases -->
+  <!-- Before handler -->
+  <rect x="10" y="35" width="130" height="55" rx="6" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="75" y="57" text-anchor="middle" font-size="9" font-weight="700" fill="#e8710a">Before handler</text>
+  <text x="75" y="72" text-anchor="middle" font-size="8" fill="#5f6368">Synchronous code</text>
+  <text x="75" y="84" text-anchor="middle" font-size="8" fill="#5f6368">startTime = Date.now()</text>
+
+  <path d="M140,62 H175" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+  <text x="157" y="56" text-anchor="middle" font-size="7" fill="#1a73e8">next.handle()</text>
+
+  <!-- Handler -->
+  <rect x="175" y="35" width="120" height="55" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="235" y="57" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">Route Handler</text>
+  <text x="235" y="72" text-anchor="middle" font-size="8" fill="#5f6368">service call</text>
+  <text x="235" y="84" text-anchor="middle" font-size="8" fill="#5f6368">DB query, logic</text>
+
+  <path d="M295,62 H330" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+  <text x="312" y="56" text-anchor="middle" font-size="7" fill="#1a73e8">emits value</text>
+
+  <!-- tap -->
+  <rect x="330" y="35" width="95" height="55" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="377" y="57" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">tap()</text>
+  <text x="377" y="72" text-anchor="middle" font-size="8" fill="#5f6368">log duration</text>
+  <text x="377" y="84" text-anchor="middle" font-size="8" fill="#5f6368">value unchanged</text>
+
+  <path d="M425,62 H460" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+
+  <!-- map -->
+  <rect x="460" y="35" width="95" height="55" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="507" y="57" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">map()</text>
+  <text x="507" y="72" text-anchor="middle" font-size="8" fill="#5f6368">wrap in envelope</text>
+  <text x="507" y="84" text-anchor="middle" font-size="8" fill="#5f6368">value transformed</text>
+
+  <path d="M555,62 H590" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+
+  <!-- Response -->
+  <rect x="590" y="35" width="155" height="55" rx="6" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="667" y="57" text-anchor="middle" font-size="9" font-weight="700" fill="#9c27b0">HTTP Response</text>
+  <text x="667" y="72" text-anchor="middle" font-size="8" fill="#5f6368">{ data: ..., meta: ... }</text>
+  <text x="667" y="84" text-anchor="middle" font-size="8" fill="#5f6368">200 OK</text>
+
+  <!-- Error path -->
+  <text x="380" y="118" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">Error path — timeout or handler throws:</text>
+  <rect x="175" y="130" width="120" height="45" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="235" y="152" text-anchor="middle" font-size="8" fill="#c62828">TimeoutError thrown</text>
+  <text x="235" y="165" text-anchor="middle" font-size="8" fill="#c62828">after 30s</text>
+
+  <path d="M295,152 H350" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#a2r)"/>
+
+  <rect x="350" y="130" width="120" height="45" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="410" y="152" text-anchor="middle" font-size="8" fill="#c62828">catchError()</text>
+  <text x="410" y="165" text-anchor="middle" font-size="8" fill="#c62828">→ RequestTimeoutException</text>
+
+  <path d="M470,152 H525" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#a2r)"/>
+
+  <rect x="525" y="130" width="120" height="45" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="585" y="152" text-anchor="middle" font-size="8" fill="#c62828">Exception Filter</text>
+  <text x="585" y="165" text-anchor="middle" font-size="8" fill="#c62828">→ 408 Timeout</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>4. Interceptor 1 — The Logging Interceptor</h2>
+
+<p>The most universally useful interceptor. Every HTTP request logs its method, URL, response status, and duration. Without this, debugging production issues requires guessing — you have no record of what requests were made, which were slow, or which returned errors.</p>
+
+<div class="story">
+<p>🗣️ <strong>Real-world war story:</strong> A team spent four hours debugging a production slowdown before realising there was no request logging at all. They could see CPU spikes in their metrics but couldn't correlate them with specific endpoints. After adding a logging interceptor, the very next incident was resolved in 8 minutes — the logs immediately pointed to <code>GET /reports/export</code> taking 45 seconds due to a missing index.</p>
+</div>
+
+<pre><code class="language-typescript">// src/common/interceptors/logging.interceptor.ts
+import {
+  Injectable, NestInterceptor, ExecutionContext, CallHandler, Logger,
+} from '@nestjs/common';
+import { Observable } from 'rxjs';
+import { tap } from 'rxjs/operators';
+import { type Request, type Response } from 'express';
+
+@Injectable()
+export class LoggingInterceptor implements NestInterceptor {
+  private readonly logger = new Logger(LoggingInterceptor.name);
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable&lt;unknown&gt; {
+    const http    = context.switchToHttp();
+    const request = http.getRequest&lt;Request&gt;();
+    const { method, url, ip } = request;
+    const userAgent = request.get('User-Agent') ?? '';
+    const startTime = Date.now();
+
+    // Log the incoming request immediately
+    this.logger.log(`→ ${method} ${url}  [${ip}]`);
+
+    return next.handle().pipe(
+      tap({
+        // tap.next: runs when handler completes successfully
+        next: () =&gt; {
+          const response   = http.getResponse&lt;Response&gt;();
+          const statusCode = response.statusCode;
+          const duration   = Date.now() - startTime;
+
+          this.logger.log(
+            `← ${method} ${url}  ${statusCode}  ${duration}ms  [${userAgent}]`,
+          );
+
+          // Warn on slow requests — easily configurable threshold
+          if (duration &gt; 1000) {
+            this.logger.warn(`SLOW REQUEST: ${method} ${url}  ${duration}ms`);
+          }
+        },
+
+        // tap.error: runs when handler throws — still logs before the exception filter handles it
+        error: (err: unknown) =&gt; {
+          const duration = Date.now() - startTime;
+          const status   = (err as { status?: number }).status ?? 500;
+          this.logger.error(
+            `← ${method} ${url}  ${status}  ${duration}ms  ERROR: ${String(err)}`,
+          );
+        },
+      }),
+    );
+  }
+}
+</code></pre>
+
+<h3>What the logs look like</h3>
+<pre><code class="language-text">[LoggingInterceptor] → GET /v2/tasks  [::1]
+[LoggingInterceptor] ← GET /v2/tasks  200  23ms  [Mozilla/5.0 ...]
+
+[LoggingInterceptor] → POST /v2/tasks  [::1]
+[LoggingInterceptor] ← POST /v2/tasks  201  45ms  [PostmanRuntime/7.33]
+
+[LoggingInterceptor] → GET /v2/reports/export  [::1]
+[LoggingInterceptor] SLOW REQUEST: GET /v2/reports/export  1847ms
+[LoggingInterceptor] ← GET /v2/reports/export  200  1847ms  [...]
+
+[LoggingInterceptor] → GET /v2/tasks/99999  [::1]
+[LoggingInterceptor] ← GET /v2/tasks/99999  404  8ms  ERROR: NotFoundException: Task #99999 not found
+</code></pre>
+
+<hr />
+
+<h2>5. Interceptor 2 — The Transform Interceptor</h2>
+
+<p>Inconsistent response shapes are one of the most annoying API problems for frontend developers. Some endpoints return the resource directly, some wrap it in <code>{ data: ... }</code>, some add metadata, some don't. The Transform Interceptor enforces a consistent envelope on every successful response in the entire application — one place, one shape, forever.</p>
+
+<h3>Decide on your standard response envelope first</h3>
+<pre><code class="language-typescript">// Two common envelope shapes:
+
+// Option A: simple data wrapper
+{
+  "data": { /* your resource or array */ },
+  "statusCode": 200,
+  "timestamp": "2024-03-15T10:00:00.000Z"
+}
+
+// Option B: preserve pagination meta separately (recommended for list endpoints)
+// PaginatedResponseDto already has { data, meta } — don't double-wrap it
+// For single resources, use Option A
+</code></pre>
+
+<pre><code class="language-typescript">// src/common/interceptors/transform.interceptor.ts
+import {
+  Injectable, NestInterceptor, ExecutionContext, CallHandler,
+} from '@nestjs/common';
+import { Observable } from 'rxjs';
+import { map } from 'rxjs/operators';
+import { type Response } from 'express';
+
+export interface ApiResponse&lt;T&gt; {
+  data:       T;
+  statusCode: number;
+  timestamp:  string;
+  path:       string;
+}
+
+@Injectable()
+export class TransformInterceptor&lt;T&gt; implements NestInterceptor&lt;T, ApiResponse&lt;T&gt;&gt; {
+  intercept(
+    context: ExecutionContext,
+    next: CallHandler,
+  ): Observable&lt;ApiResponse&lt;T&gt;&gt; {
+    const http     = context.switchToHttp();
+    const response = http.getResponse&lt;Response&gt;();
+    const request  = http.getRequest&lt;{ url: string }&gt;();
+
+    return next.handle().pipe(
+      map((data: T) =&gt; {
+        // ── Don't double-wrap paginated responses ─────────────────
+        // PaginatedResponseDto already has { data, meta } shape —
+        // wrapping it again creates { data: { data: [], meta: {} } }
+        // Check if it's already enveloped:
+        if (data !== null &amp;&amp; typeof data === 'object' &amp;&amp; 'data' in data &amp;&amp; 'meta' in data) {
+          return data as unknown as ApiResponse&lt;T&gt;;  // pass through as-is
+        }
+
+        return {
+          data,
+          statusCode: response.statusCode,
+          timestamp:  new Date().toISOString(),
+          path:       request.url,
+        };
+      }),
+    );
+  }
+}
+</code></pre>
+
+<h3>What this does to every response</h3>
+
+<div class="bad">
+<h4>Before — inconsistent shapes across endpoints</h4>
+<pre><code class="language-json">// GET /tasks/1         → returns the resource directly
+{ "id": 1, "title": "Buy milk", "status": "open" }
+
+// POST /tasks          → returns a different wrapper
+{ "task": { "id": 2, "title": "..." }, "success": true }
+
+// GET /users           → returns yet another shape
+[{ "id": 1, "name": "..." }]
+</code></pre>
+</div>
+
+<div class="good">
+<h4>After — every non-paginated endpoint looks the same</h4>
+<pre><code class="language-json">// GET /tasks/1
+{
+  "data": { "id": 1, "title": "Buy milk", "status": "open" },
+  "statusCode": 200,
+  "timestamp": "2024-03-15T10:00:00.000Z",
+  "path": "/v2/tasks/1"
+}
+
+// POST /tasks
+{
+  "data": { "id": 2, "title": "Call dentist", "status": "open" },
+  "statusCode": 201,
+  "timestamp": "2024-03-15T10:01:00.000Z",
+  "path": "/v2/tasks"
+}
+
+// GET /tasks (paginated — passes through as-is, already has { data, meta })
+{
+  "data": [...],
+  "meta": { "total": 87, "page": 1, ... }
+}
+</code></pre>
+</div>
+
+<hr />
+
+<h2>6. Interceptor 3 — The Timeout Interceptor</h2>
+
+<p>Without timeouts, a single slow database query or third-party API call can hold a request open indefinitely. Node.js is single-threaded — a request that never resolves doesn't block other requests, but it does consume a connection slot, memory, and a database connection from the pool. If 50 requests hang simultaneously, your connection pool is exhausted and every new request queues. This is how a single slow query cascades into a full service outage.</p>
+
+<pre><code class="language-typescript">// src/common/interceptors/timeout.interceptor.ts
+import {
+  Injectable, NestInterceptor, ExecutionContext, CallHandler,
+  RequestTimeoutException,
+} from '@nestjs/common';
+import { Observable, TimeoutError } from 'rxjs';
+import { timeout, catchError } from 'rxjs/operators';
+
+@Injectable()
+export class TimeoutInterceptor implements NestInterceptor {
+  constructor(private readonly timeoutMs: number = 30_000) {}
+  //                                                ↑ 30 seconds default
+  //          Constructor injection lets you configure per-use:
+  //          new TimeoutInterceptor(5000)  ← 5s for a specific endpoint
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable&lt;unknown&gt; {
+    return next.handle().pipe(
+      timeout(this.timeoutMs),
+      catchError((err: unknown) =&gt; {
+        if (err instanceof TimeoutError) {
+          // Convert the RxJS TimeoutError into a proper NestJS HTTP exception
+          // The exception filter catches this and returns 408 Request Timeout
+          throw new RequestTimeoutException(
+            `Request timed out after ${this.timeoutMs}ms`,
+          );
+        }
+        // Re-throw all other errors — don't swallow them
+        throw err;
+      }),
+    );
+  }
+}
+</code></pre>
+
+<!-- DIAGRAM 3: timeout flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 175" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a3t" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a3r" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="a3g" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="18" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">Timeout interceptor — two possible paths</text>
+
+  <!-- Request -->
+  <rect x="10" y="38" width="90" height="38" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+  <text x="55" y="62" text-anchor="middle" font-size="9" fill="#1a73e8">Request arrives</text>
+
+  <path d="M100,57 H140" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a3t)"/>
+
+  <!-- Timeout starts -->
+  <rect x="140" y="38" width="120" height="38" rx="5" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="200" y="56" text-anchor="middle" font-size="9" font-weight="700" fill="#e8710a">timeout(30_000)</text>
+  <text x="200" y="70" text-anchor="middle" font-size="8" fill="#5f6368">timer starts</text>
+
+  <!-- FAST path -->
+  <path d="M260,48 H310" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#a3g)"/>
+  <text x="285" y="43" text-anchor="middle" font-size="8" fill="#188038">fast &lt; 30s</text>
+
+  <rect x="310" y="35" width="120" height="44" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="370" y="55" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">Handler returns</text>
+  <text x="370" y="69" text-anchor="middle" font-size="8" fill="#5f6368">timer cancelled</text>
+
+  <path d="M430,57 H480" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#a3g)"/>
+
+  <rect x="480" y="38" width="110" height="38" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="535" y="62" text-anchor="middle" font-size="9" fill="#188038">200 OK response</text>
+
+  <!-- SLOW path -->
+  <path d="M260,67 H310" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#a3r)"/>
+  <text x="285" y="88" text-anchor="middle" font-size="8" fill="#c62828">slow &gt; 30s</text>
+
+  <rect x="310" y="100" width="120" height="44" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="370" y="120" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">TimeoutError thrown</text>
+  <text x="370" y="134" text-anchor="middle" font-size="8" fill="#c62828">handler cancelled</text>
+
+  <path d="M430,122 H480" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#a3r)"/>
+
+  <rect x="480" y="103" width="110" height="44" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="535" y="122" text-anchor="middle" font-size="9" fill="#c62828">catchError()</text>
+  <text x="535" y="136" text-anchor="middle" font-size="8" fill="#c62828">→ 408 Timeout</text>
+
+  <text x="380" y="165" text-anchor="middle" font-size="9" fill="#5f6368">Without timeout: slow handlers hold connections forever → connection pool exhaustion → full outage</text>
+</svg>
+</div>
+
+<h3>Per-route timeouts with a custom decorator</h3>
+<pre><code class="language-typescript">// src/common/decorators/timeout.decorator.ts
+import { SetMetadata } from '@nestjs/common';
+export const REQUEST_TIMEOUT_KEY = 'request_timeout';
+export const Timeout = (ms: number) =&gt; SetMetadata(REQUEST_TIMEOUT_KEY, ms);
+
+// src/common/interceptors/timeout.interceptor.ts — read per-route metadata
+@Injectable()
+export class TimeoutInterceptor implements NestInterceptor {
+  constructor(private readonly reflector: Reflector) {}
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable&lt;unknown&gt; {
+    // Check if this route has a custom timeout, fall back to 30s default
+    const timeoutMs =
+      this.reflector.get&lt;number&gt;(REQUEST_TIMEOUT_KEY, context.getHandler()) ?? 30_000;
+
+    return next.handle().pipe(
+      timeout(timeoutMs),
+      catchError((err: unknown) =&gt; {
+        if (err instanceof TimeoutError) {
+          throw new RequestTimeoutException(`Timed out after ${timeoutMs}ms`);
+        }
+        throw err;
+      }),
+    );
+  }
+}
+
+// Usage in a controller — override the global timeout for specific endpoints:
+@Get('export')
+@Timeout(120_000)   // ← this endpoint is allowed 2 minutes (report generation)
+async exportReport() { /* ... */ }
+
+@Post('login')
+@Timeout(5_000)     // ← login must respond within 5s or something is very wrong
+async login() { /* ... */ }
+</code></pre>
+
+<hr />
+
+<h2>7. Interceptor 4 — The Serialisation Interceptor</h2>
+
+<p>One of the most dangerous API bugs: accidentally leaking sensitive fields. A user's <code>passwordHash</code>, an internal <code>stripeCustomerId</code>, a <code>creditScore</code> — if you return the raw database entity, these fields appear in the JSON response unless you explicitly remove them. The Serialisation Interceptor uses <code>class-transformer</code> to exclude fields marked with <code>@Exclude()</code>, automatically, on every response, everywhere.</p>
+
+<h3>Define which fields to exclude on your entity/DTO</h3>
+<pre><code class="language-typescript">// src/modules/users/entities/user.entity.ts
+import { Exclude, Expose } from 'class-transformer';
+
+export class UserEntity {
+  id:       number;
+  email:    string;
+  name:     string;
+  role:     string;
+  createdAt: Date;
+
+  @Exclude()                     // ← NEVER included in any response
+  passwordHash: string;
+
+  @Exclude()
+  refreshTokenHash: string;
+
+  @Exclude()
+  stripeCustomerId: string;
+
+  constructor(partial: Partial&lt;UserEntity&gt;) {
+    Object.assign(this, partial);
+  }
+}
+</code></pre>
+
+<pre><code class="language-typescript">// Usage in controller — return a UserEntity instance, not a plain object
+@Get('me')
+async getProfile(@GetUser() user: User): Promise&lt;UserEntity&gt; {
+  const fullUser = await this.usersService.findOne(user.id);
+  // Wrap in UserEntity so class-transformer knows the type
+  return new UserEntity(fullUser);
+  // passwordHash, refreshTokenHash, stripeCustomerId are EXCLUDED automatically
+}
+</code></pre>
+
+<h3>Using NestJS's built-in ClassSerializerInterceptor</h3>
+<pre><code class="language-typescript">// NestJS ships a ClassSerializerInterceptor — use it instead of writing your own
+// It calls plainToInstance() on the response, which applies @Exclude() / @Expose()
+import { ClassSerializerInterceptor } from '@nestjs/common';
+
+// Applied globally in main.ts — every response goes through class-transformer:
+app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
+</code></pre>
+
+<h3>Fine-grained control with @Expose()</h3>
+<pre><code class="language-typescript">// When you want to EXCLUDE everything by default and only EXPOSE specific fields:
+import { Exclude, Expose, Transform } from 'class-transformer';
+
+@Exclude()   // ← exclude ALL fields by default for this class
+export class TaskResponseDto {
+  @Expose()                          // explicitly expose these fields
+  id: number;
+
+  @Expose()
+  title: string;
+
+  @Expose()
+  status: TaskStatus;
+
+  @Expose()
+  @Transform(({ value }: { value: Date }) =&gt; value.toISOString())
+  createdAt: Date;                   // transform Date → ISO string on serialisation
+
+  // internalScore, userId, deletedAt — never exposed (Exclude is the default)
+  internalScore: number;
+  userId: number;
+  deletedAt: Date | null;
+
+  constructor(partial: Partial&lt;TaskResponseDto&gt;) {
+    Object.assign(this, partial);
+  }
+}
+</code></pre>
+
+<h3>@SerializeOptions — per-endpoint serialisation strategy</h3>
+<pre><code class="language-typescript">import { SerializeOptions } from '@nestjs/common';
+
+@Controller('tasks')
+export class TasksController {
+  // Default strategy: show exposed fields
+  @Get()
+  findAll() { /* ... */ }
+
+  // Admin endpoint: show ALL fields including internal ones
+  @Get('admin')
+  @SerializeOptions({ excludeExtraneousValues: false })  // ← disable exclusions
+  findAllAdmin() { /* ... */ }
+}
+</code></pre>
+
+<!-- DIAGRAM 4: serialisation flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 160" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a4s" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a4r" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c62828"/></marker>
+  </defs>
+  <text x="380" y="18" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">ClassSerializerInterceptor — sensitive fields never reach the client</text>
+
+  <!-- DB entity -->
+  <rect x="10" y="35" width="155" height="105" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="87" y="55" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">DB Entity (raw)</text>
+  <text x="25" y="73"  font-size="8" font-family="monospace" fill="#202124">id: 1</text>
+  <text x="25" y="87"  font-size="8" font-family="monospace" fill="#202124">email: "amr@..."</text>
+  <text x="25" y="101" font-size="8" font-family="monospace" fill="#c62828">passwordHash: "$2b$..."</text>
+  <text x="25" y="115" font-size="8" font-family="monospace" fill="#c62828">stripeId: "cus_..."</text>
+  <text x="25" y="129" font-size="8" font-family="monospace" fill="#c62828">refreshToken: "..."</text>
+
+  <path d="M165,87 H215" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a4s)"/>
+  <text x="190" y="80" text-anchor="middle" font-size="7" fill="#1a73e8">new UserEntity()</text>
+  <text x="190" y="96" text-anchor="middle" font-size="7" fill="#1a73e8">+ interceptor</text>
+
+  <!-- Interceptor processing -->
+  <rect x="215" y="55" width="150" height="65" rx="6" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="290" y="75" text-anchor="middle" font-size="9" font-weight="700" fill="#e8710a">ClassSerializer</text>
+  <text x="290" y="89" text-anchor="middle" font-size="9" fill="#e8710a">Interceptor</text>
+  <text x="290" y="106" text-anchor="middle" font-size="8" fill="#5f6368">instanceToPlain()</text>
+  <text x="290" y="118" text-anchor="middle" font-size="8" fill="#5f6368">@Exclude() fields removed</text>
+
+  <path d="M365,87 H415" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a4s)"/>
+
+  <!-- Safe response -->
+  <rect x="415" y="35" width="155" height="90" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="492" y="55" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">JSON Response (safe)</text>
+  <text x="430" y="73"  font-size="8" font-family="monospace" fill="#202124">id: 1</text>
+  <text x="430" y="87"  font-size="8" font-family="monospace" fill="#202124">email: "amr@..."</text>
+  <text x="430" y="101" font-size="8" font-family="monospace" fill="#5f6368">// passwordHash gone</text>
+  <text x="430" y="115" font-size="8" font-family="monospace" fill="#5f6368">// stripeId gone</text>
+
+  <!-- Blocked fields -->
+  <rect x="595" y="60" width="155" height="65" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.3" stroke-dasharray="4,3"/>
+  <text x="672" y="80" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">Blocked fields</text>
+  <text x="672" y="96"  font-size="8" font-family="monospace" fill="#c62828">passwordHash ✗</text>
+  <text x="672" y="110" font-size="8" font-family="monospace" fill="#c62828">stripeCustomerId ✗</text>
+  <path d="M415,87 L595,87" stroke="#c62828" stroke-width="1" stroke-dasharray="3,3" fill="none" marker-end="url(#a4r)"/>
+  <text x="505" y="148" text-anchor="middle" font-size="9" fill="#c62828">never sent to client</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>8. Applying Interceptors — Three Scopes</h2>
+
+<p>Interceptors can be applied at three levels of granularity. Choose the narrowest scope that meets your need — don't apply a noisy interceptor globally when only one controller needs it.</p>
+
+<table>
+<thead><tr><th>Scope</th><th>Decorator / config</th><th>When to use</th></tr></thead>
+<tbody>
+<tr>
+  <td><strong>Global</strong></td>
+  <td><code>app.useGlobalInterceptors()</code> in main.ts</td>
+  <td>Logging, transform, timeout, serialisation — things every single request needs</td>
+</tr>
+<tr>
+  <td><strong>Controller</strong></td>
+  <td><code>@UseInterceptors(MyInterceptor)</code> on the class</td>
+  <td>A response shape only relevant to one module (e.g., a cache interceptor on tasks only)</td>
+</tr>
+<tr>
+  <td><strong>Method</strong></td>
+  <td><code>@UseInterceptors(MyInterceptor)</code> on the method</td>
+  <td>Very specific logic — a file-download interceptor on a single export endpoint</td>
+</tr>
+</tbody>
+</table>
+
+<h3>Registering all four interceptors globally in main.ts</h3>
+<pre><code class="language-typescript">// src/main.ts — the canonical global interceptor registration
+import { NestFactory, Reflector } from '@nestjs/core';
+import { ClassSerializerInterceptor, ValidationPipe } from '@nestjs/common';
+
+import { LoggingInterceptor }   from './common/interceptors/logging.interceptor';
+import { TransformInterceptor } from './common/interceptors/transform.interceptor';
+import { TimeoutInterceptor }   from './common/interceptors/timeout.interceptor';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+
+  // ── Validation ─────────────────────────────────────────────────
+  app.useGlobalPipes(new ValidationPipe({
+    transform: true,
+    whitelist: true,
+    forbidNonWhitelisted: true,
+    transformOptions: { enableImplicitConversion: true },
+  }));
+
+  // ── Interceptors (order matters — they wrap like an onion) ─────
+  // Registration order = outermost first
+  // A request passes through them left-to-right before the handler
+  // and right-to-left after the handler
+
+  app.useGlobalInterceptors(
+    new LoggingInterceptor(),     // 1st — outermost: logs exact duration including all others
+    new TimeoutInterceptor(app.get(Reflector)),  // 2nd — kills requests if too slow
+    new TransformInterceptor(),   // 3rd — wraps response in envelope
+    new ClassSerializerInterceptor(app.get(Reflector)),  // 4th — innermost: strips @Exclude() fields
+  );
+
+  await app.listen(3000);
+}
+bootstrap();
+</code></pre>
+
+<!-- DIAGRAM 5: interceptor onion order -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a5o" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a5b" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#5f6368"/></marker>
+  </defs>
+  <text x="380" y="18" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">Interceptor onion — registration order = outermost layer</text>
+
+  <!-- Onion rings (outermost = first registered) -->
+  <ellipse cx="380" cy="110" rx="350" ry="78" fill="#fff8f0" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="50"  y="114" font-size="9" font-weight="700" fill="#e8710a">LoggingInterceptor (1st)</text>
+
+  <ellipse cx="380" cy="110" rx="280" ry="62" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="120" y="114" font-size="9" font-weight="700" fill="#c62828">TimeoutInterceptor (2nd)</text>
+
+  <ellipse cx="380" cy="110" rx="210" ry="46" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="185" y="114" font-size="9" font-weight="700" fill="#188038">TransformInterceptor (3rd)</text>
+
+  <ellipse cx="380" cy="110" rx="130" ry="30" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="310" y="114" font-size="9" font-weight="700" fill="#1a73e8">ClassSerializer (4th)</text>
+
+  <!-- Core -->
+  <ellipse cx="380" cy="110" rx="55" ry="16" fill="#faf0ff" stroke="#9c27b0" stroke-width="2"/>
+  <text x="380" y="115" text-anchor="middle" font-size="8" font-weight="700" fill="#9c27b0">Handler</text>
+
+  <!-- Request direction label -->
+  <text x="380" y="185" text-anchor="middle" font-size="9" fill="#5f6368">Request flows inward → handler → response flows outward through each layer</text>
+</svg>
+</div>
+
+<h3>Why order matters</h3>
+
+<p>The first registered interceptor is the outermost wrapper. On a request:</p>
+<ol>
+  <li><code>LoggingInterceptor</code> records start time, passes control inward</li>
+  <li><code>TimeoutInterceptor</code> starts the timer, passes control inward</li>
+  <li><code>TransformInterceptor</code> passes control inward (no pre-handler logic)</li>
+  <li><code>ClassSerializerInterceptor</code> passes control inward (no pre-handler logic)</li>
+  <li>Handler executes</li>
+  <li><code>ClassSerializerInterceptor</code> strips <code>@Exclude()</code> fields</li>
+  <li><code>TransformInterceptor</code> wraps in <code>{ data, statusCode, timestamp }</code></li>
+  <li><code>TimeoutInterceptor</code> cancels its timer (success path)</li>
+  <li><code>LoggingInterceptor</code> logs the final status and duration (includes time for all inner layers)</li>
+</ol>
+
+<hr />
+
+<h2>9. Registering Via the Module System (Alternative to main.ts)</h2>
+
+<p>When you need DI in an interceptor (like injecting a <code>CacheService</code> or a <code>Reflector</code>), register it as a module-level provider using the <code>APP_INTERCEPTOR</code> token. This gives the interceptor access to the full DI container.</p>
+
+<pre><code class="language-typescript">// src/app.module.ts — alternative to app.useGlobalInterceptors()
+import { Module }             from '@nestjs/common';
+import { APP_INTERCEPTOR }    from '@nestjs/core';
+import { LoggingInterceptor }   from './common/interceptors/logging.interceptor';
+import { TransformInterceptor } from './common/interceptors/transform.interceptor';
+import { TimeoutInterceptor }   from './common/interceptors/timeout.interceptor';
+
+@Module({
+  providers: [
+    { provide: APP_INTERCEPTOR, useClass: LoggingInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: TimeoutInterceptor },   // Reflector injected automatically
+    { provide: APP_INTERCEPTOR, useClass: TransformInterceptor },
+  ],
+})
+export class AppModule {}
+</code></pre>
+
+<div class="tip">
+<p>💡 <strong>Use <code>APP_INTERCEPTOR</code> when the interceptor needs NestJS services injected.</strong> Use <code>app.useGlobalInterceptors(new XInterceptor())</code> when the interceptor has no dependencies. The key difference: <code>APP_INTERCEPTOR</code> providers are within the DI context, so <code>@Inject()</code> works. Interceptors created with <code>new</code> in <code>main.ts</code> are outside the DI context — you must pass dependencies manually as constructor arguments.</p>
+</div>
+
+<hr />
+
+<h2>10. A Real-World Caching Interceptor</h2>
+
+<p>Beyond the four core interceptors, caching is a compelling use case. An HTTP caching interceptor can short-circuit the handler entirely — if a cached response exists, it returns it without ever calling the service or hitting the database.</p>
+
+<pre><code class="language-typescript">// src/common/interceptors/http-cache.interceptor.ts
+// A lightweight example — Lesson 10 covers full Redis caching
+import {
+  Injectable, NestInterceptor, ExecutionContext, CallHandler,
+} from '@nestjs/common';
+import { Observable, of } from 'rxjs';
+import { tap } from 'rxjs/operators';
+import { Reflector } from '@nestjs/core';
+import { CACHE_KEY_METADATA } from '@nestjs/cache-manager';
+
+@Injectable()
+export class HttpCacheInterceptor implements NestInterceptor {
+  private cache = new Map&lt;string, unknown&gt;();   // in-memory demo (use Redis in production)
+
+  constructor(private readonly reflector: Reflector) {}
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable&lt;unknown&gt; {
+    const request = context.switchToHttp().getRequest&lt;{ method: string; url: string }&gt;();
+
+    // Only cache GET requests
+    if (request.method !== 'GET') return next.handle();
+
+    const cacheKey = request.url;
+    const cached   = this.cache.get(cacheKey);
+
+    if (cached !== undefined) {
+      // ← return cached value WITHOUT calling the handler
+      return of(cached);
+    }
+
+    return next.handle().pipe(
+      tap((response: unknown) =&gt; {
+        this.cache.set(cacheKey, response);
+        // In production: set TTL, invalidate on writes, use Redis
+      }),
+    );
+  }
+}
+</code></pre>
+
+<p>This shows the interceptor's superpower: <code>return of(cached)</code> returns an Observable that immediately emits the cached value and completes — the handler is <em>never called</em>. No service invocation, no database query, no business logic executed.</p>
+
+<hr />
+
+<h2>11. Excluding Specific Routes from Global Interceptors</h2>
+
+<p>Sometimes a global interceptor should not run on a specific endpoint. For example: the <code>TransformInterceptor</code> wraps responses in <code>{ data, ... }</code>, but a file download endpoint should return a raw binary stream with no wrapper.</p>
+
+<pre><code class="language-typescript">// src/common/decorators/skip-transform.decorator.ts
+import { SetMetadata } from '@nestjs/common';
+export const SKIP_TRANSFORM_KEY = 'skipTransform';
+export const SkipTransform = () =&gt; SetMetadata(SKIP_TRANSFORM_KEY, true);
+
+// src/common/interceptors/transform.interceptor.ts — check for the skip flag
+@Injectable()
+export class TransformInterceptor&lt;T&gt; implements NestInterceptor&lt;T, ApiResponse&lt;T&gt;&gt; {
+  constructor(private readonly reflector: Reflector) {}
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable&lt;unknown&gt; {
+    // Check if this route has opted out
+    const skip = this.reflector.getAllAndOverride&lt;boolean&gt;(SKIP_TRANSFORM_KEY, [
+      context.getHandler(),    // method-level metadata
+      context.getClass(),      // class-level metadata
+    ]);
+
+    if (skip) return next.handle();   // pass through untouched
+
+    // ... rest of transform logic
+  }
+}
+
+// Usage:
+@Get('export')
+@SkipTransform()    // ← this endpoint bypasses the transform interceptor
+async exportCsv(@Res() res: Response) {
+  res.setHeader('Content-Type', 'text/csv');
+  res.send(await this.tasksService.exportCsv());
+}
+</code></pre>
+
+<hr />
+
+<h2>12. Testing Interceptors</h2>
+
+<pre><code class="language-typescript">// src/common/interceptors/transform.interceptor.spec.ts
+import { TransformInterceptor } from './transform.interceptor';
+import { ExecutionContext, CallHandler } from '@nestjs/common';
+import { of } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
+
+describe('TransformInterceptor', () => {
+  let interceptor: TransformInterceptor&lt;unknown&gt;;
+
+  // Build minimal mocks for ExecutionContext and CallHandler
+  const mockContext = {
+    switchToHttp: () =&gt; ({
+      getResponse: () =&gt; ({ statusCode: 200 }),
+      getRequest:  () =&gt; ({ url: '/v2/tasks/1' }),
+    }),
+  } as unknown as ExecutionContext;
+
+  const mockHandler = (returnValue: unknown): CallHandler =&gt; ({
+    handle: () =&gt; of(returnValue),
+  });
+
+  beforeEach(() =&gt; {
+    interceptor = new TransformInterceptor();
+  });
+
+  it('wraps plain objects in the data envelope', async () =&gt; {
+    const handler = mockHandler({ id: 1, title: 'Buy milk' });
+    const result$ = interceptor.intercept(mockContext, handler);
+    const result  = await firstValueFrom(result$);
+
+    expect(result).toMatchObject({
+      data:       { id: 1, title: 'Buy milk' },
+      statusCode: 200,
+      path:       '/v2/tasks/1',
+    });
+    expect((result as any).timestamp).toBeDefined();
+  });
+
+  it('passes through paginated responses without double-wrapping', async () =&gt; {
+    const paginated = { data: [{ id: 1 }], meta: { total: 1 } };
+    const handler = mockHandler(paginated);
+    const result$ = interceptor.intercept(mockContext, handler);
+    const result  = await firstValueFrom(result$);
+
+    // Should NOT be wrapped in another { data: ... } envelope
+    expect(result).toEqual(paginated);
+  });
+});
+</code></pre>
+
+<pre><code class="language-typescript">// src/common/interceptors/timeout.interceptor.spec.ts
+import { TimeoutInterceptor } from './timeout.interceptor';
+import { RequestTimeoutException } from '@nestjs/common';
+import { Observable, delay, of } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
+
+describe('TimeoutInterceptor', () =&gt; {
+  it('passes through fast responses', async () =&gt; {
+    const interceptor = new TimeoutInterceptor(1000);
+    const handler = { handle: () =&gt; of('result') };
+    const result = await firstValueFrom(interceptor.intercept({} as any, handler));
+    expect(result).toBe('result');
+  });
+
+  it('throws RequestTimeoutException when handler is too slow', async () =&gt; {
+    const interceptor = new TimeoutInterceptor(50);  // 50ms timeout
+    const handler = { handle: () =&gt; of('slow').pipe(delay(200)) };  // 200ms response
+
+    await expect(
+      firstValueFrom(interceptor.intercept({} as any, handler))
+    ).rejects.toThrow(RequestTimeoutException);
+  });
+});
+</code></pre>
+
+<hr />
+
+<h2>13. The Complete Interceptors Directory</h2>
+
+<pre><code class="language-bash">src/common/interceptors/
+├── logging.interceptor.ts        # logs method, url, status, duration for every request
+├── transform.interceptor.ts      # wraps response in { data, statusCode, timestamp, path }
+├── timeout.interceptor.ts        # kills requests after N ms (default 30s)
+│                                 # reads @Timeout() decorator for per-route overrides
+└── index.ts                      # barrel export
+
+src/common/decorators/
+├── timeout.decorator.ts          # @Timeout(ms) — override per route
+├── skip-transform.decorator.ts   # @SkipTransform() — bypass the transform interceptor
+└── ...
+
+src/main.ts
+  app.useGlobalInterceptors(
+    new LoggingInterceptor(),
+    new TimeoutInterceptor(reflector),
+    new TransformInterceptor(),
+    new ClassSerializerInterceptor(reflector),   // strips @Exclude() fields
+  );
+</code></pre>
+
+<hr />
+
+<h2>14. Your Exercise</h2>
+
+<ol>
+  <li>Create <code>src/common/interceptors/logging.interceptor.ts</code>. It must log <code>METHOD URL  statusCode  durationMs</code> for every request using NestJS's built-in <code>Logger</code>. Log a WARN when duration exceeds 1000ms.</li>
+  <li>Create <code>src/common/interceptors/transform.interceptor.ts</code>. Wrap every non-paginated response in <code>{ data, statusCode, timestamp, path }</code>. Detect paginated responses (objects with both <code>data</code> and <code>meta</code> keys) and pass them through unchanged.</li>
+  <li>Create <code>src/common/interceptors/timeout.interceptor.ts</code> with a default of 30 seconds. Add a <code>@Timeout(ms)</code> decorator and make the interceptor read it using <code>Reflector</code>.</li>
+  <li>Register <code>ClassSerializerInterceptor</code> globally. Add <code>@Exclude()</code> to the <code>passwordHash</code> and <code>refreshTokenHash</code> fields on your <code>User</code> entity. Verify via Swagger that these fields never appear in any response.</li>
+  <li>Register all four interceptors globally in <code>main.ts</code> in the correct order: Logging → Timeout → Transform → ClassSerializer.</li>
+  <li>Add <code>@Timeout(5000)</code> to <code>POST /auth/login</code> — if login takes more than 5 seconds, it should return <code>408 Request Timeout</code>.</li>
+  <li>Create a <code>@SkipTransform()</code> decorator and apply it to one endpoint. Verify that endpoint bypasses the transform envelope while all others still use it.</li>
+  <li>Write unit tests for <code>TransformInterceptor</code> (both wrapping and pass-through cases) and <code>TimeoutInterceptor</code> (fast response and slow response cases). Run them: <code>npm run test -- interceptor</code>.</li>
+  <li>Make a request to any endpoint via Swagger or curl. Check the console for the logging interceptor output. Verify the format is correct.</li>
+  <li><em>Challenge:</em> write a <code>CorrelationIdInterceptor</code> that reads or generates a <code>X-Correlation-Id</code> header on each request, attaches it to the outgoing response headers, and includes it in every log line from the <code>LoggingInterceptor</code>. This enables end-to-end request tracing across multiple services.</li>
+</ol>
+
+<hr />
+
+<h2>15. Recap</h2>
+
+<ul>
+  <li><strong>Interceptors are the only layer that runs both before and after the handler.</strong> Middleware runs before, exception filters run on errors, pipes run on input — only interceptors see both the request and the response.</li>
+  <li><strong>The Observable pipeline</strong> — <code>tap()</code> for side effects (logging), <code>map()</code> for transformation, <code>timeout()</code> for killing slow handlers, <code>catchError()</code> for converting errors. You need these four operators for everything.</li>
+  <li><strong>LoggingInterceptor</strong> — logs every request with method, URL, status, and duration. Add SLOW REQUEST warnings. This is the single most valuable debugging tool in the entire application.</li>
+  <li><strong>TransformInterceptor</strong> — enforces a consistent response envelope on every endpoint. Detect and pass through paginated responses to avoid double-wrapping.</li>
+  <li><strong>TimeoutInterceptor</strong> — kills requests after N milliseconds. Prevents hung connections from exhausting the database connection pool. Support per-route overrides with a <code>@Timeout()</code> decorator.</li>
+  <li><strong>ClassSerializerInterceptor</strong> — strips <code>@Exclude()</code> fields automatically. The only safe way to handle sensitive fields — explicit exclusion beats hoping nobody adds a new sensitive field and forgets to strip it.</li>
+  <li><strong>Registration order = onion order.</strong> The first-registered interceptor is the outermost wrapper. Log-then-timeout-then-transform-then-serialize is the correct production order.</li>
+  <li><strong>Use <code>APP_INTERCEPTOR</code></strong> when the interceptor needs DI. Use <code>new MyInterceptor()</code> in <code>main.ts</code> when there are no dependencies.</li>
+</ul>
+
+<blockquote>
+<p><strong>Next:</strong> Advanced Lesson 7 — Advanced Prisma: Transactions, Soft Deletes &amp; Audit Logs. The API layer is now solid. Time to go deeper on the data layer: interactive transactions that include conditional logic, a Prisma middleware that transparently adds <code>WHERE deletedAt IS NULL</code> to every query, and a generic audit log that records every mutation — who changed what, when, and what the old value was.</p>
+</blockquote>
+
+</body></html>

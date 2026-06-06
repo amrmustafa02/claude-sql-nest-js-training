@@ -387,14 +387,23 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse&lt;Response&gt;();
     const request  = ctx.getRequest&lt;Request&gt;();
     const status   = exception.getStatus();
-    const body     = exception.getResponse();
+    const body     = exception.getResponse();   // string | { message, error, statusCode }
+
+    // body.message can be a string (manual throws) or string[] (ValidationPipe)
+    const rawMessage =
+      typeof body === 'string' ? body : (body as any).message;
+
+    // Normalise: join validation array into one readable string
+    const message = Array.isArray(rawMessage)
+      ? rawMessage.join(', ')
+      : rawMessage;
 
     response.status(status).json({
       statusCode: status,
       timestamp:  new Date().toISOString(),
       path:       request.url,
-      message:    typeof body === 'string' ? body : (body as any).message,
-      error:      typeof body === 'object' ? (body as any).error : undefined,
+      message,                               // always a string — consistent shape
+      error: typeof body === 'object' ? (body as any).error : undefined,
     });
   }
 }
@@ -735,7 +744,232 @@ export class TasksService {
 
 <hr />
 
-<h2>12. Consistent Error Response — Final Shape</h2>
+<h2>12. Taming Validation Errors — Making Them Look Like Everything Else</h2>
+
+<h3>Why Validation Errors Look Different Right Now</h3>
+
+<p>When the <code>ValidationPipe</code> rejects a request (wrong type, missing required field, unknown property), NestJS internally throws a <code>BadRequestException</code> whose body is an <strong>object with a message array</strong>, not a plain string. That's why you see:</p>
+
+<pre><code class="language-json">// What ValidationPipe throws internally (the raw body)
+{
+  "message": [
+    "property emaila should not exist",
+    "email must be a string"
+  ],
+  "error": "Bad Request",
+  "statusCode": 400
+}
+</code></pre>
+
+<p>There's no <code>timestamp</code>, no <code>path</code>, and <code>message</code> is an array — inconsistent with every other error your API produces.</p>
+
+<!-- DIAGRAM: ValidationPipe error flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 195" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="vpa" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="vpb" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="vpc" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">What happens when ValidationPipe rejects input</text>
+
+  <rect x="10"  y="48" width="130" height="60" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="75"  y="72" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">Request</text>
+  <text x="75"  y="88" text-anchor="middle" font-size="9"  fill="#5f6368">&#123; emaila: 123 &#125;</text>
+  <text x="75"  y="103" text-anchor="middle" font-size="9" fill="#c62828">← bad input</text>
+
+  <rect x="200" y="42" width="170" height="72" rx="6" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="285" y="64" text-anchor="middle" font-size="10" font-weight="700" fill="#e8710a">ValidationPipe</text>
+  <text x="285" y="80" text-anchor="middle" font-size="9"  fill="#202124">runs class-validator</text>
+  <text x="285" y="95" text-anchor="middle" font-size="9"  fill="#c62828">throws BadRequestException</text>
+  <text x="285" y="108" text-anchor="middle" font-size="9"  fill="#c62828">message = string[]</text>
+
+  <rect x="435" y="42" width="175" height="72" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="523" y="64" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">HttpExceptionFilter</text>
+  <text x="523" y="80" text-anchor="middle" font-size="9"  fill="#202124">catches it (it's HttpException)</text>
+  <text x="523" y="95" text-anchor="middle" font-size="9"  fill="#c62828">BUT: message is still array</text>
+  <text x="523" y="108" text-anchor="middle" font-size="9"  fill="#c62828">no timestamp, no path yet</text>
+
+  <rect x="680" y="52" width="70" height="52" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="715" y="74" text-anchor="middle" font-size="10" font-weight="700" fill="#c62828">Client</text>
+  <text x="715" y="90" text-anchor="middle" font-size="9"  fill="#c62828">inconsistent</text>
+  <text x="715" y="104" text-anchor="middle" font-size="9" fill="#c62828">response shape</text>
+
+  <path d="M140,78 H198"  stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#vpa)"/>
+  <path d="M370,78 H433"  stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#vpb)"/>
+  <path d="M610,78 H678"  stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#vpb)"/>
+
+  <text x="380" y="150" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">Problem: message is an array, no timestamp, no path</text>
+  <text x="380" y="170" text-anchor="middle" font-size="10" fill="#5f6368">Two solutions below — use one or both together.</text>
+</svg>
+</div>
+
+<h3>Solution A — Fix the Filter (handles the array at the output layer)</h3>
+
+<p>Update <code>HttpExceptionFilter</code> to detect when <code>message</code> is an array and normalize it. This is the minimal change — it doesn't touch the ValidationPipe at all:</p>
+
+<pre><code class="language-typescript">// src/common/filters/http-exception.filter.ts — UPDATED
+import {
+  ExceptionFilter, Catch, ArgumentsHost,
+  HttpException,
+} from '@nestjs/common';
+import { Request, Response } from 'express';
+
+@Catch(HttpException)
+export class HttpExceptionFilter implements ExceptionFilter {
+  catch(exception: HttpException, host: ArgumentsHost) {
+    const ctx      = host.switchToHttp();
+    const response = ctx.getResponse&lt;Response&gt;();
+    const request  = ctx.getRequest&lt;Request&gt;();
+    const status   = exception.getStatus();
+    const body     = exception.getResponse();   // string OR { message, error, statusCode }
+
+    // body.message can be:
+    //   string  → manually thrown:  throw new BadRequestException('bad input')
+    //   string[] → from ValidationPipe: ['email must be string', 'title is required']
+    const rawMessage =
+      typeof body === 'string'
+        ? body
+        : (body as any).message;
+
+    // Normalise: join array into a single readable string
+    const message = Array.isArray(rawMessage)
+      ? rawMessage.join(', ')        // "email must be a string, property emaila should not exist"
+      : rawMessage;
+
+    response.status(status).json({
+      statusCode: status,
+      timestamp:  new Date().toISOString(),
+      path:       request.url,
+      message,                       // always a string now
+      error: typeof body === 'object' ? (body as any).error : undefined,
+    });
+  }
+}
+</code></pre>
+
+<p>Result — validation errors now look exactly like everything else:</p>
+<pre><code class="language-json">// BEFORE (raw ValidationPipe output)
+{
+  "message": ["property emaila should not exist", "email must be a string"],
+  "error": "Bad Request",
+  "statusCode": 400
+}
+
+// AFTER (through the updated HttpExceptionFilter)
+{
+  "statusCode": 400,
+  "timestamp": "2026-06-04T10:31:00.000Z",
+  "path": "/auth/register",
+  "message": "property emaila should not exist, email must be a string",
+  "error": "Bad Request"
+}
+</code></pre>
+
+<div class="tip">
+<p>💡 <strong>Keep the array if your frontend needs it.</strong> If your UI shows per-field error messages (e.g. under each form input), keep <code>message</code> as an array — the frontend can map over it. Just decide once and be consistent. The key is that <em>every</em> error response has the same shape: <code>statusCode</code>, <code>timestamp</code>, <code>path</code>, <code>message</code>, <code>error</code>. Whether <code>message</code> is a string or array is up to you — pick one and document it.</p>
+</div>
+
+<h3>Solution B — Fix the Source with <code>exceptionFactory</code> (intercepts before the filter)</h3>
+
+<p>Instead of normalising in the filter, you can intercept what <code>ValidationPipe</code> throws before it even reaches the filter. The <code>exceptionFactory</code> option lets you fully control the exception object:</p>
+
+<pre><code class="language-typescript">// src/main.ts — customise ValidationPipe's exceptionFactory
+import { ValidationPipe, BadRequestException } from '@nestjs/common';
+
+app.useGlobalPipes(new ValidationPipe({
+  whitelist:            true,
+  forbidNonWhitelisted: true,
+  transform:            true,
+  transformOptions:     { enableImplicitConversion: true },
+
+  // ← This runs instead of the default BadRequestException
+  exceptionFactory: (errors) => {
+    // errors is ValidationError[] from class-validator
+    // Each error has: property, constraints, children (for nested objects)
+    const messages = errors.map(err => {
+      const constraints = Object.values(err.constraints ?? {});
+      return constraints.join(', ');
+    });
+
+    // Throw a normal BadRequestException with a plain string
+    // → HttpExceptionFilter receives a string message, no special handling needed
+    return new BadRequestException(messages.join('; '));
+  },
+}));
+</code></pre>
+
+<p>With this setup, a bad payload like <code>{ "emaila": 123 }</code> produces:</p>
+<pre><code class="language-json">{
+  "statusCode": 400,
+  "timestamp": "2026-06-04T10:31:00.000Z",
+  "path": "/auth/register",
+  "message": "property emaila should not exist; email must be a string",
+  "error": "Bad Request"
+}
+</code></pre>
+
+<h3>Solution C — Keep Array but Add Field Names (best for form UIs)</h3>
+
+<p>If you want the frontend to show inline errors per field, use <code>exceptionFactory</code> to return a structured array instead of a flat string:</p>
+
+<pre><code class="language-typescript">// exceptionFactory that returns per-field error objects
+exceptionFactory: (errors) => {
+  const fieldErrors = errors.map(err => ({
+    field:    err.property,
+    messages: Object.values(err.constraints ?? {}),
+  }));
+  // Throw with the structured array as the message
+  return new BadRequestException(fieldErrors);
+},
+</code></pre>
+
+<p>Then update the filter to handle this shape:</p>
+<pre><code class="language-typescript">// In HttpExceptionFilter — handle object array
+const rawMessage = typeof body === 'string' ? body : (body as any).message;
+
+// Check what shape message is:
+// string    → use as-is
+// string[]  → join
+// object[]  → format as "field: message" pairs
+const message =
+  typeof rawMessage === 'string'
+    ? rawMessage
+  : Array.isArray(rawMessage) && typeof rawMessage[0] === 'string'
+    ? rawMessage.join(', ')
+  : Array.isArray(rawMessage)
+    ? rawMessage.map((e: any) => `${e.field}: ${e.messages.join(', ')}`).join('; ')
+    : String(rawMessage);
+</code></pre>
+
+<p>This produces:</p>
+<pre><code class="language-json">{
+  "statusCode": 400,
+  "timestamp": "2026-06-04T10:31:00.000Z",
+  "path": "/auth/register",
+  "message": "emaila: property emaila should not exist; email: email must be a string",
+  "error": "Bad Request"
+}
+</code></pre>
+
+<h3>Which Solution Should You Use?</h3>
+
+<table>
+<thead><tr><th>Solution</th><th>When to use</th><th>Client gets</th></tr></thead>
+<tbody>
+<tr><td><strong>A — Fix the filter</strong></td><td>Minimal change, single API consumer or mobile app</td><td>Joined string message</td></tr>
+<tr><td><strong>B — exceptionFactory (string)</strong></td><td>Clean at the source, no special filter logic</td><td>Joined string message</td></tr>
+<tr><td><strong>C — exceptionFactory (structured)</strong></td><td>Frontend web form that shows per-field errors</td><td>Array of <code>{ field, messages }</code></td></tr>
+</tbody>
+</table>
+
+<blockquote>
+<p><strong>Recommended approach for most projects:</strong> combine A + B. Use Solution B's <code>exceptionFactory</code> to control the message format at the source, and update the filter (Solution A) as a safety net for any <code>BadRequestException</code> thrown manually with an array message elsewhere in your code. That way the filter never needs to know about arrays — everything is always a string by the time it arrives.</p>
+</blockquote>
+
+<hr />
+
+<h2>13. Consistent Error Response — Final Shape</h2>
 
 <p>After this lesson, every error your API returns looks like this, regardless of where it originated:</p>
 
@@ -757,12 +991,12 @@ export class TasksService {
   "error": "Conflict"
 }
 
-// 400 — bad input (from ValidationPipe — Lesson 6)
+// 400 — bad input (from ValidationPipe — normalised to string by updated filter)
 {
   "statusCode": 400,
   "timestamp": "2026-06-04T10:30:02.000Z",
-  "path": "/tasks",
-  "message": ["title should not be empty"],
+  "path": "/auth/register",
+  "message": "property emaila should not exist, email must be a string",
   "error": "Bad Request"
 }
 
@@ -775,7 +1009,7 @@ export class TasksService {
 
 <hr />
 
-<h2>13. Your Exercise (before Lesson 11)</h2>
+<h2>14. Your Exercise (before Lesson 11)</h2>
 
 <ol>
   <li>Create the three filter files: <code>http-exception.filter.ts</code>, <code>prisma-exception.filter.ts</code>, <code>all-exceptions.filter.ts</code> in <code>src/common/filters/</code>.</li>
@@ -791,12 +1025,21 @@ export class TasksService {
       <li><code>POST /tasks</code> with an empty body → should get <code>400</code> from the ValidationPipe.</li>
     </ul>
   </li>
+  <li>Test validation error normalisation:
+    <ul>
+      <li>Send <code>POST /auth/register</code> with <code>{ "emaila": 123 }</code> (wrong field name, wrong type).</li>
+      <li><strong>Before</strong> the fix: <code>message</code> is an array — <code>["property emaila should not exist", "email must be a string"]</code>.</li>
+      <li><strong>After</strong> the fix: <code>message</code> is a string — <code>"property emaila should not exist, email must be a string"</code> — with <code>timestamp</code> and <code>path</code> included.</li>
+      <li>Confirm the shape matches your <code>404</code> and <code>409</code> responses exactly.</li>
+    </ul>
+  </li>
+  <li>Add <code>exceptionFactory</code> to your <code>ValidationPipe</code> config in <code>main.ts</code> (Solution B from Section 12). Verify the message is now formatted at the source rather than in the filter.</li>
   <li><em>Bonus:</em> add a <code>logger.error()</code> call in <code>AllExceptionsFilter</code> and deliberately trigger a crash (<code>throw new Error('boom')</code> in a route) — verify the log appears in the terminal but the client only sees the safe 500 message.</li>
 </ol>
 
 <hr />
 
-<h2>14. Recap</h2>
+<h2>15. Recap</h2>
 
 <ul>
   <li>NestJS wraps the entire pipeline in an <strong>exception layer</strong>. Anything you throw bubbles up to it.</li>
@@ -806,6 +1049,8 @@ export class TasksService {
   <li>A <strong>custom exception filter</strong> (<code>@Catch(HttpException)</code>) lets you shape the response body — add timestamps, paths, custom fields.</li>
   <li>A <strong>fallback filter</strong> (<code>@Catch()</code> with no argument) catches everything else — logs the real error, sends a safe 500 to the client.</li>
   <li>Register filters globally in <code>main.ts</code>: Prisma filter first, fallback last.</li>
+  <li><strong>ValidationPipe errors</strong> throw a <code>BadRequestException</code> whose <code>message</code> is a <code>string[]</code>. The <code>HttpExceptionFilter</code> must normalise this with <code>Array.isArray(rawMessage) ? rawMessage.join(', ') : rawMessage</code> — otherwise validation errors look different from every other error.</li>
+  <li>Use <code>exceptionFactory</code> in <code>ValidationPipe</code> to control the error shape at the source — it runs before the filter and lets you produce a clean string (or structured object) instead of a raw array.</li>
   <li>Reuse <code>findOne</code> (which includes the 404 check) in <code>update</code> and <code>remove</code> to keep error logic in one place.</li>
 </ul>
 

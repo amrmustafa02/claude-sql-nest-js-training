@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Lesson 2 — Code Quality Tooling</title>
+<style>
+  :root {
+    --blue:#1a73e8; --ink:#202124; --muted:#5f6368;
+    --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa;
+    --green:#188038; --orange:#e8710a; --red:#c62828; --purple:#9c27b0;
+  }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+         color:var(--ink); line-height:1.65; max-width:900px;
+         margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--purple); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue);
+       border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.88em;
+         font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px;
+        overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.87em; line-height:1.55; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.93rem; }
+  th, td { border:1px solid var(--line); padding:8px 13px; text-align:left; vertical-align:top; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0;
+               padding:.5em 1.2em; background:#f8faff;
+               color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.6em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line);
+                 border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn   { border-left:4px solid var(--orange); background:#fff8f1; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip    { border-left:4px solid var(--green);  background:#f0faf4; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .rule   { border-left:4px solid var(--purple); background:#faf0ff; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .danger { border-left:4px solid var(--red);    background:#fff3f2; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .story  { border-left:4px solid var(--blue);   background:#f0f4ff; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .bad  { background:#fff3f2; border:1px solid #c62828; border-radius:8px; padding:14px; margin:.8em 0; }
+  .good { background:#f0faf4; border:1px solid #188038; border-radius:8px; padding:14px; margin:.8em 0; }
+  .bad h4  { color:#c62828; margin-top:0; }
+  .good h4 { color:#188038; margin-top:0; }
+</style></head><body>
+
+<h1>Advanced Lesson 2 — Code Quality Tooling</h1>
+<p><em>Module 1 · Advanced Track · ~3 hrs · Prerequisite: Advanced Lesson 1 completed</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> set up the automated guardrails that enforce consistent code style, catch bugs before they reach the repo, and standardise commit messages — all without relying on anyone's discipline. By the end, broken formatting and style violations will never appear in a pull request again.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. The Problem — What Happens Without Tooling</h2>
+
+<p>In a team of five developers, each person has their own editor settings, their own opinion on single vs double quotes, tabs vs spaces, trailing commas, and semicolons. Without enforced standards, here's what actually happens over 3 months:</p>
+
+<div class="story">
+<p>🗣️ <strong>Real-world war story:</strong> A fintech startup hired three new engineers in Q1. By Q3 their codebase had three different quote styles, two indentation widths, inconsistent TypeScript strictness, and 14 unused imports that slipped through review. A PR that changed one line of logic would show 200 lines of "changes" because one developer's editor auto-reformatted the whole file on save. Code review became about style arguments, not logic. They spent two days just reformatting the codebase — and broke two production deployments because the diff was too noisy to review safely.</p>
+</div>
+
+<!-- DIAGRAM 1: the pain without tooling -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 240" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#c62828">Without tooling — what the team actually gets</text>
+
+  <!-- Dev A -->
+  <rect x="20" y="40" width="145" height="130" rx="8" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="92" y="62" text-anchor="middle" font-size="10" font-weight="700" fill="#c62828">Developer A</text>
+  <text x="92" y="82"  text-anchor="middle" font-size="9" fill="#202124">tabs, single quotes</text>
+  <text x="92" y="97"  text-anchor="middle" font-size="9" fill="#202124">no trailing commas</text>
+  <text x="92" y="112" text-anchor="middle" font-size="9" fill="#202124">strict: false</text>
+  <text x="92" y="127" text-anchor="middle" font-size="9" fill="#202124">no unused var rule</text>
+  <text x="92" y="150" text-anchor="middle" font-size="9" fill="#5f6368" font-style="italic">VSCode auto-format</text>
+
+  <!-- Dev B -->
+  <rect x="180" y="40" width="145" height="130" rx="8" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="252" y="62" text-anchor="middle" font-size="10" font-weight="700" fill="#c62828">Developer B</text>
+  <text x="252" y="82"  text-anchor="middle" font-size="9" fill="#202124">2-space indent</text>
+  <text x="252" y="97"  text-anchor="middle" font-size="9" fill="#202124">double quotes</text>
+  <text x="252" y="112" text-anchor="middle" font-size="9" fill="#202124">strict: true</text>
+  <text x="252" y="127" text-anchor="middle" font-size="9" fill="#202124">camelCase enforced</text>
+  <text x="252" y="150" text-anchor="middle" font-size="9" fill="#5f6368" font-style="italic">WebStorm auto-format</text>
+
+  <!-- Dev C -->
+  <rect x="340" y="40" width="145" height="130" rx="8" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="412" y="62" text-anchor="middle" font-size="10" font-weight="700" fill="#c62828">Developer C</text>
+  <text x="412" y="82"  text-anchor="middle" font-size="9" fill="#202124">4-space indent</text>
+  <text x="412" y="97"  text-anchor="middle" font-size="9" fill="#202124">mix of styles</text>
+  <text x="412" y="112" text-anchor="middle" font-size="9" fill="#202124">any types OK</text>
+  <text x="412" y="127" text-anchor="middle" font-size="9" fill="#202124">no linter installed</text>
+  <text x="412" y="150" text-anchor="middle" font-size="9" fill="#5f6368" font-style="italic">Vim, no format-on-save</text>
+
+  <!-- Arrow to merged -->
+  <path d="M390,190 L390,200" stroke="#c62828" stroke-width="2" fill="none"/>
+  <text x="380" y="185" text-anchor="middle" font-size="10" fill="#c62828">↓ merged into main ↓</text>
+
+  <!-- Result box -->
+  <rect x="100" y="200" width="560" height="32" rx="6" fill="#c62828"/>
+  <text x="380" y="221" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">Inconsistent codebase · noisy diffs · style arguments in PR reviews · bugs hiding in the mess</text>
+</svg>
+</div>
+
+<p>Code quality tooling solves this by making style a machine problem, not a human one. The toolchain we'll build has five parts, each with a specific job:</p>
+
+<table>
+<thead><tr><th>Tool</th><th>Job</th><th>When it runs</th></tr></thead>
+<tbody>
+<tr><td><strong>ESLint</strong></td><td>Find bugs, enforce patterns, catch TypeScript-specific issues</td><td>In editor (live) + CI</td></tr>
+<tr><td><strong>Prettier</strong></td><td>Format code — one style, no arguments</td><td>On save (editor) + pre-commit</td></tr>
+<tr><td><strong>Husky</strong></td><td>Run scripts on git events (pre-commit, commit-msg)</td><td>Before every commit</td></tr>
+<tr><td><strong>lint-staged</strong></td><td>Run linters only on changed files — fast</td><td>Triggered by Husky</td></tr>
+<tr><td><strong>CommitLint</strong></td><td>Enforce conventional commit message format</td><td>Before commit is saved</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>2. ESLint — Finding Real Bugs and Enforcing Patterns</h2>
+
+<p>ESLint is not just a style checker. With the TypeScript plugin it catches actual bugs: using a variable before it's assigned, calling an async function without <code>await</code>, passing the wrong type to a function. These are errors the compiler might miss but ESLint catches.</p>
+
+<h3>Installation</h3>
+
+<pre><code class="language-bash"># NestJS CLI already installs @nestjs/eslint-plugin. Add the rest:
+npm install --save-dev \
+  @typescript-eslint/parser \
+  @typescript-eslint/eslint-plugin \
+  eslint-plugin-import \
+  eslint-import-resolver-typescript
+</code></pre>
+
+<h3>The Full .eslintrc.js for a NestJS project</h3>
+
+<pre><code class="language-javascript">// .eslintrc.js — place at project root
+module.exports = {
+  // Parser: understands TypeScript syntax
+  parser: '@typescript-eslint/parser',
+  parserOptions: {
+    project: 'tsconfig.json',
+    tsconfigRootDir: __dirname,
+    sourceType: 'module',
+  },
+
+  plugins: ['@typescript-eslint/eslint-plugin', 'import'],
+
+  extends: [
+    'plugin:@typescript-eslint/recommended',          // TypeScript rules
+    'plugin:@typescript-eslint/recommended-requiring-type-checking', // type-aware rules
+    'plugin:import/recommended',                       // import ordering rules
+    'plugin:import/typescript',
+  ],
+
+  root: true,   // stop ESLint from searching parent folders
+
+  env: {
+    node: true,
+    jest: true,  // allow describe/it/expect without warnings
+  },
+
+  // ─────────────────────────────────────────────────────────────────
+  // RULES — grouped by category
+  // ─────────────────────────────────────────────────────────────────
+  rules: {
+    // ── TypeScript-specific (these catch real bugs) ──────────────
+    '@typescript-eslint/no-explicit-any': 'warn',          // flag any usage for review
+    '@typescript-eslint/no-floating-promises': 'error',    // must await or void promises
+    '@typescript-eslint/await-thenable': 'error',          // don't await non-promises
+    '@typescript-eslint/no-misused-promises': 'error',     // no async in places that expect sync
+    '@typescript-eslint/no-unnecessary-type-assertion': 'error',
+    '@typescript-eslint/prefer-nullish-coalescing': 'warn',// prefer ?? over ||
+    '@typescript-eslint/prefer-optional-chain': 'warn',    // prefer a?.b over a && a.b
+    '@typescript-eslint/consistent-type-imports': [        // always import type when possible
+      'error',
+      { prefer: 'type-imports', fixStyle: 'inline-type-imports' },
+    ],
+    '@typescript-eslint/no-unused-vars': [
+      'error',
+      { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }, // allow _prefixed unused vars
+    ],
+
+    // ── NestJS-specific patterns ─────────────────────────────────
+    '@typescript-eslint/explicit-function-return-type': 'off', // NestJS infers fine
+    '@typescript-eslint/explicit-module-boundary-types': 'off',
+    '@typescript-eslint/no-unsafe-assignment': 'warn',
+
+    // ── Import ordering ──────────────────────────────────────────
+    'import/order': [
+      'error',
+      {
+        groups: [
+          'builtin',          // node built-ins: path, fs, crypto
+          'external',         // npm packages: @nestjs/*, prisma
+          'internal',         // paths mapped in tsconfig (src/)
+          ['parent', 'sibling', 'index'], // relative imports
+        ],
+        'newlines-between': 'always',
+        alphabetize: { order: 'asc', caseInsensitive: true },
+      },
+    ],
+    'import/no-duplicates': 'error',
+    'import/no-cycle': 'error',          // catches circular imports at lint time!
+
+    // ── General best practices ───────────────────────────────────
+    'no-console': ['warn', { allow: ['warn', 'error'] }], // no console.log in production
+    'no-debugger': 'error',
+    eqeqeq: ['error', 'always'],         // always use === never ==
+    'prefer-const': 'error',             // use const unless reassigned
+    'no-var': 'error',                   // no var in 2025
+  },
+
+  // ── Relax rules for test files ───────────────────────────────────
+  overrides: [
+    {
+      files: ['**/*.spec.ts', '**/*.e2e-spec.ts'],
+      rules: {
+        '@typescript-eslint/no-explicit-any': 'off',       // mocks often need any
+        '@typescript-eslint/no-unsafe-assignment': 'off',
+        'import/no-cycle': 'off',
+      },
+    },
+  ],
+
+  settings: {
+    'import/resolver': {
+      typescript: { alwaysTryTypes: true },
+    },
+  },
+};
+</code></pre>
+
+<h3>The Rules That Actually Prevent Production Bugs</h3>
+
+<p>Most ESLint tutorials focus on style rules (quotes, semicolons). Those are handled by Prettier. The rules worth your attention are the ones that catch real bugs:</p>
+
+<div class="bad">
+<h4>❌ Bug: floating promise — no ESLint</h4>
+<pre><code class="language-typescript">// tasks.service.ts
+async createTask(userId: number, dto: CreateTaskDto) {
+  this.eventEmitter.emit('task.created', dto);   // ← forgot await? no, EventEmitter is sync
+  this.mailer.sendNotification(userId, dto);     // ← this IS async but not awaited!
+  return this.tasksRepo.create(userId, dto);     // email never sent if error occurs here
+}</code></pre>
+</div>
+
+<div class="good">
+<h4>✅ ESLint catches it: <code>@typescript-eslint/no-floating-promises</code></h4>
+<pre><code class="language-typescript">// ESLint error: "Promises must be awaited, end with a call to .catch,
+// or end with a call to .then with a rejection handler."
+// You must be explicit:
+await this.mailer.sendNotification(userId, dto);   // await it
+// OR if intentional fire-and-forget:
+void this.mailer.sendNotification(userId, dto);    // explicit void</code></pre>
+</div>
+
+<div class="bad">
+<h4>❌ Bug: circular import — silent at runtime</h4>
+<pre><code class="language-typescript">// tasks.service.ts imports users.service.ts
+// users.service.ts imports tasks.service.ts
+// NestJS resolves this at startup but produces undefined injections
+// that only fail at runtime when the method is called</code></pre>
+</div>
+
+<div class="good">
+<h4>✅ ESLint catches it: <code>import/no-cycle</code></h4>
+<pre><code class="language-text">ESLint: Dependency cycle detected  import/no-cycle
+→ tasks.service.ts → users.service.ts → tasks.service.ts</code></pre>
+</div>
+
+<!-- DIAGRAM 2: what ESLint rules catch -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 230" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">ESLint rule categories — what each group catches</text>
+
+  <!-- TypeScript-aware -->
+  <rect x="20" y="40" width="215" height="175" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="127" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">Type-Aware Rules</text>
+  <text x="127" y="80"  text-anchor="middle" font-size="9" fill="#202124">no-floating-promises</text>
+  <text x="127" y="96"  text-anchor="middle" font-size="9" fill="#202124">await-thenable</text>
+  <text x="127" y="112" text-anchor="middle" font-size="9" fill="#202124">no-misused-promises</text>
+  <text x="127" y="128" text-anchor="middle" font-size="9" fill="#202124">no-unsafe-assignment</text>
+  <text x="127" y="144" text-anchor="middle" font-size="9" fill="#202124">no-unnecessary-type-assertion</text>
+  <text x="127" y="168" text-anchor="middle" font-size="9" fill="#5f6368" font-style="italic">Needs parserOptions.project</text>
+  <text x="127" y="183" text-anchor="middle" font-size="9" fill="#5f6368" font-style="italic">(type-checking = slower lint)</text>
+  <text x="127" y="207" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">Catches actual runtime bugs</text>
+
+  <!-- Import rules -->
+  <rect x="250" y="40" width="215" height="175" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="357" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">Import Rules</text>
+  <text x="357" y="80"  text-anchor="middle" font-size="9" fill="#202124">import/no-cycle</text>
+  <text x="357" y="96"  text-anchor="middle" font-size="9" fill="#202124">import/no-duplicates</text>
+  <text x="357" y="112" text-anchor="middle" font-size="9" fill="#202124">import/order</text>
+  <text x="357" y="128" text-anchor="middle" font-size="9" fill="#202124">consistent-type-imports</text>
+  <text x="357" y="144" text-anchor="middle" font-size="9" fill="#202124">no-unused-vars</text>
+  <text x="357" y="207" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">Catches architecture smells</text>
+
+  <!-- Best practice -->
+  <rect x="480" y="40" width="260" height="175" rx="8" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="610" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#9c27b0">Best Practice Rules</text>
+  <text x="610" y="80"  text-anchor="middle" font-size="9" fill="#202124">no-console (warn)</text>
+  <text x="610" y="96"  text-anchor="middle" font-size="9" fill="#202124">eqeqeq (=== everywhere)</text>
+  <text x="610" y="112" text-anchor="middle" font-size="9" fill="#202124">prefer-const</text>
+  <text x="610" y="128" text-anchor="middle" font-size="9" fill="#202124">no-var</text>
+  <text x="610" y="144" text-anchor="middle" font-size="9" fill="#202124">no-debugger</text>
+  <text x="610" y="207" text-anchor="middle" font-size="9" font-weight="700" fill="#9c27b0">Catches sloppy patterns</text>
+</svg>
+</div>
+
+<h3>Running ESLint</h3>
+<pre><code class="language-bash"># Add to package.json scripts:
+"lint":     "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
+"lint:ci":  "eslint \"{src,apps,libs,test}/**/*.ts\"",   # no --fix in CI
+
+# Run manually:
+npm run lint        # fix what can be auto-fixed
+npm run lint:ci     # just report errors (for CI pipelines)
+</code></pre>
+
+<div class="warn">
+<p>⚠️ <strong>First-time lint on an existing project</strong> — expect hundreds of errors. Don't try to fix them all at once. Strategy: set all new rules to <code>"warn"</code> first, fix the project incrementally over a sprint, then promote warnings to errors. Never ship code with <code>"error"</code> rules breaking.</p>
+</div>
+
+<hr />
+
+<h2>3. Prettier — One Format, No Arguments, Forever</h2>
+
+<p>Prettier's value proposition is radical: it removes all formatting decisions from humans. There are no configuration options for where to put the opening brace or whether to use parentheses around arrow function parameters. You get one style. This is not a limitation — it's the point. Teams that use Prettier report that formatting arguments disappear completely from code review.</p>
+
+<blockquote>
+<p><strong>Mental model:</strong> ESLint is for rules a human writes ("never use <code>any</code>"). Prettier is for rules a machine enforces ("every file looks like it was written by the same person"). They don't compete — they cover different ground.</p>
+</blockquote>
+
+<h3>Installation</h3>
+<pre><code class="language-bash">npm install --save-dev prettier eslint-config-prettier
+# eslint-config-prettier disables ESLint rules that would conflict with Prettier
+</code></pre>
+
+<h3>The .prettierrc configuration</h3>
+<pre><code class="language-json">// .prettierrc — project root
+{
+  "singleQuote": true,           // 'string' not "string" — matches TypeScript community norm
+  "semi": true,                  // always semicolons — prevents ASI edge cases
+  "trailingComma": "all",        // trailing commas in multi-line — cleaner diffs
+  "printWidth": 100,             // 80 is too narrow for TypeScript generics
+  "tabWidth": 2,                 // 2 spaces — standard for JS/TS
+  "useTabs": false,
+  "bracketSpacing": true,        // { key: value } not {key: value}
+  "arrowParens": "always",       // (x) => x not x => x — required for TS type annotations
+  "endOfLine": "lf",             // Unix line endings — avoids Windows/Mac diff noise
+  "overrides": [
+    {
+      "files": "*.json",
+      "options": { "printWidth": 200 }   // JSON can be wider
+    }
+  ]
+}
+</code></pre>
+
+<h3>The ESLint + Prettier conflict — and how to solve it</h3>
+
+<p>ESLint has formatting rules (like <code>indent</code>, <code>quotes</code>, <code>semi</code>). Prettier also has opinions on these. If both are running, they fight. The solution: disable all ESLint formatting rules and let Prettier own formatting entirely.</p>
+
+<pre><code class="language-javascript">// .eslintrc.js — add this to the extends array (LAST position is critical)
+extends: [
+  'plugin:@typescript-eslint/recommended',
+  'plugin:@typescript-eslint/recommended-requiring-type-checking',
+  'plugin:import/recommended',
+  'plugin:import/typescript',
+  'prettier',   // ← MUST be last — disables all ESLint formatting rules
+],
+</code></pre>
+
+<!-- DIAGRAM 3: ESLint vs Prettier responsibilities -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 210" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">ESLint vs Prettier — clear division of responsibility</text>
+
+  <!-- ESLint -->
+  <rect x="20" y="40" width="330" height="155" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="2"/>
+  <text x="185" y="65" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">ESLint owns</text>
+  <text x="185" y="85"  text-anchor="middle" font-size="10" fill="#202124">✓ Bug-catching rules (floating promises)</text>
+  <text x="185" y="103" text-anchor="middle" font-size="10" fill="#202124">✓ Architecture rules (no-cycle)</text>
+  <text x="185" y="121" text-anchor="middle" font-size="10" fill="#202124">✓ TypeScript type-safety rules</text>
+  <text x="185" y="139" text-anchor="middle" font-size="10" fill="#202124">✓ Import ordering</text>
+  <text x="185" y="157" text-anchor="middle" font-size="10" fill="#202124">✓ Code quality patterns</text>
+  <text x="185" y="183" text-anchor="middle" font-size="9" fill="#c62828" font-style="italic">❌ NOT: indent, quotes, semi, printWidth</text>
+
+  <!-- VS -->
+  <text x="380" y="125" text-anchor="middle" font-size="18" font-weight="700" fill="#5f6368">vs</text>
+
+  <!-- Prettier -->
+  <rect x="410" y="40" width="330" height="155" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="2"/>
+  <text x="575" y="65" text-anchor="middle" font-size="12" font-weight="700" fill="#188038">Prettier owns</text>
+  <text x="575" y="85"  text-anchor="middle" font-size="10" fill="#202124">✓ Indentation (2 spaces)</text>
+  <text x="575" y="103" text-anchor="middle" font-size="10" fill="#202124">✓ Quote style (single)</text>
+  <text x="575" y="121" text-anchor="middle" font-size="10" fill="#202124">✓ Semicolons</text>
+  <text x="575" y="139" text-anchor="middle" font-size="10" fill="#202124">✓ Line length / wrapping</text>
+  <text x="575" y="157" text-anchor="middle" font-size="10" fill="#202124">✓ Trailing commas</text>
+  <text x="575" y="183" text-anchor="middle" font-size="9" fill="#c62828" font-style="italic">❌ NOT: logic, types, imports, cycles</text>
+</svg>
+</div>
+
+<h3>Ignoring files</h3>
+<pre><code class="language-text">// .prettierignore — files Prettier should never touch
+dist/
+node_modules/
+coverage/
+*.generated.ts       # Prisma-generated types
+prisma/migrations/   # auto-generated SQL — formatting would break them
+*.md                 # markdown — Prettier can mangle embedded code blocks
+</code></pre>
+
+<h3>VSCode integration</h3>
+<pre><code class="language-json">// .vscode/settings.json — commit this file so the whole team gets the same settings
+{
+  "editor.formatOnSave": true,
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "editor.codeActionsOnSave": {
+    "source.fixAll.eslint": "explicit"   // also run ESLint auto-fix on save
+  },
+  "[typescript]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode"
+  }
+}
+</code></pre>
+
+<div class="tip">
+<p>💡 <strong>Commit <code>.vscode/settings.json</code>.</strong> When a new developer clones the repo and opens it in VSCode, they automatically get format-on-save and the correct formatter. They don't have to configure anything. This is the "no discipline required" goal.</p>
+</div>
+
+<hr />
+
+<h2>4. Husky — Git Hooks Without the Shell Script Hell</h2>
+
+<p>Git has hooks: scripts that run at specific points in the git workflow. <code>pre-commit</code> runs before a commit is saved. <code>commit-msg</code> runs before the commit message is stored. Without Husky, you'd write shell scripts in <code>.git/hooks/</code> — a directory that isn't committed to the repo, so every developer has to set them up manually. Nobody does. Husky solves this by storing hook scripts in the repo itself.</p>
+
+<h3>Installation (Husky v9 — the current major)</h3>
+<pre><code class="language-bash">npm install --save-dev husky
+
+# Initialise Husky — creates .husky/ directory and adds "prepare" script to package.json
+npx husky init
+</code></pre>
+
+<p>This adds a <code>prepare</code> script to <code>package.json</code>: <code>"prepare": "husky"</code>. The <code>prepare</code> script runs automatically after every <code>npm install</code> — so when a new developer clones the repo and runs <code>npm install</code>, Husky is automatically activated. No setup step required.</p>
+
+<h3>Creating the pre-commit hook</h3>
+<pre><code class="language-bash"># .husky/pre-commit — this file IS committed to the repo
+#!/usr/bin/env sh
+. "$(dirname -- "$0")/_/husky.sh"
+
+npx lint-staged    # ← runs lint-staged (next section)
+</code></pre>
+
+<h3>Creating the commit-msg hook</h3>
+<pre><code class="language-bash"># .husky/commit-msg — validates the commit message format
+#!/usr/bin/env sh
+. "$(dirname -- "$0")/_/husky.sh"
+
+npx --no -- commitlint --edit "$1"   # ← runs CommitLint (Section 6)
+</code></pre>
+
+<!-- DIAGRAM 4: git hooks lifecycle -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 185" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="arrG" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="arrR" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">git commit flow with Husky hooks</text>
+
+  <!-- Steps -->
+  <rect x="10"  y="50" width="110" height="50" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="65"  y="72" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">git commit -m</text>
+  <text x="65"  y="89" text-anchor="middle" font-size="9"  fill="#5f6368">"feat: add task"</text>
+
+  <rect x="155" y="50" width="120" height="50" rx="6" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="215" y="72" text-anchor="middle" font-size="10" font-weight="700" fill="#e8710a">pre-commit</text>
+  <text x="215" y="89" text-anchor="middle" font-size="9"  fill="#5f6368">lint-staged runs</text>
+
+  <rect x="310" y="50" width="120" height="50" rx="6" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="370" y="72" text-anchor="middle" font-size="10" font-weight="700" fill="#e8710a">commit-msg</text>
+  <text x="370" y="89" text-anchor="middle" font-size="9"  fill="#5f6368">CommitLint runs</text>
+
+  <rect x="465" y="50" width="120" height="50" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="525" y="72" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">commit saved</text>
+  <text x="525" y="89" text-anchor="middle" font-size="9"  fill="#5f6368">all checks passed</text>
+
+  <!-- Arrows pass -->
+  <path d="M120,75 H153" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+  <path d="M275,75 H308" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+  <path d="M430,75 H463" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+
+  <!-- Fail path pre-commit -->
+  <path d="M215,100 L215,140" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#arrR)"/>
+  <rect x="155" y="140" width="120" height="40" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.3"/>
+  <text x="215" y="158" text-anchor="middle" font-size="9" fill="#c62828">commit aborted</text>
+  <text x="215" y="172" text-anchor="middle" font-size="9" fill="#c62828">ESLint error shown</text>
+
+  <!-- Fail path commit-msg -->
+  <path d="M370,100 L370,140" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#arrR)"/>
+  <rect x="310" y="140" width="120" height="40" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.3"/>
+  <text x="370" y="158" text-anchor="middle" font-size="9" fill="#c62828">commit aborted</text>
+  <text x="370" y="172" text-anchor="middle" font-size="9" fill="#c62828">bad message shown</text>
+
+  <!-- Legend -->
+  <text x="635" y="60" font-size="9" fill="#188038">✅ pass → proceed</text>
+  <text x="635" y="76" font-size="9" fill="#c62828">❌ fail → abort commit</text>
+  <text x="635" y="92" font-size="9" fill="#5f6368">bad code never enters</text>
+  <text x="635" y="107" font-size="9" fill="#5f6368">the repository</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>5. lint-staged — Fast Linting on Changed Files Only</h2>
+
+<p>Running ESLint and Prettier on the entire project before every commit would take 10–30 seconds on a large codebase. Nobody tolerates that. <code>lint-staged</code> runs linters only on the files that are staged for the current commit — typically 1–5 files. This keeps the pre-commit hook under 2 seconds.</p>
+
+<h3>Installation</h3>
+<pre><code class="language-bash">npm install --save-dev lint-staged
+</code></pre>
+
+<h3>Configuration in package.json</h3>
+<pre><code class="language-json">// package.json — add this section
+{
+  "lint-staged": {
+    "*.ts": [
+      "eslint --fix --max-warnings=0",   // fix auto-fixable issues; fail if any remain
+      "prettier --write"                 // format the file
+    ],
+    "*.{json,md,yml,yaml}": [
+      "prettier --write"                 // format config/docs files too
+    ]
+  }
+}
+</code></pre>
+
+<h3>Why <code>--max-warnings=0</code></h3>
+
+<p>By default, ESLint exits with code 0 (success) even if there are warnings. With <code>--max-warnings=0</code>, any warning also aborts the commit. This is the correct setting for pre-commit — you want clean code to enter the repo, not just code with no errors but ten warnings.</p>
+
+<!-- DIAGRAM 5: lint-staged — only changed files -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 195" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">lint-staged — only lint what changed</text>
+
+  <!-- Without lint-staged -->
+  <rect x="20" y="40" width="330" height="140" rx="8" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="185" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">Without lint-staged</text>
+  <text x="185" y="80"  text-anchor="middle" font-size="9" fill="#202124">npm run lint runs on ALL 847 files</text>
+  <text x="185" y="97"  text-anchor="middle" font-size="9" fill="#202124">⏱️ takes 18–35 seconds</text>
+  <text x="185" y="114" text-anchor="middle" font-size="9" fill="#202124">developers start skipping git hooks</text>
+  <text x="185" y="131" text-anchor="middle" font-size="9" fill="#202124">or use --no-verify to bypass them</text>
+  <text x="185" y="163" text-anchor="middle" font-size="10" font-weight="700" fill="#c62828">Result: tooling abandoned within a week</text>
+
+  <!-- With lint-staged -->
+  <rect x="410" y="40" width="330" height="140" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="575" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">With lint-staged</text>
+  <text x="575" y="80"  text-anchor="middle" font-size="9" fill="#202124">only lints 2 staged files</text>
+  <text x="575" y="97"  text-anchor="middle" font-size="9" fill="#202124">⏱️ takes 0.4–1.2 seconds</text>
+  <text x="575" y="114" text-anchor="middle" font-size="9" fill="#202124">fast enough that nobody notices</text>
+  <text x="575" y="131" text-anchor="middle" font-size="9" fill="#202124">gets committed to the habit</text>
+  <text x="575" y="163" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">Result: enforced automatically, forever</text>
+</svg>
+</div>
+
+<h3>What happens when lint-staged runs</h3>
+<pre><code class="language-text">$ git commit -m "feat: add task filtering"
+
+✔ Preparing lint-staged...
+✔ Running tasks for staged files...
+  ❯ *.ts — 2 files
+    ✔ eslint --fix --max-warnings=0
+    ✔ prettier --write
+  ❯ *.json — 1 file
+    ✔ prettier --write
+✔ Applying modifications from tasks...
+✔ Restoring to original state because of errors... (if any)
+✔ Cleaning up temporary files...
+[main 3a4f1b2] feat: add task filtering
+</code></pre>
+
+<div class="tip">
+<p>💡 <strong>lint-staged auto-stages Prettier fixes.</strong> When Prettier reformats a file, lint-staged automatically <code>git add</code>s the reformatted version before the commit is saved. The committed file is always the formatted one — developers don't have to re-stage after formatting.</p>
+</div>
+
+<hr />
+
+<h2>6. CommitLint — Enforcing Conventional Commits</h2>
+
+<p>Conventional Commits is a specification for writing structured commit messages. The format: <code>&lt;type&gt;(&lt;scope&gt;): &lt;description&gt;</code>. Example: <code>feat(tasks): add cursor-based pagination</code>. This sounds like a minor formality. In practice it enables two critical workflows: <strong>automated changelogs</strong> (tools like <code>standard-version</code> read commit messages to generate <code>CHANGELOG.md</code> automatically) and <strong>semantic versioning</strong> (a <code>feat:</code> bumps the minor version, a <code>fix:</code> bumps the patch, a <code>BREAKING CHANGE:</code> bumps the major).</p>
+
+<h3>Installation</h3>
+<pre><code class="language-bash">npm install --save-dev @commitlint/cli @commitlint/config-conventional
+</code></pre>
+
+<h3>Configuration</h3>
+<pre><code class="language-javascript">// commitlint.config.js — project root
+module.exports = {
+  extends: ['@commitlint/config-conventional'],
+
+  // You can add custom rules on top:
+  rules: {
+    'scope-enum': [
+      2,        // 2 = error (1 = warn, 0 = off)
+      'always',
+      [
+        // Force scope to be one of your actual module names
+        // This prevents "feat(misc): ..." or "feat(stuff): ..."
+        'auth',
+        'tasks',
+        'users',
+        'common',
+        'prisma',
+        'config',
+        'infra',
+        'deps',    // for dependency updates
+        'ci',      // for CI pipeline changes
+        'docs',    // for documentation
+      ],
+    ],
+    'subject-case': [2, 'always', 'lower-case'],   // lowercase description
+    'subject-max-length': [2, 'always', 72],        // GitHub truncates at 72 chars
+    'body-max-line-length': [2, 'always', 100],
+  },
+};
+</code></pre>
+
+<h3>The Conventional Commit Types</h3>
+
+<table>
+<thead><tr><th>Type</th><th>When to use</th><th>Version bump</th><th>Appears in changelog</th></tr></thead>
+<tbody>
+<tr><td><code>feat</code></td><td>New feature for the user</td><td>minor (1.0.0 → 1.1.0)</td><td>✅ Yes — Features section</td></tr>
+<tr><td><code>fix</code></td><td>Bug fix for the user</td><td>patch (1.0.0 → 1.0.1)</td><td>✅ Yes — Bug Fixes section</td></tr>
+<tr><td><code>perf</code></td><td>Performance improvement</td><td>patch</td><td>✅ Yes</td></tr>
+<tr><td><code>refactor</code></td><td>Code change that neither adds a feature nor fixes a bug</td><td>none</td><td>✅ Yes</td></tr>
+<tr><td><code>test</code></td><td>Adding or updating tests</td><td>none</td><td>❌ No</td></tr>
+<tr><td><code>docs</code></td><td>Documentation only changes</td><td>none</td><td>❌ No</td></tr>
+<tr><td><code>chore</code></td><td>Build process, dependency updates, tooling</td><td>none</td><td>❌ No</td></tr>
+<tr><td><code>ci</code></td><td>CI configuration changes</td><td>none</td><td>❌ No</td></tr>
+<tr><td><code>style</code></td><td>Formatting only (no logic change)</td><td>none</td><td>❌ No</td></tr>
+<tr><td><code>BREAKING CHANGE</code></td><td>In commit footer — breaks API compatibility</td><td>major (1.0.0 → 2.0.0)</td><td>✅ Yes — Breaking Changes</td></tr>
+</tbody>
+</table>
+
+<h3>Real commit message examples</h3>
+<pre><code class="language-text"># ✅ Good — clear, scoped, describes what changed for the user
+feat(tasks): add cursor-based pagination to GET /tasks
+
+# ✅ Good — bug fix with ticket reference
+fix(auth): refresh token not invalidated on logout
+
+Closes #247
+
+# ✅ Good — breaking change documented in footer
+feat(tasks)!: change response shape to include meta envelope
+
+BREAKING CHANGE: GET /tasks now returns { data: Task[], meta: { total, nextCursor } }
+instead of Task[]. Update all clients to read response.data.
+
+# ❌ Bad — no type, no scope, past tense, vague
+Fixed stuff
+
+# ❌ Bad — wrong type (this is a fix, not a feature)
+feat: fixed the bug where tasks weren't loading
+
+# ❌ Bad — scope not in allowed list
+feat(backend): add search endpoint
+</code></pre>
+
+<!-- DIAGRAM 6: conventional commit anatomy -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 185" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Conventional commit anatomy</text>
+
+  <!-- The commit string -->
+  <rect x="20" y="40" width="720" height="40" rx="6" fill="#f6f8fa" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="380" y="66" text-anchor="middle" font-family="monospace" font-size="13" fill="#202124">feat(tasks): add cursor-based pagination to GET /tasks</text>
+
+  <!-- Brackets: type -->
+  <line x1="56"  y1="80" x2="56"  y2="95" stroke="#c62828" stroke-width="1.5"/>
+  <line x1="100" y1="80" x2="100" y2="95" stroke="#c62828" stroke-width="1.5"/>
+  <line x1="56"  y1="95" x2="100" y2="95" stroke="#c62828" stroke-width="1.5"/>
+  <text x="78"   y="112" text-anchor="middle" font-size="9" fill="#c62828">type</text>
+  <text x="78"   y="124" text-anchor="middle" font-size="8" fill="#c62828">feat/fix/chore…</text>
+
+  <!-- Brackets: scope -->
+  <line x1="105" y1="80" x2="105" y2="95" stroke="#9c27b0" stroke-width="1.5"/>
+  <line x1="155" y1="80" x2="155" y2="95" stroke="#9c27b0" stroke-width="1.5"/>
+  <line x1="105" y1="95" x2="155" y2="95" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="130"  y="112" text-anchor="middle" font-size="9" fill="#9c27b0">scope</text>
+  <text x="130"  y="124" text-anchor="middle" font-size="8" fill="#9c27b0">module name</text>
+
+  <!-- Colon -->
+  <line x1="160" y1="80" x2="160" y2="95" stroke="#e8710a" stroke-width="1.5"/>
+  <line x1="175" y1="80" x2="175" y2="95" stroke="#e8710a" stroke-width="1.5"/>
+  <line x1="160" y1="95" x2="175" y2="95" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="168"  y="112" text-anchor="middle" font-size="9" fill="#e8710a">":"</text>
+  <text x="168"  y="124" text-anchor="middle" font-size="8" fill="#e8710a">separator</text>
+
+  <!-- Description -->
+  <line x1="176" y1="80" x2="176" y2="95" stroke="#188038" stroke-width="1.5"/>
+  <line x1="730" y1="80" x2="730" y2="95" stroke="#188038" stroke-width="1.5"/>
+  <line x1="176" y1="95" x2="730" y2="95" stroke="#188038" stroke-width="1.5"/>
+  <text x="453"  y="112" text-anchor="middle" font-size="9" fill="#188038">description</text>
+  <text x="453"  y="124" text-anchor="middle" font-size="8" fill="#188038">imperative mood · lowercase · no period · max 72 chars</text>
+
+  <!-- Optional body/footer note -->
+  <text x="380" y="158" text-anchor="middle" font-size="9" fill="#5f6368">Optional: blank line + body for longer description</text>
+  <text x="380" y="172" text-anchor="middle" font-size="9" fill="#5f6368">Optional: blank line + footer for BREAKING CHANGE: or Closes #123</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>7. The Full Pipeline — How It All Fits Together</h2>
+
+<!-- DIAGRAM 7: complete pipeline -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a7" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a7g" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="a7r" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Complete code quality pipeline</text>
+
+  <!-- Row 1: Developer writes code -->
+  <rect x="10"  y="40" width="130" height="55" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="75"  y="63" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">Developer</text>
+  <text x="75"  y="78" text-anchor="middle" font-size="9"  fill="#5f6368">writes TypeScript</text>
+  <text x="75"  y="91" text-anchor="middle" font-size="9"  fill="#5f6368">saves the file</text>
+
+  <path d="M140,67 H165" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a7)"/>
+
+  <rect x="165" y="40" width="130" height="55" rx="6" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="230" y="63" text-anchor="middle" font-size="10" font-weight="700" fill="#9c27b0">VSCode</text>
+  <text x="230" y="78" text-anchor="middle" font-size="9"  fill="#5f6368">ESLint underlines errors</text>
+  <text x="230" y="91" text-anchor="middle" font-size="9"  fill="#5f6368">Prettier formats on save</text>
+
+  <path d="M295,67 H320" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a7)"/>
+
+  <rect x="320" y="40" width="130" height="55" rx="6" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="385" y="63" text-anchor="middle" font-size="10" font-weight="700" fill="#e8710a">git add .</text>
+  <text x="385" y="78" text-anchor="middle" font-size="9"  fill="#5f6368">stage changes</text>
+
+  <path d="M450,67 H475" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a7)"/>
+
+  <rect x="475" y="40" width="130" height="55" rx="6" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="540" y="63" text-anchor="middle" font-size="10" font-weight="700" fill="#e8710a">git commit</text>
+  <text x="540" y="78" text-anchor="middle" font-size="9"  fill="#5f6368">triggers Husky</text>
+
+  <!-- pre-commit section -->
+  <path d="M540,95 L540,130" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a7)"/>
+  <text x="555" y="115" font-size="9" fill="#1a73e8">hook</text>
+
+  <rect x="320" y="130" width="260" height="65" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="450" y="152" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">pre-commit hook: lint-staged</text>
+  <text x="450" y="170" text-anchor="middle" font-size="9"  fill="#202124">① ESLint --fix on staged .ts files</text>
+  <text x="450" y="185" text-anchor="middle" font-size="9"  fill="#202124">② Prettier --write on staged files</text>
+
+  <!-- Fail left -->
+  <path d="M320,162 H200" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#a7r)"/>
+  <text x="260" y="155" text-anchor="middle" font-size="9" fill="#c62828">ESLint errors</text>
+  <rect x="60" y="148" width="140" height="32" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.3"/>
+  <text x="130" y="169" text-anchor="middle" font-size="9" fill="#c62828">commit aborted · fix errors</text>
+
+  <!-- pass down -->
+  <path d="M450,195 L450,230" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#a7g)"/>
+
+  <rect x="320" y="230" width="260" height="55" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="450" y="252" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">commit-msg hook: CommitLint</text>
+  <text x="450" y="270" text-anchor="middle" font-size="9"  fill="#202124">validates conventional commit format</text>
+
+  <!-- Fail left -->
+  <path d="M320,257 H200" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#a7r)"/>
+  <text x="260" y="250" text-anchor="middle" font-size="9" fill="#c62828">bad message</text>
+  <rect x="60" y="243" width="140" height="32" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.3"/>
+  <text x="130" y="264" text-anchor="middle" font-size="9" fill="#c62828">commit aborted · fix message</text>
+
+  <!-- pass down to commit saved -->
+  <path d="M450,285 L450,300" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#a7g)"/>
+  <rect x="330" y="300" width="240" height="14" rx="4" fill="#188038"/>
+  <text x="450" y="312" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">✅ commit saved to local repo</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>8. TypeScript Configuration — tsconfig for Quality</h2>
+
+<p>ESLint's type-aware rules depend on TypeScript's type checker. That means the stricter your <code>tsconfig.json</code>, the more bugs ESLint can find. NestJS ships with a reasonable default, but there are additional flags worth enabling for production code:</p>
+
+<pre><code class="language-json">// tsconfig.json — additions to the NestJS default
+{
+  "compilerOptions": {
+    "module": "commonjs",
+    "declaration": true,
+    "removeComments": true,
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "allowSyntheticDefaultImports": true,
+    "target": "ES2021",
+    "sourceMap": true,
+    "outDir": "./dist",
+    "baseUrl": "./",
+    "incremental": true,
+    "skipLibCheck": true,
+    "strictNullChecks": true,          // ← null/undefined are not assignable to other types
+    "noImplicitAny": true,             // ← all variables must have explicit types
+    "strictPropertyInitialization": true,  // ← class properties must be initialised
+    "noUncheckedIndexedAccess": true,  // ← array[0] returns T | undefined, not T
+    "noImplicitReturns": true,         // ← all code paths must return a value
+    "noFallthroughCasesInSwitch": true,// ← every switch case must break or return
+    "paths": {
+      "@modules/*":  ["src/modules/*"],
+      "@common/*":   ["src/common/*"],
+      "@config/*":   ["src/config/*"],
+      "@infra/*":    ["src/infrastructure/*"]
+    }
+  }
+}
+</code></pre>
+
+<div class="warn">
+<p>⚠️ <strong>Enabling <code>noUncheckedIndexedAccess</code> on an existing project</strong> — this flag will immediately surface dozens of potential null reference bugs you didn't know you had (e.g., <code>array[0].name</code> is now a type error because the element might not exist). This is a good thing — it surfaces real bugs. Fix them with optional chaining: <code>array[0]?.name</code>. Don't turn it off.</p>
+</div>
+
+<hr />
+
+<h2>9. The package.json — Complete Scripts Section</h2>
+
+<pre><code class="language-json">// package.json — complete scripts section
+{
+  "scripts": {
+    // Development
+    "start:dev": "nest start --watch",
+    "start:debug": "nest start --debug --watch",
+
+    // Build
+    "build": "nest build",
+    "start:prod": "node dist/main",
+
+    // Linting (separate so CI can call lint:ci without auto-fixing)
+    "lint":    "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
+    "lint:ci": "eslint \"{src,apps,libs,test}/**/*.ts\" --max-warnings=0",
+
+    // Formatting
+    "format":     "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "format:ci":  "prettier --check \"src/**/*.ts\" \"test/**/*.ts\"",
+
+    // Type checking (separate from build — runs tsc --noEmit, faster)
+    "typecheck": "tsc --noEmit",
+
+    // Testing
+    "test":       "jest",
+    "test:watch": "jest --watch",
+    "test:cov":   "jest --coverage",
+    "test:e2e":   "jest --config ./test/jest-e2e.json",
+
+    // Quality gate — run all checks (useful locally and in CI)
+    "quality": "npm run typecheck && npm run lint:ci && npm run format:ci && npm run test",
+
+    // Husky setup (runs automatically on npm install)
+    "prepare": "husky"
+  }
+}
+</code></pre>
+
+<hr />
+
+<h2>10. CI Integration — GitHub Actions</h2>
+
+<p>Local hooks prevent bad code from entering the repo from your machine. But what about teammates who bypass hooks with <code>git commit --no-verify</code>? Or commits pushed directly to the branch? CI is the second line of defence — it runs the same checks on every pull request, no matter how the code was committed.</p>
+
+<pre><code class="language-yaml"># .github/workflows/quality.yml
+name: Code Quality
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'               # cache node_modules between runs
+
+      - name: Install dependencies
+        run: npm ci                  # ci = clean install (reproducible)
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: ESLint
+        run: npm run lint:ci         # no --fix in CI — errors should fail the build
+
+      - name: Prettier
+        run: npm run format:ci       # --check mode: exits non-zero if any file would change
+
+      - name: Unit tests
+        run: npm run test:cov        # run with coverage
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        with:
+          file: ./coverage/lcov.info
+          fail_ci_if_error: false    # don't fail the build for coverage upload issues
+</code></pre>
+
+<!-- DIAGRAM 8: local vs CI defence layers -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 195" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a8" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Two defence layers — local hooks + CI pipeline</text>
+
+  <!-- Layer 1 -->
+  <rect x="20" y="40" width="220" height="135" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="130" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">Layer 1: Local (Husky)</text>
+  <text x="130" y="82"  text-anchor="middle" font-size="9" fill="#202124">ESLint + Prettier (lint-staged)</text>
+  <text x="130" y="98"  text-anchor="middle" font-size="9" fill="#202124">CommitLint (message format)</text>
+  <text x="130" y="114" text-anchor="middle" font-size="9" fill="#202124">Runs in &lt;2 seconds</text>
+  <text x="130" y="130" text-anchor="middle" font-size="9" fill="#202124">Only on staged files</text>
+  <text x="130" y="160" text-anchor="middle" font-size="9" font-style="italic" fill="#5f6368">Can be bypassed with --no-verify</text>
+
+  <path d="M240,107 H280" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a8)"/>
+  <text x="262" y="100" text-anchor="middle" font-size="8" fill="#5f6368">code</text>
+  <text x="262" y="112" text-anchor="middle" font-size="8" fill="#5f6368">pushed</text>
+
+  <!-- Layer 2 -->
+  <rect x="280" y="40" width="220" height="135" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="390" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">Layer 2: CI (GitHub Actions)</text>
+  <text x="390" y="82"  text-anchor="middle" font-size="9" fill="#202124">ESLint (full project, --max-warnings=0)</text>
+  <text x="390" y="98"  text-anchor="middle" font-size="9" fill="#202124">Prettier --check (no auto-fix)</text>
+  <text x="390" y="114" text-anchor="middle" font-size="9" fill="#202124">TypeScript typecheck</text>
+  <text x="390" y="130" text-anchor="middle" font-size="9" fill="#202124">Full test suite</text>
+  <text x="390" y="160" text-anchor="middle" font-size="9" font-style="italic" fill="#5f6368">Cannot be bypassed — blocks merge</text>
+
+  <path d="M500,107 H540" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a8)"/>
+
+  <!-- Result -->
+  <rect x="540" y="60" width="200" height="75" rx="8" fill="#188038"/>
+  <text x="640" y="88" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">PR merged to main</text>
+  <text x="640" y="107" text-anchor="middle" font-size="9"  fill="#fff">All quality gates passed.</text>
+  <text x="640" y="122" text-anchor="middle" font-size="9"  fill="#fff">Code is clean, typed, tested.</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>11. Full Setup Walkthrough — Zero to Configured in 15 Minutes</h2>
+
+<p>Here's the exact sequence to run on a fresh NestJS project or an existing one:</p>
+
+<pre><code class="language-bash"># Step 1: Install all dependencies at once
+npm install --save-dev \
+  @typescript-eslint/parser \
+  @typescript-eslint/eslint-plugin \
+  eslint-plugin-import \
+  eslint-import-resolver-typescript \
+  prettier \
+  eslint-config-prettier \
+  husky \
+  lint-staged \
+  @commitlint/cli \
+  @commitlint/config-conventional
+
+# Step 2: Initialise Husky
+npx husky init
+# Creates .husky/ directory and adds "prepare" script to package.json
+
+# Step 3: Create the pre-commit hook
+echo "npx lint-staged" > .husky/pre-commit
+chmod +x .husky/pre-commit
+
+# Step 4: Create the commit-msg hook
+echo 'npx --no -- commitlint --edit "$1"' > .husky/commit-msg
+chmod +x .husky/commit-msg
+
+# Step 5: Create config files (see Sections 2–6 for contents)
+touch .eslintrc.js .prettierrc .prettierignore commitlint.config.js
+
+# Step 6: Add lint-staged config to package.json (see Section 5)
+
+# Step 7: Test the setup
+git add .
+git commit -m "chore(ci): add code quality tooling"
+# Should see lint-staged running, then CommitLint passing
+</code></pre>
+
+<div class="tip">
+<p>💡 <strong>On an existing project with existing errors:</strong> run <code>npm run lint -- --fix</code> first to auto-fix everything fixable, then manually fix the remaining errors before activating the pre-commit hook. Otherwise every commit will be blocked on day one and the team will revolt.</p>
+</div>
+
+<hr />
+
+<h2>12. Common Problems and Fixes</h2>
+
+<table>
+<thead><tr><th>Problem</th><th>Cause</th><th>Fix</th></tr></thead>
+<tbody>
+<tr>
+  <td><code>Cannot find module 'tsconfig.json'</code> in ESLint</td>
+  <td><code>parserOptions.tsconfigRootDir</code> is wrong</td>
+  <td>Set <code>tsconfigRootDir: __dirname</code> in <code>.eslintrc.js</code></td>
+</tr>
+<tr>
+  <td>ESLint and Prettier fight over formatting</td>
+  <td><code>prettier</code> not last in <code>extends</code></td>
+  <td>Move <code>'prettier'</code> to the last entry in the <code>extends</code> array</td>
+</tr>
+<tr>
+  <td>Husky not running on team member's machine</td>
+  <td><code>npm install</code> not run after cloning</td>
+  <td>Verify <code>"prepare": "husky"</code> is in package.json scripts</td>
+</tr>
+<tr>
+  <td><code>hint: The '.husky/pre-commit' hook was ignored</code></td>
+  <td>Hook file missing execute permission</td>
+  <td><code>chmod +x .husky/pre-commit</code></td>
+</tr>
+<tr>
+  <td><code>import/no-cycle</code> slows lint to 30+ seconds</td>
+  <td>Cycle detection traverses entire import graph</td>
+  <td>Use <code>"import/no-cycle": ["error", { "maxDepth": 3 }]</code> to limit depth</td>
+</tr>
+<tr>
+  <td>CommitLint rejects valid-looking messages</td>
+  <td>Scope not in <code>scope-enum</code> list</td>
+  <td>Add the new scope to <code>commitlint.config.js</code> or remove <code>scope-enum</code> rule</td>
+</tr>
+<tr>
+  <td>lint-staged runs on test files with stricter rules</td>
+  <td>No <code>overrides</code> section in <code>.eslintrc.js</code></td>
+  <td>Add <code>overrides</code> block relaxing rules for <code>*.spec.ts</code> (see Section 2)</td>
+</tr>
+<tr>
+  <td>Prisma-generated types fail <code>no-explicit-any</code></td>
+  <td>Generated code uses <code>any</code></td>
+  <td>Add <code>prisma/generated/</code> to <code>.eslintignore</code></td>
+</tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>13. The Payoff — What Your Team Gets After Setup</h2>
+
+<p>One week after full setup, the change in developer experience is measurable:</p>
+
+<table>
+<thead><tr><th>Before</th><th>After</th></tr></thead>
+<tbody>
+<tr>
+  <td>PR diffs contain 200+ formatting-only lines</td>
+  <td>PRs contain only logic changes — reviewers focus on what matters</td>
+</tr>
+<tr>
+  <td>"Use single quotes" comments in code review</td>
+  <td>Zero style comments in code review — Prettier settled it permanently</td>
+</tr>
+<tr>
+  <td>Floating promises caught in production (user-visible bug)</td>
+  <td>Caught at save time in the editor before the code is even committed</td>
+</tr>
+<tr>
+  <td>Circular imports discovered at startup or runtime</td>
+  <td>Caught by <code>import/no-cycle</code> at lint time</td>
+</tr>
+<tr>
+  <td><code>git log</code> full of "fixed stuff", "wip", "asdf"</td>
+  <td>Every commit is machine-readable: <code>feat(tasks): …</code>, <code>fix(auth): …</code></td>
+</tr>
+<tr>
+  <td>CHANGELOG written manually (rarely, inaccurately)</td>
+  <td>CHANGELOG generated automatically from commit history with <code>standard-version</code></td>
+</tr>
+<tr>
+  <td>New developer onboarding: "ask someone how we format code here"</td>
+  <td>New developer onboarding: <code>npm install</code> → everything is configured automatically</td>
+</tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>14. Your Exercise</h2>
+
+<ol>
+  <li>Install all five tools (<code>@typescript-eslint/*</code>, <code>eslint-plugin-import</code>, <code>prettier</code>, <code>eslint-config-prettier</code>, <code>husky</code>, <code>lint-staged</code>, <code>@commitlint/cli</code>, <code>@commitlint/config-conventional</code>) in your task-manager project.</li>
+  <li>Create <code>.eslintrc.js</code> with all the rules from Section 2. Run <code>npm run lint</code> and count how many issues it finds. Fix the auto-fixable ones first (<code>--fix</code>), then manually fix the rest.</li>
+  <li>Create <code>.prettierrc</code> and <code>.prettierignore</code> from Section 3. Run <code>npm run format</code> and review what changed.</li>
+  <li>Create <code>.vscode/settings.json</code> from Section 3. Reopen a <code>.ts</code> file and verify format-on-save works.</li>
+  <li>Initialise Husky and create both hooks (<code>pre-commit</code> calling lint-staged, <code>commit-msg</code> calling CommitLint). Add the <code>lint-staged</code> config to <code>package.json</code>.</li>
+  <li>Create <code>commitlint.config.js</code> with <code>scope-enum</code> set to your actual module names (<code>auth</code>, <code>tasks</code>, <code>users</code>, <code>common</code>, <code>prisma</code>).</li>
+  <li>Test the full pipeline: make a small change, stage it (<code>git add</code>), then try to commit with a bad message like <code>git commit -m "fixed stuff"</code>. It should fail. Then commit with a proper message like <code>git commit -m "chore(ci): add code quality tooling"</code>. It should pass.</li>
+  <li><em>Bonus:</em> create the GitHub Actions workflow from Section 10. Push to a feature branch and check that the CI pipeline runs all quality checks on GitHub.</li>
+  <li><em>Challenge:</em> introduce a deliberate floating promise bug in <code>tasks.service.ts</code> (call an async method without <code>await</code>). Verify that ESLint underlines it in VSCode and that <code>git commit</code> fails until you fix it.</li>
+</ol>
+
+<hr />
+
+<h2>15. Recap</h2>
+
+<ul>
+  <li><strong>ESLint</strong> is for bugs and patterns — <code>no-floating-promises</code>, <code>import/no-cycle</code>, <code>no-unused-vars</code>, type-safety rules. Set the bug-catching rules to <code>"error"</code>, style preferences to Prettier.</li>
+  <li><strong>Prettier</strong> ends all formatting arguments by making formatting a machine decision. Configure it once, commit the config, and formatting is the same for every developer on every machine forever.</li>
+  <li><strong>They don't compete</strong>: ESLint finds bugs, Prettier formats code. Add <code>eslint-config-prettier</code> last in <code>extends</code> to prevent conflicts.</li>
+  <li><strong>Husky</strong> stores git hooks in the repository. They activate automatically on <code>npm install</code> — no manual setup for new developers.</li>
+  <li><strong>lint-staged</strong> runs linters only on changed files. This keeps the pre-commit hook under 2 seconds — fast enough that developers never want to bypass it.</li>
+  <li><strong>CommitLint</strong> enforces Conventional Commits. This isn't about aesthetics — it enables automated changelogs and semantic versioning in your release pipeline.</li>
+  <li><strong>CI is the safety net</strong>. Hooks can be bypassed with <code>--no-verify</code>. CI cannot. Both layers are necessary.</li>
+</ul>
+
+<blockquote>
+<p><strong>Next:</strong> Advanced Lesson 3 — Filtering, Sorting &amp; Full-Text Search. The architecture is clean and the quality tooling is in place. Now we build the first production API pattern: a reusable query-builder that turns <code>?search=milk&amp;status=open&amp;sortBy=title&amp;order=asc</code> into typed Prisma <code>where</code> and <code>orderBy</code> objects — and works for every list endpoint in the application.</p>
+</blockquote>
+
+</body></html>

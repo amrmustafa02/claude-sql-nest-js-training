@@ -1,0 +1,1211 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Lesson 3 — Filtering, Sorting &amp; Full-Text Search</title>
+<style>
+  :root {
+    --blue:#1a73e8; --ink:#202124; --muted:#5f6368;
+    --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa;
+    --green:#188038; --orange:#e8710a; --red:#c62828; --purple:#9c27b0;
+  }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+         color:var(--ink); line-height:1.65; max-width:900px;
+         margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--orange); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue);
+       border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.88em;
+         font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px;
+        overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.87em; line-height:1.55; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.93rem; }
+  th, td { border:1px solid var(--line); padding:8px 13px; text-align:left; vertical-align:top; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0;
+               padding:.5em 1.2em; background:#f8faff;
+               color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.6em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line);
+                 border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn   { border-left:4px solid var(--orange); background:#fff8f1; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip    { border-left:4px solid var(--green);  background:#f0faf4; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .rule   { border-left:4px solid var(--purple); background:#faf0ff; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .danger { border-left:4px solid var(--red);    background:#fff3f2; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .story  { border-left:4px solid var(--blue);   background:#f0f4ff; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .bad  { background:#fff3f2; border:1px solid #c62828; border-radius:8px; padding:14px; margin:.8em 0; }
+  .good { background:#f0faf4; border:1px solid #188038; border-radius:8px; padding:14px; margin:.8em 0; }
+  .bad h4  { color:#c62828; margin-top:0; }
+  .good h4 { color:#188038; margin-top:0; }
+</style></head><body>
+
+<h1>Advanced Lesson 3 — Filtering, Sorting &amp; Full-Text Search</h1>
+<p><em>Module 2 · Advanced Track · ~3 hrs · Prerequisite: Advanced Lessons 1–2</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> build a reusable query-builder pattern that turns a URL like <code>GET /tasks?search=buy&amp;status=open&amp;priority=high&amp;sortBy=title&amp;order=asc</code> into a typed, injection-safe Prisma <code>where</code> / <code>orderBy</code> object — and make it work for every list endpoint in the application without duplicating code.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. The Problem — What "Return All Tasks" Actually Means in Production</h2>
+
+<p>Every tutorial starts with <code>GET /tasks</code> returning all tasks. That works for a 10-row seed database. In production, a user can have 50,000 tasks. Returning all of them:</p>
+
+<ul>
+  <li>Sends megabytes of JSON to a mobile client on a slow connection</li>
+  <li>Serialises and allocates every row in Node.js memory simultaneously</li>
+  <li>Performs a full table scan on PostgreSQL even with indexes</li>
+  <li>Makes the frontend completely unusable — it can't render 50,000 rows</li>
+</ul>
+
+<div class="story">
+<p>🗣️ <strong>Real-world war story:</strong> A project management SaaS had <code>GET /projects</code> returning all projects for the organisation. For their largest enterprise customer (a consultancy with 4,000 projects), this endpoint took 14 seconds and returned 8MB of JSON. Their customer's project manager would click "Projects" and the page would hang. The fix was adding filtering + pagination in one afternoon — the same endpoint dropped to 80ms. The customer renewed their contract the following week.</p>
+</div>
+
+<p>Filtering and sorting are not nice-to-have features. They are correctness requirements for any list endpoint with real data.</p>
+
+<!-- DIAGRAM 1: the full request pipeline for a filtered query -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 175" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Filtered query — request to database</text>
+
+  <rect x="10"  y="40" width="135" height="60" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="77"  y="64" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">HTTP Request</text>
+  <text x="77"  y="80" text-anchor="middle" font-size="8" fill="#5f6368">GET /tasks?search=buy</text>
+  <text x="77"  y="93" text-anchor="middle" font-size="8" fill="#5f6368">&amp;status=open&amp;sortBy=title</text>
+
+  <path d="M145,70 H175" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+
+  <rect x="175" y="40" width="135" height="60" rx="6" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="242" y="64" text-anchor="middle" font-size="9" font-weight="700" fill="#e8710a">Controller</text>
+  <text x="242" y="80" text-anchor="middle" font-size="8" fill="#5f6368">Parses @Query() into</text>
+  <text x="242" y="93" text-anchor="middle" font-size="8" fill="#5f6368">TaskQueryDto (validated)</text>
+
+  <path d="M310,70 H340" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+
+  <rect x="340" y="40" width="135" height="60" rx="6" fill="#fef7e0" stroke="#f9ab00" stroke-width="1.5"/>
+  <text x="407" y="64" text-anchor="middle" font-size="9" font-weight="700" fill="#f9ab00">Service</text>
+  <text x="407" y="80" text-anchor="middle" font-size="8" fill="#5f6368">Calls buildWhereClause()</text>
+  <text x="407" y="93" text-anchor="middle" font-size="8" fill="#5f6368">Calls buildOrderBy()</text>
+
+  <path d="M475,70 H505" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+
+  <rect x="505" y="40" width="135" height="60" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="572" y="64" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">Repository</text>
+  <text x="572" y="80" text-anchor="middle" font-size="8" fill="#5f6368">prisma.task.findMany({</text>
+  <text x="572" y="93" text-anchor="middle" font-size="8" fill="#5f6368">where, orderBy })</text>
+
+  <path d="M640,70 H670" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+
+  <rect x="670" y="50" width="80" height="40" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="710" y="72" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">Postgres</text>
+
+  <text x="380" y="155" text-anchor="middle" font-size="10" fill="#5f6368">The QueryDto is the contract between client and database. Validation happens once, at the boundary.</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>2. The TaskQueryDto — Typed Query Parameters</h2>
+
+<p>Query parameters arrive from the HTTP request as raw strings. <code>?status=open</code> is not a <code>TaskStatus</code> enum — it's the string <code>"open"</code>. The QueryDto uses <code>class-validator</code> and <code>class-transformer</code> to convert and validate those strings into real TypeScript types before they reach your service.</p>
+
+<h3>Install the required packages</h3>
+<pre><code class="language-bash">npm install class-validator class-transformer
+# These should already be installed if you followed Lessons 1–15
+# Confirm they're in package.json dependencies (not devDependencies)
+</code></pre>
+
+<h3>Enable the global ValidationPipe (if not already done)</h3>
+<pre><code class="language-typescript">// src/main.ts — required for class-validator to work on DTOs
+import { ValidationPipe } from '@nestjs/common';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+
+  app.useGlobalPipes(
+    new ValidationPipe({
+      transform: true,           // ← CRITICAL: enables class-transformer conversions
+      whitelist: true,           // strip properties not in the DTO
+      forbidNonWhitelisted: true, // throw if unknown properties are sent
+      transformOptions: {
+        enableImplicitConversion: true, // convert "true" → true, "1" → 1 automatically
+      },
+    }),
+  );
+
+  await app.listen(3000);
+}
+</code></pre>
+
+<h3>The TaskQueryDto</h3>
+<pre><code class="language-typescript">// src/modules/tasks/dto/task-query.dto.ts
+import {
+  IsEnum, IsOptional, IsString,
+  IsIn, MaxLength, MinLength,
+} from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+
+// ── Define the allowed values as enums / const arrays ────────────
+export enum TaskStatus {
+  OPEN       = 'open',
+  IN_PROGRESS = 'in_progress',
+  DONE       = 'done',
+}
+
+export enum TaskPriority {
+  LOW    = 'low',
+  MEDIUM = 'medium',
+  HIGH   = 'high',
+}
+
+// Allowed sort fields — explicit allowlist (prevents SQL injection via orderBy)
+export const TASK_SORT_FIELDS = ['title', 'createdAt', 'updatedAt', 'priority'] as const;
+export type TaskSortField = (typeof TASK_SORT_FIELDS)[number];
+
+export const SORT_ORDERS = ['asc', 'desc'] as const;
+export type SortOrder = (typeof SORT_ORDERS)[number];
+
+// ── The DTO ───────────────────────────────────────────────────────
+export class TaskQueryDto {
+  @ApiPropertyOptional({ description: 'Search in title and description', example: 'buy milk' })
+  @IsOptional()
+  @IsString()
+  @MinLength(2, { message: 'Search term must be at least 2 characters' })
+  @MaxLength(100)
+  @Transform(({ value }: { value: string }) => value?.trim())  // trim whitespace
+  search?: string;
+
+  @ApiPropertyOptional({ enum: TaskStatus, description: 'Filter by task status' })
+  @IsOptional()
+  @IsEnum(TaskStatus, {
+    message: `status must be one of: ${Object.values(TaskStatus).join(', ')}`,
+  })
+  status?: TaskStatus;
+
+  @ApiPropertyOptional({ enum: TaskPriority, description: 'Filter by priority' })
+  @IsOptional()
+  @IsEnum(TaskPriority)
+  priority?: TaskPriority;
+
+  @ApiPropertyOptional({
+    enum: TASK_SORT_FIELDS,
+    default: 'createdAt',
+    description: 'Field to sort by',
+  })
+  @IsOptional()
+  @IsIn(TASK_SORT_FIELDS, {
+    message: `sortBy must be one of: ${TASK_SORT_FIELDS.join(', ')}`,
+  })
+  sortBy?: TaskSortField = 'createdAt';   // default value
+
+  @ApiPropertyOptional({ enum: ['asc', 'desc'], default: 'desc' })
+  @IsOptional()
+  @IsIn(SORT_ORDERS)
+  order?: SortOrder = 'desc';             // default value
+}
+</code></pre>
+
+<!-- DIAGRAM 2: what class-transformer does to raw strings -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">class-transformer converts raw URL strings into typed values</text>
+
+  <!-- Raw query string -->
+  <rect x="10" y="40" width="310" height="145" rx="8" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="165" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">Raw query string (all strings)</text>
+  <text x="30"  y="85"  font-size="9" font-family="monospace" fill="#202124">search:  "  buy milk  "  (padded string)</text>
+  <text x="30"  y="103" font-size="9" font-family="monospace" fill="#202124">status:  "open"          (string, not enum)</text>
+  <text x="30"  y="121" font-size="9" font-family="monospace" fill="#202124">priority:"high"          (string, not enum)</text>
+  <text x="30"  y="139" font-size="9" font-family="monospace" fill="#202124">sortBy:  "title"         (could be anything)</text>
+  <text x="30"  y="157" font-size="9" font-family="monospace" fill="#202124">order:   "asc"           (could be "DROP TABLE")</text>
+  <text x="165" y="178" text-anchor="middle" font-size="9" fill="#c62828" font-style="italic">ValidationPipe + transform: true</text>
+
+  <path d="M320,112 H400" stroke="#1a73e8" stroke-width="2" fill="none" marker-end="url(#a2)"/>
+  <text x="360" y="105" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">validate</text>
+  <text x="360" y="118" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">+ transform</text>
+
+  <!-- Typed DTO -->
+  <rect x="400" y="40" width="350" height="145" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="575" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">TaskQueryDto (typed + validated)</text>
+  <text x="420" y="85"  font-size="9" font-family="monospace" fill="#202124">search:   "buy milk"    (trimmed string)</text>
+  <text x="420" y="103" font-size="9" font-family="monospace" fill="#202124">status:   TaskStatus.OPEN  (enum value)</text>
+  <text x="420" y="121" font-size="9" font-family="monospace" fill="#202124">priority: TaskPriority.HIGH (enum value)</text>
+  <text x="420" y="139" font-size="9" font-family="monospace" fill="#202124">sortBy:   "title"       (from allowlist only)</text>
+  <text x="420" y="157" font-size="9" font-family="monospace" fill="#202124">order:    "asc"         (validated enum)</text>
+  <text x="575" y="178" text-anchor="middle" font-size="9" fill="#188038" font-style="italic">Type-safe — service receives guaranteed valid data</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>3. The Controller — Wiring the QueryDto</h2>
+
+<pre><code class="language-typescript">// src/modules/tasks/tasks.controller.ts
+import { Controller, Get, Query } from '@nestjs/common';
+import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+
+import { GetUser } from '../../common/decorators/get-user.decorator';
+import { TasksService } from './tasks.service';
+import { TaskQueryDto } from './dto/task-query.dto';
+import { type User } from '../../generated/prisma/client';
+
+@ApiTags('tasks')
+@Controller('tasks')
+export class TasksController {
+  constructor(private readonly tasksService: TasksService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'List tasks with filtering, sorting, and search' })
+  // Swagger documents each query param individually:
+  @ApiQuery({ name: 'search',   required: false, description: 'Search in title + description' })
+  @ApiQuery({ name: 'status',   required: false, enum: ['open','in_progress','done'] })
+  @ApiQuery({ name: 'priority', required: false, enum: ['low','medium','high'] })
+  @ApiQuery({ name: 'sortBy',   required: false, enum: ['title','createdAt','updatedAt','priority'] })
+  @ApiQuery({ name: 'order',    required: false, enum: ['asc','desc'] })
+  findAll(
+    @GetUser() user: User,
+    @Query() query: TaskQueryDto,   // ← ValidationPipe transforms + validates this
+  ) {
+    return this.tasksService.findAll(user.id, query);
+  }
+}
+</code></pre>
+
+<div class="tip">
+<p>💡 <strong>Why <code>@Query()</code> without a property name?</strong> Using <code>@Query()</code> (no argument) injects the entire query string as an object, which the ValidationPipe then transforms and validates against <code>TaskQueryDto</code>. Using <code>@Query('status')</code> extracts just one field — useful for simple cases but bypasses class-validator for the whole DTO.</p>
+</div>
+
+<hr />
+
+<h2>4. The Query Builder — Dynamic Prisma Where Clauses</h2>
+
+<p>This is the heart of the lesson. The service receives a <code>TaskQueryDto</code> and needs to translate it into a Prisma <code>where</code> object. The naive approach hardcodes every combination. The correct approach builds the <code>where</code> object dynamically — only adding conditions for fields that were actually provided.</p>
+
+<h3>The naive approach — don't do this</h3>
+<pre><code class="language-typescript">// ❌ Naive — hardcoded conditions, doesn't scale
+async findAll(userId: number, query: TaskQueryDto) {
+  return this.prisma.task.findMany({
+    where: {
+      userId,
+      status:   query.status   ?? undefined,  // works but gets messy fast
+      priority: query.priority ?? undefined,
+      // What about search? That needs a different structure entirely
+      // What if we add 5 more filter fields next sprint?
+    },
+  });
+}
+</code></pre>
+
+<h3>The query-builder approach — composable where clauses</h3>
+<pre><code class="language-typescript">// src/modules/tasks/tasks.query-builder.ts
+import { type Prisma } from '../../generated/prisma/client';
+import { type TaskQueryDto } from './dto/task-query.dto';
+
+export class TaskQueryBuilder {
+  /**
+   * Builds a Prisma WhereInput from a validated TaskQueryDto.
+   * Only adds conditions for fields that were provided (not undefined).
+   */
+  static buildWhere(userId: number, dto: TaskQueryDto): Prisma.TaskWhereInput {
+    const where: Prisma.TaskWhereInput = {
+      userId,
+      deletedAt: null,   // always exclude soft-deleted tasks
+    };
+
+    // ── Status filter ──────────────────────────────────────────────
+    if (dto.status !== undefined) {
+      where.status = dto.status;
+    }
+
+    // ── Priority filter ────────────────────────────────────────────
+    if (dto.priority !== undefined) {
+      where.priority = dto.priority;
+    }
+
+    // ── Full-text search ───────────────────────────────────────────
+    // Search in BOTH title AND description — using OR combinator
+    if (dto.search !== undefined) {
+      where.OR = [
+        {
+          title: {
+            contains: dto.search,
+            mode: 'insensitive',   // case-insensitive — Postgres ILIKE
+          },
+        },
+        {
+          description: {
+            contains: dto.search,
+            mode: 'insensitive',
+          },
+        },
+      ];
+    }
+
+    return where;
+  }
+
+  /**
+   * Builds a Prisma OrderByInput from a validated TaskQueryDto.
+   * sortBy is guaranteed to be in the allowlist (validated in the DTO).
+   */
+  static buildOrderBy(dto: TaskQueryDto): Prisma.TaskOrderByWithRelationInput {
+    return {
+      [dto.sortBy ?? 'createdAt']: dto.order ?? 'desc',
+    };
+  }
+}
+</code></pre>
+
+<h3>The service — clean and readable</h3>
+<pre><code class="language-typescript">// src/modules/tasks/tasks.service.ts
+import { Injectable } from '@nestjs/common';
+import { TasksRepository } from './tasks.repository';
+import { TaskQueryBuilder } from './tasks.query-builder';
+import { TaskNotFoundException } from '../../common/exceptions/task-not-found.exception';
+import { type TaskQueryDto } from './dto/task-query.dto';
+import { type CreateTaskDto } from './dto/create-task.dto';
+import { type UpdateTaskDto } from './dto/update-task.dto';
+
+@Injectable()
+export class TasksService {
+  constructor(private readonly tasksRepo: TasksRepository) {}
+
+  async findAll(userId: number, query: TaskQueryDto) {
+    const where   = TaskQueryBuilder.buildWhere(userId, query);
+    const orderBy = TaskQueryBuilder.buildOrderBy(query);
+    return this.tasksRepo.findAll(where, orderBy);
+  }
+
+  async findOne(userId: number, taskId: number) {
+    const task = await this.tasksRepo.findOne(taskId, userId);
+    if (!task) throw new TaskNotFoundException(taskId);
+    return task;
+  }
+
+  async create(userId: number, dto: CreateTaskDto) {
+    return this.tasksRepo.create(userId, dto);
+  }
+
+  async update(userId: number, taskId: number, dto: UpdateTaskDto) {
+    await this.findOne(userId, taskId);
+    return this.tasksRepo.update(taskId, dto);
+  }
+
+  async remove(userId: number, taskId: number) {
+    await this.findOne(userId, taskId);
+    return this.tasksRepo.softDelete(taskId);
+  }
+}
+</code></pre>
+
+<h3>The repository — receives the built clauses</h3>
+<pre><code class="language-typescript">// src/modules/tasks/tasks.repository.ts
+import { Injectable } from '@nestjs/common';
+import { type Prisma } from '../../generated/prisma/client';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+
+@Injectable()
+export class TasksRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  findAll(
+    where: Prisma.TaskWhereInput,
+    orderBy: Prisma.TaskOrderByWithRelationInput,
+  ) {
+    return this.prisma.task.findMany({
+      where,
+      orderBy,
+      select: {            // never SELECT * in production
+        id: true,
+        title: true,
+        description: true,
+        status: true,
+        priority: true,
+        createdAt: true,
+        updatedAt: true,
+        // userId: false   ← not included: internal field, not needed by the client
+      },
+    });
+  }
+
+  findOne(id: number, userId: number) {
+    return this.prisma.task.findFirst({
+      where: { id, userId, deletedAt: null },
+    });
+  }
+
+  create(userId: number, data: Prisma.TaskCreateInput) {
+    return this.prisma.task.create({ data: { ...data, userId } });
+  }
+
+  update(id: number, data: Prisma.TaskUpdateInput) {
+    return this.prisma.task.update({ where: { id }, data });
+  }
+
+  softDelete(id: number) {
+    return this.prisma.task.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    });
+  }
+}
+</code></pre>
+
+<!-- DIAGRAM 3: query builder composition -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 245" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a3" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">How the query builder composes a Prisma where clause</text>
+
+  <!-- Input -->
+  <rect x="10" y="40" width="180" height="130" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="100" y="62" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">TaskQueryDto</text>
+  <text x="30"  y="83"  font-size="9" font-family="monospace" fill="#202124">search: "buy milk"</text>
+  <text x="30"  y="100" font-size="9" font-family="monospace" fill="#202124">status: "open"</text>
+  <text x="30"  y="117" font-size="9" font-family="monospace" fill="#202124">priority: undefined</text>
+  <text x="30"  y="134" font-size="9" font-family="monospace" fill="#202124">sortBy: "title"</text>
+  <text x="30"  y="151" font-size="9" font-family="monospace" fill="#202124">order: "asc"</text>
+
+  <path d="M190,105 H225" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#a3)"/>
+  <text x="207" y="99" text-anchor="middle" font-size="8" fill="#1a73e8">buildWhere()</text>
+
+  <!-- where output -->
+  <rect x="225" y="40" width="260" height="175" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="355" y="62" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">Prisma WhereInput (built)</text>
+  <text x="240" y="83"  font-size="9" font-family="monospace" fill="#202124">userId:    42,</text>
+  <text x="240" y="100" font-size="9" font-family="monospace" fill="#202124">deletedAt: null,</text>
+  <text x="240" y="117" font-size="9" font-family="monospace" fill="#202124">status:    'open',</text>
+  <text x="240" y="134" font-size="9" font-family="monospace" fill="#202124">// priority skipped (undefined)</text>
+  <text x="240" y="151" font-size="9" font-family="monospace" fill="#202124">OR: [</text>
+  <text x="240" y="168" font-size="9" font-family="monospace" fill="#202124">  { title: { contains: 'buy milk',</text>
+  <text x="240" y="183" font-size="9" font-family="monospace" fill="#202124">             mode: 'insensitive' } },</text>
+  <text x="240" y="198" font-size="9" font-family="monospace" fill="#202124">  { description: { contains: 'buy milk' } }</text>
+  <text x="240" y="213" font-size="9" font-family="monospace" fill="#202124">]</text>
+
+  <!-- orderBy output -->
+  <path d="M190,165 H480" stroke="#1a73e8" stroke-width="1" stroke-dasharray="4,3" fill="none" marker-end="url(#a3)"/>
+  <text x="335" y="228" text-anchor="middle" font-size="9" fill="#1a73e8">buildOrderBy()</text>
+  <rect x="490" y="210" width="260" height="26" rx="6" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="510" y="228" font-size="9" font-family="monospace" fill="#202124">orderBy: &#123; title: 'asc' &#125;</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>5. Sort Injection — The Security Hole Nobody Talks About</h2>
+
+<p>SQL injection via <code>ORDER BY</code> is less well-known than injection in <code>WHERE</code> clauses, but it's real. In most ORMs including Prisma, the <code>orderBy</code> field name comes from your code — not from user input — so direct SQL injection isn't possible. But there's a subtler attack: if you pass the user's <code>sortBy</code> value directly to Prisma without validation, an attacker can sort by internal fields you never intended to expose.</p>
+
+<div class="danger">
+<p>⚠️ <strong>The exposure risk:</strong> if your <code>Task</code> model has a <code>passwordHash</code> field (accidentally joined from a user) or an <code>internalScore</code> field, an attacker who can sort by any field can use binary search to <em>infer the value</em> of that field without it ever appearing in the response. This is a timing/ordering side-channel attack.</p>
+</div>
+
+<div class="bad">
+<h4>❌ Dangerous — passes sortBy directly to Prisma</h4>
+<pre><code class="language-typescript">// DO NOT do this — user controls which field to sort by
+const tasks = await prisma.task.findMany({
+  orderBy: {
+    [query.sortBy]: query.order,   // if sortBy = "user.passwordHash", this exposes ordering
+  },
+});
+</code></pre>
+</div>
+
+<div class="good">
+<h4>✅ Safe — allowlist validated in the DTO</h4>
+<pre><code class="language-typescript">// The DTO uses @IsIn(TASK_SORT_FIELDS) — only these values can reach the service:
+export const TASK_SORT_FIELDS = ['title', 'createdAt', 'updatedAt', 'priority'] as const;
+
+// The query builder uses the validated value directly — safe
+static buildOrderBy(dto: TaskQueryDto): Prisma.TaskOrderByWithRelationInput {
+  return {
+    [dto.sortBy ?? 'createdAt']: dto.order ?? 'desc',
+  };
+}
+// sortBy is guaranteed to be 'title' | 'createdAt' | 'updatedAt' | 'priority'
+// Nothing else can pass through the ValidationPipe
+</code></pre>
+</div>
+
+<!-- DIAGRAM 4: allowlist validation flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 160" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a4g" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="a4r" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Sort field allowlist — requests in, valid values out</text>
+
+  <!-- Inputs -->
+  <rect x="10" y="50" width="115" height="30" rx="4" fill="#e8f5e9" stroke="#188038" stroke-width="1.3"/>
+  <text x="67" y="70" text-anchor="middle" font-size="9" font-family="monospace" fill="#188038">sortBy=title ✓</text>
+
+  <rect x="10" y="90" width="115" height="30" rx="4" fill="#e8f5e9" stroke="#188038" stroke-width="1.3"/>
+  <text x="67" y="110" text-anchor="middle" font-size="9" font-family="monospace" fill="#188038">sortBy=createdAt ✓</text>
+
+  <rect x="10" y="130" width="115" height="24" rx="4" fill="#fce8e6" stroke="#c62828" stroke-width="1.3"/>
+  <text x="67" y="147" text-anchor="middle" font-size="9" font-family="monospace" fill="#c62828">sortBy=passwordHash ✗</text>
+
+  <!-- Validation gate -->
+  <rect x="155" y="55" width="150" height="90" rx="8" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="230" y="78" text-anchor="middle" font-size="10" font-weight="700" fill="#e8710a">@IsIn(TASK_SORT_FIELDS)</text>
+  <text x="230" y="96" text-anchor="middle" font-size="9" fill="#202124">allowed: title</text>
+  <text x="230" y="111" text-anchor="middle" font-size="9" fill="#202124">allowed: createdAt</text>
+  <text x="230" y="126" text-anchor="middle" font-size="9" fill="#202124">allowed: updatedAt</text>
+  <text x="230" y="141" text-anchor="middle" font-size="9" fill="#202124">allowed: priority</text>
+
+  <path d="M125,65  H153" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#a4g)"/>
+  <path d="M125,105 H153" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#a4g)"/>
+  <path d="M125,142 H153" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#a4r)"/>
+
+  <!-- Outputs -->
+  <path d="M305,75  H375" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#a4g)"/>
+  <path d="M305,105 H375" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#a4g)"/>
+
+  <rect x="375" y="58" width="160" height="60" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.3"/>
+  <text x="455" y="80" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">reaches service safely</text>
+  <text x="455" y="100" text-anchor="middle" font-size="9" fill="#5f6368">only allowlisted values</text>
+
+  <!-- Rejected -->
+  <path d="M230,145 L230,150 L560,150 L560,135" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#a4r)"/>
+  <rect x="470" y="100" width="180" height="35" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.3"/>
+  <text x="560" y="121" text-anchor="middle" font-size="9" fill="#c62828">400 Bad Request</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>6. Full-Text Search — Postgres vs Dedicated Search Engines</h2>
+
+<p>The <code>contains</code> + <code>mode: 'insensitive'</code> approach we used above works well for small to medium datasets. But it translates to <code>ILIKE '%search%'</code> in SQL, which has an important limitation: it cannot use a B-tree index. On a table with millions of rows, every search causes a full table scan.</p>
+
+<h3>Option A — Postgres contains (ILIKE) — what we're using</h3>
+<pre><code class="language-typescript">// Translates to: WHERE title ILIKE '%buy milk%' OR description ILIKE '%buy milk%'
+where.OR = [
+  { title:       { contains: dto.search, mode: 'insensitive' } },
+  { description: { contains: dto.search, mode: 'insensitive' } },
+];
+</code></pre>
+
+<p><strong>When to use:</strong> datasets under ~500K rows, internal tools, admin panels, any search where exactness matters more than relevance ranking.</p>
+
+<h3>Option B — Postgres full-text search (tsvector)</h3>
+
+<p>PostgreSQL has a built-in full-text search engine that: tokenises text into lexemes, removes stop words ("the", "a", "is"), stems words ("running" → "run"), supports relevance ranking with <code>ts_rank</code>, and can use GIN indexes (dramatically faster on large text columns).</p>
+
+<pre><code class="language-typescript">// Using Prisma's $queryRaw for Postgres FTS
+// First: add a tsvector column to the schema (or use a computed expression)
+
+// In prisma schema — add a generated column:
+// @@index([searchVector], type: BrinIndex)  ← Prisma 5+ supports GIN
+
+// In repository — raw query for FTS with ranking:
+async fullTextSearch(userId: number, searchTerm: string) {
+  const results = await this.prisma.$queryRaw<Array<{ id: number; title: string; rank: number }>>`
+    SELECT
+      id,
+      title,
+      description,
+      ts_rank(
+        to_tsvector('english', title || ' ' || COALESCE(description, '')),
+        plainto_tsquery('english', ${searchTerm})
+      ) AS rank
+    FROM tasks
+    WHERE
+      user_id = ${userId}
+      AND deleted_at IS NULL
+      AND to_tsvector('english', title || ' ' || COALESCE(description, ''))
+          @@ plainto_tsquery('english', ${searchTerm})
+    ORDER BY rank DESC
+    LIMIT 50
+  `;
+  return results;
+}
+</code></pre>
+
+<h3>Option C — Meilisearch (recommended for product search)</h3>
+
+<p>Meilisearch is a dedicated search engine built for product-quality search. It handles typos (<code>"buymilk"</code> → matches "buy milk"), synonym expansion, faceted filtering, and returns results in under 50ms on millions of documents. It's a separate service you run alongside Postgres — you sync data to it and search against it.</p>
+
+<pre><code class="language-bash">npm install meilisearch
+</code></pre>
+
+<pre><code class="language-typescript">// src/infrastructure/search/meilisearch.service.ts
+import { Injectable, OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { MeiliSearch, type Index } from 'meilisearch';
+
+@Injectable()
+export class MeilisearchService implements OnModuleInit {
+  private readonly client: MeiliSearch;
+  private tasksIndex: Index;
+
+  constructor(private readonly config: ConfigService) {
+    this.client = new MeiliSearch({
+      host:   this.config.get('MEILISEARCH_URL', 'http://localhost:7700'),
+      apiKey: this.config.get('MEILISEARCH_API_KEY'),
+    });
+  }
+
+  async onModuleInit() {
+    this.tasksIndex = this.client.index('tasks');
+    // Configure searchable attributes (order matters — higher = more relevant)
+    await this.tasksIndex.updateSettings({
+      searchableAttributes: ['title', 'description'],
+      filterableAttributes: ['userId', 'status', 'priority'],
+      sortableAttributes:   ['createdAt', 'title'],
+      typoTolerance: {
+        enabled: true,
+        minWordSizeForTypos: { oneTypo: 5, twoTypos: 9 },
+      },
+    });
+  }
+
+  async indexTask(task: { id: number; userId: number; title: string; description?: string; status: string; priority: string; createdAt: Date }) {
+    await this.tasksIndex.addDocuments([{
+      id:          task.id,
+      userId:      task.userId,
+      title:       task.title,
+      description: task.description ?? '',
+      status:      task.status,
+      priority:    task.priority,
+      createdAt:   task.createdAt.getTime(),  // numeric timestamp for sorting
+    }]);
+  }
+
+  async search(userId: number, dto: TaskQueryDto) {
+    const filter: string[] = [`userId = ${userId}`];
+    if (dto.status)   filter.push(`status = ${dto.status}`);
+    if (dto.priority) filter.push(`priority = ${dto.priority}`);
+
+    const result = await this.tasksIndex.search(dto.search ?? '', {
+      filter:          filter.join(' AND '),
+      sort:            [`${dto.sortBy ?? 'createdAt'}:${dto.order ?? 'desc'}`],
+      attributesToHighlight: ['title', 'description'],  // wraps matches in &lt;em&gt; tags
+      hitsPerPage:     20,
+    });
+
+    return result.hits;
+  }
+
+  async removeTask(taskId: number) {
+    await this.tasksIndex.deleteDocument(taskId);
+  }
+}
+</code></pre>
+
+<!-- DIAGRAM 5: search strategy decision tree -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 270" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a5" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a5g" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Which search strategy to use?</text>
+
+  <!-- Q1 -->
+  <polygon points="380,50 240,85 520,85" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="380" y="67" text-anchor="middle" font-size="10" fill="#1a73e8">Dataset &gt; 500K rows</text>
+  <text x="380" y="81" text-anchor="middle" font-size="10" fill="#1a73e8">OR typo-tolerance needed?</text>
+
+  <!-- NO → Q2 -->
+  <path d="M240,67 L120,110" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a5)"/>
+  <text x="175" y="90" text-anchor="middle" font-size="9" fill="#c62828">no</text>
+
+  <!-- Q2 -->
+  <polygon points="120,110 20,140 220,140" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="120" y="125" text-anchor="middle" font-size="10" fill="#1a73e8">Need ranking /</text>
+  <text x="120" y="138" text-anchor="middle" font-size="10" fill="#1a73e8">word stemming?</text>
+
+  <!-- NO → ILIKE -->
+  <path d="M20,125 L20,175" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a5)"/>
+  <text x="28" y="153" font-size="9" fill="#c62828">no</text>
+  <rect x="0" y="175" width="120" height="55" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="60" y="197" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">ILIKE (contains)</text>
+  <text x="60" y="213" text-anchor="middle" font-size="8" fill="#5f6368">Simple. Fast enough.</text>
+  <text x="60" y="226" text-anchor="middle" font-size="8" fill="#5f6368">Our current approach.</text>
+
+  <!-- YES → Postgres FTS -->
+  <path d="M220,125 L270,175" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a5)"/>
+  <text x="248" y="153" font-size="9" fill="#188038">yes</text>
+  <rect x="200" y="175" width="140" height="55" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="270" y="197" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">Postgres FTS</text>
+  <text x="270" y="213" text-anchor="middle" font-size="8" fill="#5f6368">tsvector + GIN index.</text>
+  <text x="270" y="226" text-anchor="middle" font-size="8" fill="#5f6368">Ranking. No extra service.</text>
+
+  <!-- YES from Q1 → Q3 -->
+  <path d="M520,67 L620,110" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a5)"/>
+  <text x="575" y="90" text-anchor="middle" font-size="9" fill="#188038">yes</text>
+
+  <!-- Q3 -->
+  <polygon points="640,110 520,140 760,140" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="640" y="125" text-anchor="middle" font-size="10" fill="#1a73e8">Complexity budget</text>
+  <text x="640" y="138" text-anchor="middle" font-size="10" fill="#1a73e8">allows extra service?</text>
+
+  <!-- YES → Meilisearch -->
+  <path d="M760,125 L760,175" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a5)"/>
+  <text x="763" y="153" font-size="9" fill="#188038">yes</text>
+  <rect x="660" y="175" width="140" height="55" rx="6" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="730" y="197" text-anchor="middle" font-size="10" font-weight="700" fill="#9c27b0">Meilisearch</text>
+  <text x="730" y="213" text-anchor="middle" font-size="8" fill="#5f6368">Typos. Facets. Fast.</text>
+  <text x="730" y="226" text-anchor="middle" font-size="8" fill="#5f6368">Extra sync required.</text>
+
+  <!-- NO → Postgres FTS -->
+  <path d="M520,125 L420,175" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a5)"/>
+  <text x="467" y="153" font-size="9" fill="#c62828">no</text>
+  <rect x="360" y="175" width="140" height="55" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="430" y="197" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">Postgres FTS</text>
+  <text x="430" y="213" text-anchor="middle" font-size="8" fill="#5f6368">Scale with a GIN index.</text>
+  <text x="430" y="226" text-anchor="middle" font-size="8" fill="#5f6368">No extra infra needed.</text>
+
+  <text x="380" y="262" text-anchor="middle" font-size="9" fill="#5f6368">Start with ILIKE. Only add complexity when you have the problem, not before.</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>7. Making It Reusable — A Generic Query Builder</h2>
+
+<p>Every list endpoint in your application needs filtering and sorting. Rather than writing <code>buildWhere</code> from scratch for each resource, extract a generic base that all feature-specific query builders extend.</p>
+
+<pre><code class="language-typescript">// src/common/query/base-query.dto.ts
+import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
+
+/**
+ * Base query DTO that every list endpoint extends.
+ * Provides search, sortBy, and order — features needed everywhere.
+ */
+export abstract class BaseQueryDto&lt;TSortField extends string = string&gt; {
+  @ApiPropertyOptional({ description: 'Full-text search term' })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(100)
+  @Transform(({ value }: { value: string }) => value?.trim())
+  search?: string;
+
+  // sortBy and order are declared in subclasses with their own @IsIn() decorators
+  // because allowed sort fields differ per resource
+  abstract sortBy?: TSortField;
+  abstract order?: 'asc' | 'desc';
+}
+</code></pre>
+
+<pre><code class="language-typescript">// src/modules/tasks/dto/task-query.dto.ts — extends base
+import { IsIn, IsOptional, IsEnum } from 'class-validator';
+import { BaseQueryDto } from '../../../common/query/base-query.dto';
+
+export const TASK_SORT_FIELDS = ['title', 'createdAt', 'updatedAt', 'priority'] as const;
+export type TaskSortField = (typeof TASK_SORT_FIELDS)[number];
+
+export class TaskQueryDto extends BaseQueryDto&lt;TaskSortField&gt; {
+  @IsOptional()
+  @IsEnum(TaskStatus)
+  status?: TaskStatus;
+
+  @IsOptional()
+  @IsEnum(TaskPriority)
+  priority?: TaskPriority;
+
+  @IsOptional()
+  @IsIn(TASK_SORT_FIELDS)
+  sortBy?: TaskSortField = 'createdAt';
+
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  order?: 'asc' | 'desc' = 'desc';
+}
+</code></pre>
+
+<pre><code class="language-typescript">// src/modules/users/dto/user-query.dto.ts — another resource, same pattern
+import { IsIn, IsOptional, IsEnum } from 'class-validator';
+import { BaseQueryDto } from '../../../common/query/base-query.dto';
+
+export enum UserRole { ADMIN = 'admin', USER = 'user' }
+
+export const USER_SORT_FIELDS = ['name', 'email', 'createdAt'] as const;
+export type UserSortField = (typeof USER_SORT_FIELDS)[number];
+
+export class UserQueryDto extends BaseQueryDto&lt;UserSortField&gt; {
+  @IsOptional()
+  @IsEnum(UserRole)
+  role?: UserRole;
+
+  @IsOptional()
+  @IsIn(USER_SORT_FIELDS)
+  sortBy?: UserSortField = 'createdAt';
+
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  order?: 'asc' | 'desc' = 'desc';
+}
+</code></pre>
+
+<div class="rule">
+<p>🔑 <strong>Pattern rule:</strong> every new list endpoint should extend <code>BaseQueryDto</code>, define its own allowed sort fields as a <code>const</code> array, and use <code>@IsIn(SORT_FIELDS)</code> for validation. The query builder for that resource then uses the same <code>buildWhere</code> + <code>buildOrderBy</code> structure. Consistency across all endpoints.</p>
+</div>
+
+<hr />
+
+<h2>8. Adding Indexes — Making Filters Fast</h2>
+
+<p>Filters are only fast if the database can use an index. Without an index on <code>status</code>, a <code>WHERE status = 'open'</code> condition scans every row. With an index, it jumps directly to matching rows.</p>
+
+<pre><code class="language-prisma">// schema.prisma — add indexes for every column you filter or sort by
+model Task {
+  id          Int       @id @default(autoincrement())
+  title       String
+  description String?
+  status      TaskStatus @default(open)
+  priority    TaskPriority @default(medium)
+  userId      Int
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user        User      @relation(fields: [userId], references: [id])
+
+  // ── Indexes ────────────────────────────────────────────────────────
+  @@index([userId])                           // every query filters by userId
+  @@index([userId, status])                   // compound: userId + status filter together
+  @@index([userId, priority])                 // userId + priority filter together
+  @@index([userId, createdAt(sort: Desc)])    // userId + createdAt sort (most common)
+  @@index([userId, deletedAt])                // soft-delete queries
+
+  // For full-text search — GIN index on a generated tsvector column (Postgres only):
+  // @@index([searchVector], type: Gin)       // uncomment when using Postgres FTS
+}
+</code></pre>
+
+<h3>Why compound indexes?</h3>
+
+<p>When a query has <code>WHERE userId = 42 AND status = 'open'</code>, Postgres can use a compound index on <code>(userId, status)</code> to satisfy both conditions with a single index lookup. If the index only covers <code>userId</code>, Postgres scans all 500 tasks for user 42 and then filters by status in memory. The compound index narrows the scan immediately.</p>
+
+<!-- DIAGRAM 6: index scan vs sequential scan -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 195" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Index scan vs sequential scan — for userId + status filter</text>
+
+  <!-- Sequential scan -->
+  <rect x="10" y="40" width="340" height="140" rx="8" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="180" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">❌ No index on (userId, status)</text>
+  <text x="180" y="82"  text-anchor="middle" font-size="9" fill="#202124">Postgres reads ALL 50,000 task rows</text>
+  <text x="180" y="98"  text-anchor="middle" font-size="9" fill="#202124">Filters userId = 42 → 500 rows remain</text>
+  <text x="180" y="114" text-anchor="middle" font-size="9" fill="#202124">Filters status = 'open' → 120 rows remain</text>
+  <text x="180" y="130" text-anchor="middle" font-size="9" fill="#202124">Returns 120 rows</text>
+  <text x="180" y="152" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">50,000 rows read to return 120</text>
+  <text x="180" y="170" text-anchor="middle" font-size="9" fill="#c62828">~80ms on a warm database</text>
+
+  <!-- Index scan -->
+  <rect x="410" y="40" width="340" height="140" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="580" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">✅ Compound index (userId, status)</text>
+  <text x="580" y="82"  text-anchor="middle" font-size="9" fill="#202124">B-tree lookup: userId=42, status='open'</text>
+  <text x="580" y="98"  text-anchor="middle" font-size="9" fill="#202124">Directly locates matching rows in index</text>
+  <text x="580" y="114" text-anchor="middle" font-size="9" fill="#202124">Fetches 120 rows from heap by rowid</text>
+  <text x="580" y="130" text-anchor="middle" font-size="9" fill="#202124">Returns 120 rows</text>
+  <text x="580" y="152" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">120 rows read to return 120</text>
+  <text x="580" y="170" text-anchor="middle" font-size="9" fill="#188038">~2ms on a warm database</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>9. Combining Filters — AND vs OR Logic</h2>
+
+<p>The current query builder uses AND logic between all filters (status AND priority AND search). Sometimes you need OR between conditions. Here's how to handle both explicitly:</p>
+
+<pre><code class="language-typescript">// Scenario: "show me all tasks that match the search AND are either open or in_progress"
+// i.e.: search AND (status = 'open' OR status = 'in_progress')
+
+static buildWhere(userId: number, dto: TaskQueryDto): Prisma.TaskWhereInput {
+  const where: Prisma.TaskWhereInput = {
+    userId,
+    deletedAt: null,
+  };
+
+  // Single status filter (AND)
+  if (dto.status) {
+    where.status = dto.status;
+  }
+
+  // Multi-status filter — accept comma-separated values: ?status=open,in_progress
+  if (dto.statuses && dto.statuses.length > 0) {
+    where.status = { in: dto.statuses };   // WHERE status IN ('open', 'in_progress')
+  }
+
+  // Date range filter: ?createdFrom=2024-01-01&createdTo=2024-12-31
+  if (dto.createdFrom || dto.createdTo) {
+    where.createdAt = {
+      ...(dto.createdFrom && { gte: new Date(dto.createdFrom) }),
+      ...(dto.createdTo   && { lte: new Date(dto.createdTo) }),
+    };
+  }
+
+  // Search across multiple fields (OR between fields, AND with other filters)
+  if (dto.search) {
+    where.OR = [
+      { title:       { contains: dto.search, mode: 'insensitive' } },
+      { description: { contains: dto.search, mode: 'insensitive' } },
+    ];
+  }
+
+  return where;
+}
+</code></pre>
+
+<h3>Prisma logical operators at a glance</h3>
+<table>
+<thead><tr><th>Prisma operator</th><th>SQL equivalent</th><th>Use case</th></tr></thead>
+<tbody>
+<tr><td><code>{ field: value }</code></td><td><code>AND field = value</code></td><td>Simple equality filter</td></tr>
+<tr><td><code>{ field: { in: [a, b] } }</code></td><td><code>AND field IN (a, b)</code></td><td>Multi-select filter</td></tr>
+<tr><td><code>{ field: { notIn: [a] } }</code></td><td><code>AND field NOT IN (a)</code></td><td>Exclusion filter</td></tr>
+<tr><td><code>{ field: { gte: date } }</code></td><td><code>AND field &gt;= date</code></td><td>Date range start</td></tr>
+<tr><td><code>{ field: { lte: date } }</code></td><td><code>AND field &lt;= date</code></td><td>Date range end</td></tr>
+<tr><td><code>{ OR: [cond1, cond2] }</code></td><td><code>AND (cond1 OR cond2)</code></td><td>Search across fields</td></tr>
+<tr><td><code>{ AND: [cond1, cond2] }</code></td><td><code>AND (cond1 AND cond2)</code></td><td>Explicit AND grouping</td></tr>
+<tr><td><code>{ NOT: { field: value } }</code></td><td><code>AND NOT field = value</code></td><td>Exclusion</td></tr>
+<tr><td><code>{ field: { contains: s, mode: 'insensitive' } }</code></td><td><code>ILIKE '%s%'</code></td><td>Case-insensitive search</td></tr>
+<tr><td><code>{ field: { startsWith: s } }</code></td><td><code>LIKE 's%'</code></td><td>Prefix search (can use index)</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>10. Swagger Documentation — @ApiQuery in Practice</h2>
+
+<p>The Swagger UI is often the only interface an API consumer has before writing any code. A well-documented query endpoint tells consumers exactly what filters are available, what values are valid, and what the defaults are.</p>
+
+<pre><code class="language-typescript">// tasks.controller.ts — full Swagger documentation for the list endpoint
+@Get()
+@ApiOperation({
+  summary: 'List tasks',
+  description: `
+Returns a list of tasks owned by the authenticated user.
+
+**Filtering:** combine multiple filters — all conditions use AND logic.
+**Sorting:** sort by any field in the allowlist (title, createdAt, updatedAt, priority).
+**Search:** case-insensitive substring search in title and description.
+  `.trim(),
+})
+@ApiResponse({
+  status: 200,
+  description: 'Array of tasks matching the filters',
+  type: [TaskResponseDto],
+})
+@ApiResponse({ status: 400, description: 'Invalid query parameters' })
+@ApiQuery({
+  name: 'search',
+  required: false,
+  type: String,
+  description: 'Case-insensitive substring search in title and description. Min 2 chars.',
+  example: 'buy milk',
+})
+@ApiQuery({
+  name: 'status',
+  required: false,
+  enum: TaskStatus,
+  description: 'Filter by task status',
+  example: TaskStatus.OPEN,
+})
+@ApiQuery({
+  name: 'priority',
+  required: false,
+  enum: TaskPriority,
+  description: 'Filter by priority level',
+})
+@ApiQuery({
+  name: 'sortBy',
+  required: false,
+  enum: TASK_SORT_FIELDS,
+  description: 'Field to sort results by. Default: createdAt',
+  example: 'createdAt',
+})
+@ApiQuery({
+  name: 'order',
+  required: false,
+  enum: ['asc', 'desc'],
+  description: 'Sort direction. Default: desc',
+  example: 'desc',
+})
+findAll(@GetUser() user: User, @Query() query: TaskQueryDto) {
+  return this.tasksService.findAll(user.id, query);
+}
+</code></pre>
+
+<hr />
+
+<h2>11. Testing the Query Builder</h2>
+
+<p>The <code>TaskQueryBuilder</code> is a pure static class with no dependencies — the easiest thing to unit test. No mocking required.</p>
+
+<pre><code class="language-typescript">// src/modules/tasks/tasks.query-builder.spec.ts
+import { TaskQueryBuilder } from './tasks.query-builder';
+import { TaskQueryDto, TaskStatus, TaskPriority } from './dto/task-query.dto';
+
+describe('TaskQueryBuilder', () => {
+  const userId = 42;
+
+  describe('buildWhere', () => {
+    it('always includes userId and deletedAt: null', () => {
+      const result = TaskQueryBuilder.buildWhere(userId, new TaskQueryDto());
+      expect(result.userId).toBe(42);
+      expect(result.deletedAt).toBeNull();
+    });
+
+    it('adds status filter when provided', () => {
+      const dto = Object.assign(new TaskQueryDto(), { status: TaskStatus.OPEN });
+      const result = TaskQueryBuilder.buildWhere(userId, dto);
+      expect(result.status).toBe('open');
+    });
+
+    it('omits status when not provided', () => {
+      const result = TaskQueryBuilder.buildWhere(userId, new TaskQueryDto());
+      expect(result.status).toBeUndefined();
+    });
+
+    it('adds OR search across title and description', () => {
+      const dto = Object.assign(new TaskQueryDto(), { search: 'buy milk' });
+      const result = TaskQueryBuilder.buildWhere(userId, dto);
+      expect(result.OR).toHaveLength(2);
+      expect((result.OR as any[])[0].title.contains).toBe('buy milk');
+      expect((result.OR as any[])[1].description.contains).toBe('buy milk');
+    });
+
+    it('combines status AND search filters', () => {
+      const dto = Object.assign(new TaskQueryDto(), {
+        status: TaskStatus.OPEN,
+        search: 'milk',
+      });
+      const result = TaskQueryBuilder.buildWhere(userId, dto);
+      expect(result.status).toBe('open');
+      expect(result.OR).toBeDefined();  // search clause present
+    });
+  });
+
+  describe('buildOrderBy', () => {
+    it('defaults to createdAt desc', () => {
+      const result = TaskQueryBuilder.buildOrderBy(new TaskQueryDto());
+      expect(result).toEqual({ createdAt: 'desc' });
+    });
+
+    it('uses provided sortBy and order', () => {
+      const dto = Object.assign(new TaskQueryDto(), { sortBy: 'title', order: 'asc' });
+      const result = TaskQueryBuilder.buildOrderBy(dto);
+      expect(result).toEqual({ title: 'asc' });
+    });
+  });
+});
+</code></pre>
+
+<div class="tip">
+<p>💡 <strong>Why the query builder is easy to test:</strong> it's a pure function — same input always produces the same output, no side effects, no database calls. This is another benefit of separating the query-building logic from the repository. Tests run in milliseconds without any database connection.</p>
+</div>
+
+<hr />
+
+<h2>12. Real-World Example — Full Flow for a Request</h2>
+
+<p>Let's trace exactly what happens for this request:</p>
+<pre><code class="language-http">GET /tasks?search=buy+milk&amp;status=open&amp;sortBy=title&amp;order=asc
+Authorization: Bearer eyJhbGciOiJIUzI1NiJ9...
+</code></pre>
+
+<table>
+<thead><tr><th>Step</th><th>What happens</th><th>Output</th></tr></thead>
+<tbody>
+<tr>
+  <td>1. JWT Guard</td>
+  <td>Validates the token, extracts <code>user.id = 42</code></td>
+  <td>User object injected into request</td>
+</tr>
+<tr>
+  <td>2. ValidationPipe</td>
+  <td>Transforms <code>"open"</code> → <code>TaskStatus.OPEN</code>, trims <code>"buy milk"</code>, validates <code>"title"</code> is in <code>TASK_SORT_FIELDS</code></td>
+  <td>Typed <code>TaskQueryDto</code> object</td>
+</tr>
+<tr>
+  <td>3. Controller</td>
+  <td>Passes <code>userId=42</code> and the DTO to <code>tasksService.findAll()</code></td>
+  <td>Calls service</td>
+</tr>
+<tr>
+  <td>4. Service</td>
+  <td>Calls <code>TaskQueryBuilder.buildWhere(42, dto)</code> and <code>buildOrderBy(dto)</code></td>
+  <td><code>where</code> + <code>orderBy</code> objects</td>
+</tr>
+<tr>
+  <td>5. Repository</td>
+  <td>Calls <code>prisma.task.findMany({ where, orderBy, select: {...} })</code></td>
+  <td>SQL query to Postgres</td>
+</tr>
+<tr>
+  <td>6. Postgres</td>
+  <td>Uses index on <code>(userId, status)</code>, applies ILIKE on title + description, sorts by title ASC</td>
+  <td>Filtered, sorted rows</td>
+</tr>
+<tr>
+  <td>7. Response</td>
+  <td>Serialised to JSON, returned to client</td>
+  <td><code>200 OK</code> with task array</td>
+</tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>13. Your Exercise</h2>
+
+<ol>
+  <li>Add <code>status</code> and <code>priority</code> fields to your <code>Task</code> model in <code>schema.prisma</code> (if not already there). Run <code>npx prisma migrate dev --name add-task-status-priority</code>.</li>
+  <li>Add the compound indexes <code>@@index([userId, status])</code> and <code>@@index([userId, createdAt(sort: Desc)])</code> to the Task model. Apply the migration.</li>
+  <li>Create <code>src/modules/tasks/dto/task-query.dto.ts</code> with <code>TaskQueryDto</code> including all five fields: <code>search</code>, <code>status</code>, <code>priority</code>, <code>sortBy</code>, <code>order</code>.</li>
+  <li>Create <code>src/modules/tasks/tasks.query-builder.ts</code> with <code>TaskQueryBuilder.buildWhere()</code> and <code>TaskQueryBuilder.buildOrderBy()</code>.</li>
+  <li>Update <code>TasksRepository.findAll()</code> to accept <code>where</code> and <code>orderBy</code> parameters instead of hardcoded values.</li>
+  <li>Update <code>TasksService.findAll()</code> to call the query builder and pass the results to the repository.</li>
+  <li>Update <code>TasksController.findAll()</code> to accept <code>@Query() query: TaskQueryDto</code>.</li>
+  <li>Write the unit tests from Section 11. Verify all pass: <code>npm run test -- task-query-builder</code>.</li>
+  <li>Open Swagger UI (<code>http://localhost:3000/api</code>) and verify the <code>GET /tasks</code> endpoint shows all five query params with their allowed values.</li>
+  <li><em>Bonus:</em> add date range filtering (<code>createdFrom</code>, <code>createdTo</code>). The values arrive as strings — use <code>@Transform(({ value }) => new Date(value))</code> and <code>@IsDate()</code> from <code>class-validator</code> to convert and validate them.</li>
+  <li><em>Challenge:</em> create a <code>UserQueryDto</code> that extends <code>BaseQueryDto</code> and allows filtering by <code>role</code> with sort fields <code>name</code>, <code>email</code>, <code>createdAt</code>. Apply the same pattern to <code>GET /users</code>.</li>
+</ol>
+
+<hr />
+
+<h2>14. Recap</h2>
+
+<ul>
+  <li><strong>Query parameters arrive as raw strings.</strong> The <code>ValidationPipe</code> with <code>transform: true</code> and <code>enableImplicitConversion: true</code> converts them to typed values using class-transformer before they reach the service.</li>
+  <li><strong>The QueryDto is the contract</strong> between the HTTP client and your database. All validation happens here — the service receives guaranteed-valid typed data.</li>
+  <li><strong>The query builder separates concerns.</strong> The DTO owns validation. The query builder owns translation to Prisma syntax. The repository owns the actual database call. Each is independently testable.</li>
+  <li><strong>Sort fields must be allowlisted</strong> using <code>@IsIn(SORT_FIELDS)</code>. Passing the user's sort field directly to Prisma exposes internal fields as an ordering side-channel.</li>
+  <li><strong>ILIKE (<code>contains + mode: insensitive</code>) is the right starting point</strong> for search. Switch to Postgres FTS when you need ranking or stemming, and to Meilisearch when you need typo-tolerance or search on millions of documents.</li>
+  <li><strong>Indexes are not optional.</strong> Add compound indexes for every field combination you filter or sort by. The difference between no index and a compound index is often 40× query speed.</li>
+  <li><strong>Make it reusable.</strong> Extract a <code>BaseQueryDto</code> with search, sortBy, and order — extend it per resource. All list endpoints look the same and are trivially easy to add.</li>
+</ul>
+
+<blockquote>
+<p><strong>Next:</strong> Advanced Lesson 4 — Pagination (Offset &amp; Cursor-Based). We have filtering and sorting. Now we add the third essential list feature: pagination. You'll implement both strategies — offset pagination for random page access and cursor pagination for infinite scroll — and build a generic <code>PaginatedResponseDto&lt;T&gt;</code> that wraps every list endpoint's response consistently.</p>
+</blockquote>
+
+</body></html>

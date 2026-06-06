@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Lesson 5 — API Versioning</title>
+<style>
+  :root {
+    --blue:#1a73e8; --ink:#202124; --muted:#5f6368;
+    --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa;
+    --green:#188038; --orange:#e8710a; --red:#c62828; --purple:#9c27b0;
+  }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+         color:var(--ink); line-height:1.65; max-width:900px;
+         margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--purple); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue);
+       border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.88em;
+         font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px;
+        overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.87em; line-height:1.55; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.93rem; }
+  th, td { border:1px solid var(--line); padding:8px 13px; text-align:left; vertical-align:top; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0;
+               padding:.5em 1.2em; background:#f8faff;
+               color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.6em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line);
+                 border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn   { border-left:4px solid var(--orange); background:#fff8f1; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip    { border-left:4px solid var(--green);  background:#f0faf4; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .rule   { border-left:4px solid var(--purple); background:#faf0ff; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .danger { border-left:4px solid var(--red);    background:#fff3f2; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .story  { border-left:4px solid var(--blue);   background:#f0f4ff; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .bad  { background:#fff3f2; border:1px solid #c62828; border-radius:8px; padding:14px; margin:.8em 0; }
+  .good { background:#f0faf4; border:1px solid #188038; border-radius:8px; padding:14px; margin:.8em 0; }
+  .bad h4  { color:#c62828; margin-top:0; }
+  .good h4 { color:#188038; margin-top:0; }
+</style></head><body>
+
+<h1>Advanced Lesson 5 — API Versioning</h1>
+<p><em>Module 2 · Advanced Track · ~2.5 hrs · Prerequisite: Advanced Lessons 1–4</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> understand why API versioning is not optional, implement all three NestJS versioning strategies (URI, header, and media type), run v1 and v2 of the same controller simultaneously during a migration period, and build a deprecation workflow that tells clients when to upgrade — without breaking them.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. The Problem — What Happens Without Versioning</h2>
+
+<p>An API is a contract. Once clients depend on your response shape, changing it is a breaking change. Without versioning, you have exactly three options when you need to change the API, and all of them are bad:</p>
+
+<div class="bad">
+<h4>Option 1: Change the response and break all clients simultaneously</h4>
+<p>Ship the new shape, every client breaks. Mobile app users get crashes until they update. Third-party integrations go down. The support queue fills up instantly.</p>
+</div>
+
+<div class="bad">
+<h4>Option 2: Never change the API — accumulate technical debt forever</h4>
+<p>Keep the old broken shape because you can't break clients. Fields named wrong, structures that made sense in 2019, duplicated data, missing fields. The API becomes increasingly painful to work with but can never be fixed.</p>
+</div>
+
+<div class="bad">
+<h4>Option 3: Add new fields alongside old ones, forever</h4>
+<p><code>{ "name": "old name", "fullName": "new name", "displayName": "also the name" }</code>. Every client picks whichever field their version supports. The response swells with redundant data. Nobody knows which field is authoritative.</p>
+</div>
+
+<div class="good">
+<h4>Option 4 (correct): Versioning — run both shapes simultaneously</h4>
+<p>v1 clients continue to receive the old shape. v2 clients receive the improved shape. You publish a sunset date for v1. Clients migrate at their own pace. After the sunset date you remove v1. No emergency deploys, no broken clients, no support fires.</p>
+</div>
+
+<div class="story">
+<p>🗣️ <strong>Real-world war story:</strong> A startup built a REST API used by a web client, an iOS app, and three enterprise integration partners. They renamed a field from <code>taskName</code> to <code>title</code> without versioning. The web client was updated in the same deploy — fine. The iOS app had a 2-week App Store review cycle — 14 days of broken app for all iOS users. One enterprise partner had a weekly batch job — it failed silently for 7 days, corrupting their data. The incident took three engineers two days to diagnose and a week to remediate. If they'd had versioning, it would have been a non-event: iOS would still hit <code>/v1/tasks</code> with <code>taskName</code>, the new web client hits <code>/v2/tasks</code> with <code>title</code>, and the migration happens on iOS's timeline, not the backend's.</p>
+</div>
+
+<!-- DIAGRAM 1: the versioning problem -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 210" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="arrR" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="arrG" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Without versioning vs with versioning</text>
+
+  <!-- Without -->
+  <text x="185" y="48" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">❌ Without versioning</text>
+  <rect x="140" y="58" width="90" height="36" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="185" y="75" text-anchor="middle" font-size="9" fill="#1a73e8">API deploy</text>
+  <text x="185" y="88" text-anchor="middle" font-size="8" fill="#1a73e8">field renamed</text>
+  <path d="M185,94 L185,115" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#arrR)"/>
+  <rect x="50"  y="115" width="80" height="32" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.3"/>
+  <text x="90"  y="134" text-anchor="middle" font-size="9" fill="#c62828">iOS app 💥</text>
+  <rect x="145" y="115" width="80" height="32" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.3"/>
+  <text x="185" y="134" text-anchor="middle" font-size="9" fill="#c62828">Partner 💥</text>
+  <rect x="240" y="115" width="80" height="32" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.3"/>
+  <text x="280" y="134" text-anchor="middle" font-size="9" fill="#188038">Web app ✓</text>
+  <path d="M90,94 L90,113"  stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#arrR)"/>
+  <path d="M280,94 L280,113" stroke="#c62828" stroke-width="1.3" fill="none" marker-end="url(#arrR)"/>
+  <text x="185" y="170" text-anchor="middle" font-size="9" fill="#c62828">All clients hit the same endpoint — only one can win</text>
+
+  <!-- With versioning -->
+  <text x="575" y="48" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">✅ With versioning</text>
+  <rect x="480" y="58" width="90" height="36" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="525" y="75" text-anchor="middle" font-size="9" fill="#1a73e8">v1 (old shape)</text>
+  <text x="525" y="88" text-anchor="middle" font-size="8" fill="#5f6368">taskName field</text>
+  <rect x="590" y="58" width="90" height="36" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="635" y="75" text-anchor="middle" font-size="9" fill="#188038">v2 (new shape)</text>
+  <text x="635" y="88" text-anchor="middle" font-size="8" fill="#5f6368">title field</text>
+  <path d="M525,94 L460,115" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#arr)"/>
+  <path d="M525,94 L555,115" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#arr)"/>
+  <path d="M635,94 L695,115" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#arrG)"/>
+  <rect x="430" y="115" width="80" height="32" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.3"/>
+  <text x="470" y="134" text-anchor="middle" font-size="9" fill="#188038">iOS app ✓</text>
+  <rect x="525" y="115" width="80" height="32" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.3"/>
+  <text x="565" y="134" text-anchor="middle" font-size="9" fill="#188038">Partner ✓</text>
+  <rect x="660" y="115" width="80" height="32" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.3"/>
+  <text x="700" y="134" text-anchor="middle" font-size="9" fill="#188038">Web app ✓</text>
+  <text x="575" y="170" text-anchor="middle" font-size="9" fill="#188038">Clients migrate to v2 on their own schedule — nobody breaks</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>2. What Is a "Breaking Change"?</h2>
+
+<p>Not every API change requires a new version. Knowing the difference prevents unnecessary versioning overhead.</p>
+
+<table>
+<thead><tr><th>Change type</th><th>Breaking?</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td>Rename a field</td><td>✅ Yes — always version</td><td><code>taskName</code> → <code>title</code></td></tr>
+<tr><td>Remove a field</td><td>✅ Yes — always version</td><td>Removing <code>internalId</code> from response</td></tr>
+<tr><td>Change a field's type</td><td>✅ Yes — always version</td><td><code>id: number</code> → <code>id: string</code> (UUID migration)</td></tr>
+<tr><td>Change required → optional in request</td><td>✅ Yes — old clients send it, new ones don't</td><td>Making <code>description</code> optional in create</td></tr>
+<tr><td>Change optional → required in request</td><td>✅ Yes — old clients may omit it</td><td>Making <code>priority</code> required</td></tr>
+<tr><td>Change response structure</td><td>✅ Yes — always version</td><td>Wrapping array in <code>{ data: [] }</code> envelope</td></tr>
+<tr><td>Remove an endpoint</td><td>✅ Yes — always version</td><td>Deleting <code>GET /tasks/export</code></td></tr>
+<tr><td>Add a new optional field to response</td><td>❌ No — additive, safe</td><td>Adding <code>updatedAt</code> to task response</td></tr>
+<tr><td>Add a new endpoint</td><td>❌ No — purely additive</td><td>Adding <code>GET /tasks/statistics</code></td></tr>
+<tr><td>Add a new optional query param</td><td>❌ No — old clients ignore it</td><td>Adding <code>?includeArchived=true</code></td></tr>
+<tr><td>Fix a bug that changes incorrect behaviour</td><td>⚠️ Maybe — clients may depend on the bug</td><td>Fixing wrong status code (200 → 201 on create)</td></tr>
+</tbody>
+</table>
+
+<div class="rule">
+<p>🔑 <strong>The contract rule:</strong> if an existing client written <em>today</em> against the current API would break after your change, it's a breaking change. Version it.</p>
+</div>
+
+<hr />
+
+<h2>3. The Three NestJS Versioning Strategies</h2>
+
+<p>NestJS supports three versioning mechanisms out of the box. You enable exactly one in <code>main.ts</code> — they cannot be mixed. Each has different trade-offs.</p>
+
+<!-- DIAGRAM 2: three strategies side by side -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Three versioning strategies — how clients specify their version</text>
+
+  <!-- URI -->
+  <rect x="10" y="40" width="230" height="145" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="125" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">URI Versioning</text>
+  <text x="30" y="83"  font-size="8" font-family="monospace" fill="#202124">GET /v1/tasks</text>
+  <text x="30" y="99"  font-size="8" font-family="monospace" fill="#202124">GET /v2/tasks</text>
+  <text x="30" y="120" font-size="9" fill="#202124">✅ Visible in browser URL bar</text>
+  <text x="30" y="136" font-size="9" fill="#202124">✅ Easy to test with curl</text>
+  <text x="30" y="152" font-size="9" fill="#202124">✅ Easy to cache at CDN layer</text>
+  <text x="30" y="168" font-size="9" fill="#c62828">❌ URL is not pure resource ID</text>
+  <text x="30" y="183" font-size="9" fill="#5f6368">Best for: public APIs, mobile apps</text>
+
+  <!-- Header -->
+  <rect x="265" y="40" width="230" height="145" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="380" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">Header Versioning</text>
+  <text x="280" y="83"  font-size="8" font-family="monospace" fill="#202124">GET /tasks</text>
+  <text x="280" y="99"  font-size="8" font-family="monospace" fill="#202124">API-Version: 2</text>
+  <text x="280" y="120" font-size="9" fill="#202124">✅ Clean, semantically correct URLs</text>
+  <text x="280" y="136" font-size="9" fill="#202124">✅ Version separate from resource</text>
+  <text x="280" y="152" font-size="9" fill="#c62828">❌ Invisible in browser URL bar</text>
+  <text x="280" y="168" font-size="9" fill="#c62828">❌ Harder to cache by version</text>
+  <text x="280" y="183" font-size="9" fill="#5f6368">Best for: internal APIs, B2B</text>
+
+  <!-- Media type -->
+  <rect x="520" y="40" width="230" height="145" rx="8" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="635" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#9c27b0">Media Type Versioning</text>
+  <text x="535" y="83"  font-size="8" font-family="monospace" fill="#202124">GET /tasks</text>
+  <text x="535" y="99"  font-size="8" font-family="monospace" fill="#202124">Accept: application/</text>
+  <text x="535" y="112" font-size="8" font-family="monospace" fill="#202124">  vnd.api+json;version=2</text>
+  <text x="535" y="130" font-size="9" fill="#202124">✅ REST purist favourite</text>
+  <text x="535" y="146" font-size="9" fill="#202124">✅ Follows HTTP spec precisely</text>
+  <text x="535" y="162" font-size="9" fill="#c62828">❌ Complex to set up in clients</text>
+  <text x="535" y="178" font-size="9" fill="#c62828">❌ Almost nobody uses it</text>
+  <text x="535" y="193" font-size="9" fill="#5f6368">Best for: academic purity</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>4. Strategy 1 — URI Versioning (Recommended)</h2>
+
+<p>URI versioning embeds the version in the URL path: <code>/v1/tasks</code>, <code>/v2/tasks</code>. This is the most common strategy in the industry (Stripe, GitHub, Twilio all use it) because the version is visible, debuggable, cacheable, and immediately obvious to any client developer.</p>
+
+<h3>Enable URI versioning in main.ts</h3>
+<pre><code class="language-typescript">// src/main.ts
+import { VersioningType } from '@nestjs/common';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+
+  app.enableVersioning({
+    type: VersioningType.URI,      // /v1/..., /v2/...
+    prefix: 'v',                   // the 'v' in /v1/ (default: 'v', can be '')
+    // defaultVersion: '1',        // optional: routes without @Version() use this
+  });
+
+  await app.listen(3000);
+}
+</code></pre>
+
+<h3>Applying @Version to controllers and methods</h3>
+<pre><code class="language-typescript">// src/modules/tasks/tasks.controller.v1.ts  ← v1 controller — old response shape
+import { Controller, Get, Version } from '@nestjs/common';
+
+@Controller('tasks')
+@Version('1')          // ← applies to ALL methods in this controller
+export class TasksControllerV1 {
+  constructor(private readonly tasksService: TasksService) {}
+
+  @Get()
+  findAll(@GetUser() user: User, @Query() query: TaskListQueryDto) {
+    // Returns a flat array (old shape)
+    return this.tasksService.findAll(user.id, query);
+    // Response: Task[]
+  }
+}
+</code></pre>
+
+<pre><code class="language-typescript">// src/modules/tasks/tasks.controller.v2.ts  ← v2 controller — new response shape
+import { Controller, Get, Version } from '@nestjs/common';
+
+@Controller('tasks')
+@Version('2')          // ← same route path, different version
+export class TasksControllerV2 {
+  constructor(private readonly tasksService: TasksService) {}
+
+  @Get()
+  findAll(@GetUser() user: User, @Query() query: TaskListQueryDto) {
+    // Returns paginated envelope (new shape)
+    return this.tasksService.findAll(user.id, query);
+    // Response: PaginatedResponseDto<Task>
+  }
+}
+</code></pre>
+
+<pre><code class="language-typescript">// src/modules/tasks/tasks.module.ts  ← register both controllers
+@Module({
+  controllers: [
+    TasksControllerV1,   // handles GET /v1/tasks
+    TasksControllerV2,   // handles GET /v2/tasks
+  ],
+  providers: [TasksService, TasksRepository],
+})
+export class TasksModule {}
+</code></pre>
+
+<h3>@Version on individual methods — mix versions in one controller</h3>
+<pre><code class="language-typescript">// Alternative: one controller, per-method versioning
+// Use this when only ONE endpoint in the controller changes between versions
+@Controller('tasks')
+export class TasksController {
+  @Get()
+  @Version('1')
+  findAllV1(@GetUser() user: User) {
+    // old flat array response
+  }
+
+  @Get()
+  @Version('2')
+  findAllV2(@GetUser() user: User, @Query() query: TaskListQueryDto) {
+    // new paginated envelope response
+  }
+
+  // Endpoints that haven't changed yet — no version decorator
+  // They respond to ALL versions unless you set a defaultVersion
+  @Get(':id')
+  findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.tasksService.findOne(id);
+  }
+}
+</code></pre>
+
+<!-- DIAGRAM 3: URI versioning routing -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 185" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a3r" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a3g" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="a3p" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#9c27b0"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">NestJS URI version routing — how requests are dispatched</text>
+
+  <!-- Requests -->
+  <rect x="10" y="45" width="150" height="30" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+  <text x="85" y="65" text-anchor="middle" font-size="9" font-family="monospace" fill="#1a73e8">GET /v1/tasks</text>
+
+  <rect x="10" y="85" width="150" height="30" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.3"/>
+  <text x="85" y="105" text-anchor="middle" font-size="9" font-family="monospace" fill="#188038">GET /v2/tasks</text>
+
+  <rect x="10" y="125" width="150" height="30" rx="5" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.3"/>
+  <text x="85" y="145" text-anchor="middle" font-size="9" font-family="monospace" fill="#9c27b0">GET /v1/tasks/42</text>
+
+  <!-- Router -->
+  <rect x="240" y="65" width="120" height="70" rx="6" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="300" y="93" text-anchor="middle" font-size="10" font-weight="700" fill="#5f6368">NestJS</text>
+  <text x="300" y="110" text-anchor="middle" font-size="9" fill="#5f6368">Version Router</text>
+  <text x="300" y="127" text-anchor="middle" font-size="8" fill="#5f6368">VersioningType.URI</text>
+
+  <path d="M160,60  H238" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a3r)"/>
+  <path d="M160,100 H238" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#a3g)"/>
+  <path d="M160,140 H238" stroke="#9c27b0" stroke-width="1.3" fill="none" marker-end="url(#a3p)"/>
+
+  <!-- Handlers -->
+  <rect x="430" y="40" width="185" height="40" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="522" y="56" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">TasksControllerV1.findAll()</text>
+  <text x="522" y="72" text-anchor="middle" font-size="8" fill="#5f6368">returns Task[]</text>
+
+  <rect x="430" y="90" width="185" height="40" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="522" y="106" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">TasksControllerV2.findAll()</text>
+  <text x="522" y="122" text-anchor="middle" font-size="8" fill="#5f6368">returns PaginatedResponseDto</text>
+
+  <rect x="430" y="140" width="185" height="36" rx="6" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="522" y="156" text-anchor="middle" font-size="9" font-weight="700" fill="#9c27b0">TasksController.findOne()</text>
+  <text x="522" y="170" text-anchor="middle" font-size="8" fill="#5f6368">VERSION_NEUTRAL — all versions</text>
+
+  <path d="M360,68  H428" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a3r)"/>
+  <path d="M360,108 H428" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#a3g)"/>
+  <path d="M360,148 H428" stroke="#9c27b0" stroke-width="1.3" fill="none" marker-end="url(#a3p)"/>
+</svg>
+</div>
+
+<hr />
+
+<h2>5. Strategy 2 — Header Versioning</h2>
+
+<p>Header versioning keeps URLs clean — the path is the same for all versions, and the client specifies the version in a request header. This is preferred by REST purists and common in B2B/internal APIs where clients are under your control.</p>
+
+<pre><code class="language-typescript">// src/main.ts — enable header versioning
+app.enableVersioning({
+  type: VersioningType.HEADER,
+  header: 'API-Version',   // the header name clients send
+});
+</code></pre>
+
+<pre><code class="language-http">-- Client requests v1:
+GET /tasks HTTP/1.1
+API-Version: 1
+Authorization: Bearer ...
+
+-- Client requests v2:
+GET /tasks HTTP/1.1
+API-Version: 2
+Authorization: Bearer ...
+</code></pre>
+
+<pre><code class="language-typescript">// The controller code is identical to URI versioning — only main.ts changes
+@Controller('tasks')
+@Version('1')
+export class TasksControllerV1 { /* ... */ }
+
+@Controller('tasks')
+@Version('2')
+export class TasksControllerV2 { /* ... */ }
+</code></pre>
+
+<div class="warn">
+<p>⚠️ <strong>Header versioning and caching don't mix well.</strong> CDNs and HTTP caches typically cache by URL. If <code>GET /tasks</code> can return different shapes depending on a header, the cache may serve the wrong version to clients. You need to add a <code>Vary: API-Version</code> response header to tell caches to treat different header values as different cache keys. URI versioning avoids this entirely.</p>
+</div>
+
+<hr />
+
+<h2>6. Strategy 3 — Media Type Versioning</h2>
+
+<p>Media type versioning encodes the version in the HTTP <code>Accept</code> header using vendor MIME types. This is the approach described in Roy Fielding's original REST dissertation — theoretically correct, practically uncommon.</p>
+
+<pre><code class="language-typescript">// src/main.ts — enable media type versioning
+app.enableVersioning({
+  type: VersioningType.MEDIA_TYPE,
+  key: 'v=',   // the key inside the Accept header value
+});
+</code></pre>
+
+<pre><code class="language-http">-- Client requests v1:
+GET /tasks HTTP/1.1
+Accept: application/json;v=1
+
+-- Client requests v2:
+GET /tasks HTTP/1.1
+Accept: application/json;v=2
+</code></pre>
+
+<p>Controller code is identical to the other strategies — only the <code>main.ts</code> configuration differs. In practice, use URI versioning. Media type versioning is here for completeness.</p>
+
+<hr />
+
+<h2>7. VERSION_NEUTRAL — Endpoints That Serve All Versions</h2>
+
+<p>Not every endpoint changes between versions. A health check, an authentication endpoint, or a utility endpoint may work identically across all API versions. Decorating every handler with every version number is tedious. <code>VERSION_NEUTRAL</code> marks an endpoint to respond to any version.</p>
+
+<pre><code class="language-typescript">import { Controller, Get, Version, VERSION_NEUTRAL } from '@nestjs/common';
+
+@Controller('health')
+@Version(VERSION_NEUTRAL)    // responds to /v1/health, /v2/health, and /health
+export class HealthController {
+  @Get()
+  check() {
+    return { status: 'ok' };
+  }
+}
+</code></pre>
+
+<pre><code class="language-typescript">// Mixing VERSION_NEUTRAL with versioned endpoints in one controller:
+@Controller('auth')
+export class AuthController {
+  @Post('login')
+  @Version(VERSION_NEUTRAL)    // login works the same across all versions
+  login(@Body() dto: LoginDto) { /* ... */ }
+
+  @Post('register')
+  @Version('1')
+  registerV1(@Body() dto: RegisterDtoV1) { /* ... */ }
+
+  @Post('register')
+  @Version('2')               // v2 register requires additional fields
+  registerV2(@Body() dto: RegisterDtoV2) { /* ... */ }
+}
+</code></pre>
+
+<h3>The defaultVersion option</h3>
+<pre><code class="language-typescript">// main.ts — set a default version for routes without @Version()
+app.enableVersioning({
+  type: VersioningType.URI,
+  defaultVersion: '1',     // routes without @Version() behave as @Version('1')
+});
+</code></pre>
+
+<p>With <code>defaultVersion: '1'</code>, existing routes that have no version decorator automatically respond to <code>/v1/...</code>. This is the safest way to add versioning to an existing API — all current routes keep working under <code>/v1/</code> without any code changes.</p>
+
+<!-- DIAGRAM 4: VERSION_NEUTRAL routing -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 185" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a4v" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a4vg" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="a4vp" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#9c27b0"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">VERSION_NEUTRAL — responds to every version</text>
+
+  <!-- Requests -->
+  <rect x="10" y="45" width="150" height="28" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.3"/>
+  <text x="85" y="64" text-anchor="middle" font-size="9" font-family="monospace" fill="#1a73e8">GET /v1/health</text>
+  <rect x="10" y="83" width="150" height="28" rx="5" fill="#e8f5e9" stroke="#188038" stroke-width="1.3"/>
+  <text x="85" y="102" text-anchor="middle" font-size="9" font-family="monospace" fill="#188038">GET /v2/health</text>
+  <rect x="10" y="121" width="150" height="28" rx="5" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.3"/>
+  <text x="85" y="140" text-anchor="middle" font-size="9" font-family="monospace" fill="#9c27b0">GET /v3/health</text>
+
+  <path d="M160,59  H285" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a4v)"/>
+  <path d="M160,97  H285" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#a4vg)"/>
+  <path d="M160,135 H285" stroke="#9c27b0" stroke-width="1.3" fill="none" marker-end="url(#a4vp)"/>
+
+  <!-- Handler -->
+  <rect x="285" y="65" width="260" height="70" rx="8" fill="#e8f5e9" stroke="#188038" stroke-width="2"/>
+  <text x="415" y="92" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">HealthController.check()</text>
+  <text x="415" y="110" text-anchor="middle" font-size="9" fill="#5f6368">@Version(VERSION_NEUTRAL)</text>
+  <text x="415" y="127" text-anchor="middle" font-size="9" fill="#5f6368">responds to every version request</text>
+
+  <!-- Result -->
+  <path d="M545,100 H605" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#a4vg)"/>
+  <rect x="605" y="80" width="140" height="40" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="675" y="98" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">{ status: 'ok' }</text>
+  <text x="675" y="113" text-anchor="middle" font-size="8" fill="#5f6368">same for all versions</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>8. Running Two Versions Simultaneously — The Migration Pattern</h2>
+
+<p>The most valuable versioning scenario: you have v1 running in production with live clients. You're building v2 with a new response shape. You need both running simultaneously so clients can migrate at their own pace.</p>
+
+<h3>Step 1 — The v1 response shape (what's live now)</h3>
+<pre><code class="language-typescript">// The old TaskResponseDto — flat, no pagination, uses 'taskName'
+export class TaskResponseV1Dto {
+  id:          number;
+  taskName:    string;      // ← old field name
+  isDone:      boolean;     // ← old field name
+  createdDate: string;      // ← old format (string, not Date)
+}
+</code></pre>
+
+<h3>Step 2 — The v2 response shape (new, better design)</h3>
+<pre><code class="language-typescript">// The new TaskResponseDto — paginated, better names, richer fields
+export class TaskResponseV2Dto {
+  id:          number;
+  title:       string;      // ← renamed from taskName
+  status:      TaskStatus;  // ← renamed from isDone, now an enum
+  priority:    TaskPriority;
+  createdAt:   Date;        // ← proper Date type
+  updatedAt:   Date;
+}
+</code></pre>
+
+<h3>Step 3 — Two controllers, one shared service</h3>
+<pre><code class="language-typescript">// src/modules/tasks/tasks.controller.v1.ts
+@Controller('tasks')
+@Version('1')
+@ApiTags('tasks-v1')
+export class TasksControllerV1 {
+  constructor(private readonly tasksService: TasksService) {}
+
+  @Get()
+  @ApiOperation({ summary: '[DEPRECATED] List tasks — use v2' })
+  @Header('Deprecation', 'true')                    // ← tell clients this is deprecated
+  @Header('Sunset', 'Sat, 31 Dec 2025 23:59:59 GMT') // ← when v1 will be removed
+  @Header('Link', '&lt;/v2/tasks&gt;; rel="successor-version"') // ← point to v2
+  async findAll(@GetUser() user: User): Promise&lt;TaskResponseV1Dto[]&gt; {
+    const tasks = await this.tasksService.findAllRaw(user.id);
+    // Map new shape → old shape for backwards compatibility
+    return tasks.map(task =&gt; ({
+      id:          task.id,
+      taskName:    task.title,          // map new → old field name
+      isDone:      task.status === TaskStatus.DONE,
+      createdDate: task.createdAt.toISOString(),
+    }));
+  }
+}
+</code></pre>
+
+<pre><code class="language-typescript">// src/modules/tasks/tasks.controller.v2.ts
+@Controller('tasks')
+@Version('2')
+@ApiTags('tasks-v2')
+export class TasksControllerV2 {
+  constructor(private readonly tasksService: TasksService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'List tasks with filtering and pagination' })
+  findAll(
+    @GetUser() user: User,
+    @Query() query: TaskListQueryDto,
+  ): Promise&lt;PaginatedResponseDto&lt;TaskResponseV2Dto&gt;&gt; {
+    return this.tasksService.findAll(user.id, query);
+  }
+
+  @Post()
+  @ApiOperation({ summary: 'Create a task' })
+  create(@GetUser() user: User, @Body() dto: CreateTaskV2Dto) {
+    return this.tasksService.create(user.id, dto);
+  }
+}
+</code></pre>
+
+<div class="tip">
+<p>💡 <strong>The service never knows about versions.</strong> Both controllers call the same service methods. The version-specific logic is limited to the controller layer: parameter parsing, response mapping, and HTTP headers. The service and repository are shared, version-agnostic.</p>
+</div>
+
+<!-- DIAGRAM 5: two controllers, one service -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a5v" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="a5g" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Migration pattern — two controllers, one shared service</text>
+
+  <!-- v1 client -->
+  <rect x="10"  y="50" width="100" height="40" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="60"  y="68" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">iOS App</text>
+  <text x="60"  y="82" text-anchor="middle" font-size="8" fill="#5f6368">uses v1</text>
+
+  <!-- v2 client -->
+  <rect x="10"  y="110" width="100" height="40" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="60"  y="128" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">Web App</text>
+  <text x="60"  y="142" text-anchor="middle" font-size="8" fill="#5f6368">uses v2</text>
+
+  <!-- v1 controller -->
+  <rect x="170" y="42" width="155" height="55" rx="6" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="247" y="62" text-anchor="middle" font-size="9" font-weight="700" fill="#e8710a">TasksControllerV1</text>
+  <text x="247" y="78" text-anchor="middle" font-size="8" fill="#5f6368">Maps response → old shape</text>
+  <text x="247" y="90" text-anchor="middle" font-size="8" fill="#c62828">Deprecation headers</text>
+
+  <!-- v2 controller -->
+  <rect x="170" y="107" width="155" height="55" rx="6" fill="#e8f5e9" stroke="#188038" stroke-width="1.5"/>
+  <text x="247" y="127" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">TasksControllerV2</text>
+  <text x="247" y="143" text-anchor="middle" font-size="8" fill="#5f6368">Returns new shape</text>
+  <text x="247" y="155" text-anchor="middle" font-size="8" fill="#5f6368">Pagination, richer DTO</text>
+
+  <!-- shared service -->
+  <rect x="395" y="70" width="155" height="65" rx="6" fill="#faf0ff" stroke="#9c27b0" stroke-width="2"/>
+  <text x="472" y="93" text-anchor="middle" font-size="10" font-weight="700" fill="#9c27b0">TasksService</text>
+  <text x="472" y="110" text-anchor="middle" font-size="8" fill="#5f6368">Version-agnostic</text>
+  <text x="472" y="124" text-anchor="middle" font-size="8" fill="#5f6368">Same business logic</text>
+
+  <!-- database -->
+  <rect x="620" y="80" width="120" height="45" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="680" y="100" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">PostgreSQL</text>
+  <text x="680" y="115" text-anchor="middle" font-size="8" fill="#5f6368">One schema</text>
+
+  <!-- arrows -->
+  <path d="M110,70  H168" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a5v)"/>
+  <path d="M110,130 H168" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#a5g)"/>
+  <path d="M325,68  H393" stroke="#1a73e8" stroke-width="1.3" fill="none" marker-end="url(#a5v)"/>
+  <path d="M325,130 H393" stroke="#188038" stroke-width="1.3" fill="none" marker-end="url(#a5g)"/>
+  <path d="M550,102 H618" stroke="#9c27b0" stroke-width="1.3" fill="none" marker-end="url(#a5v)"/>
+</svg>
+</div>
+
+<hr />
+
+<h2>9. Deprecation Headers — Telling Clients to Upgrade</h2>
+
+<p>When v1 is deprecated, you have a contractual obligation to tell clients <em>before</em> you remove it. HTTP has standardised headers for this: <code>Deprecation</code>, <code>Sunset</code>, and <code>Link</code>.</p>
+
+<table>
+<thead><tr><th>Header</th><th>Value</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>Deprecation</code></td><td><code>true</code> or a timestamp</td><td>This endpoint is deprecated</td></tr>
+<tr><td><code>Sunset</code></td><td>HTTP date string</td><td>When the endpoint will be removed</td></tr>
+<tr><td><code>Link</code></td><td><code>&lt;/v2/tasks&gt;; rel="successor-version"</code></td><td>Where to find the replacement</td></tr>
+</tbody>
+</table>
+
+<pre><code class="language-typescript">// Apply deprecation headers to all v1 endpoints with an interceptor:
+// src/common/interceptors/deprecation.interceptor.ts
+import { Injectable, NestInterceptor, ExecutionContext, CallHandler } from '@nestjs/common';
+import { Observable } from 'rxjs';
+import { tap } from 'rxjs/operators';
+
+@Injectable()
+export class DeprecationInterceptor implements NestInterceptor {
+  constructor(
+    private readonly sunsetDate: string,    // 'Sat, 31 Dec 2025 23:59:59 GMT'
+    private readonly successorPath: string, // '/v2/tasks'
+  ) {}
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable&lt;unknown&gt; {
+    return next.handle().pipe(
+      tap(() =&gt; {
+        const response = context.switchToHttp().getResponse&lt;{ setHeader: (k: string, v: string) =&gt; void }&gt;();
+        response.setHeader('Deprecation', 'true');
+        response.setHeader('Sunset', this.sunsetDate);
+        response.setHeader('Link', `&lt;${this.successorPath}&gt;; rel="successor-version"`);
+      }),
+    );
+  }
+}
+</code></pre>
+
+<pre><code class="language-typescript">// Apply to the entire v1 controller:
+@Controller('tasks')
+@Version('1')
+@UseInterceptors(new DeprecationInterceptor(
+  'Sat, 31 Dec 2025 23:59:59 GMT',
+  '/v2/tasks',
+))
+export class TasksControllerV1 { /* ... */ }
+</code></pre>
+
+<p>Good API clients will read these headers and surface warnings to developers. Monitoring tools like AWS API Gateway and Kong can be configured to alert when deprecated endpoints are still receiving significant traffic — helping you identify stragglers before the sunset date.</p>
+
+<hr />
+
+<h2>10. Swagger / OpenAPI — Documenting Multiple Versions</h2>
+
+<p>Swagger needs to know about versions to document them properly. The cleanest approach: maintain a separate Swagger document per version.</p>
+
+<pre><code class="language-typescript">// src/main.ts — two Swagger documents, one per version
+import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+
+  app.enableVersioning({ type: VersioningType.URI, prefix: 'v' });
+
+  // ── v1 Swagger document ─────────────────────────────────────────
+  const v1Config = new DocumentBuilder()
+    .setTitle('Task Manager API v1')
+    .setDescription('⚠️ **DEPRECATED** — Please migrate to v2. Sunset: 31 Dec 2025.')
+    .setVersion('1.0')
+    .addBearerAuth()
+    .build();
+  const v1Document = SwaggerModule.createDocument(app, v1Config, {
+    include: [TasksModuleV1, AuthModule],   // only include v1 modules
+  });
+  SwaggerModule.setup('api/v1', app, v1Document);  // served at /api/v1
+
+  // ── v2 Swagger document ─────────────────────────────────────────
+  const v2Config = new DocumentBuilder()
+    .setTitle('Task Manager API v2')
+    .setDescription('Current stable API version.')
+    .setVersion('2.0')
+    .addBearerAuth()
+    .build();
+  const v2Document = SwaggerModule.createDocument(app, v2Config, {
+    include: [TasksModuleV2, AuthModule],
+  });
+  SwaggerModule.setup('api/v2', app, v2Document);  // served at /api/v2
+
+  await app.listen(3000);
+}
+</code></pre>
+
+<hr />
+
+<h2>11. The Migration Lifecycle — From v1 to v2 Step by Step</h2>
+
+<!-- DIAGRAM 6: migration timeline -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 180" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="a6t" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/></marker>
+  </defs>
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">API version migration lifecycle</text>
+
+  <!-- Timeline -->
+  <line x1="30" y1="90" x2="730" y2="90" stroke="#5f6368" stroke-width="2"/>
+
+  <!-- Phase 1 -->
+  <circle cx="80" cy="90" r="8" fill="#1a73e8"/>
+  <text x="80" y="70" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">Phase 1</text>
+  <text x="80" y="112" text-anchor="middle" font-size="8" fill="#5f6368">v1 only</text>
+  <text x="80" y="124" text-anchor="middle" font-size="8" fill="#5f6368">all clients on v1</text>
+
+  <!-- Phase 2 -->
+  <circle cx="250" cy="90" r="8" fill="#e8710a"/>
+  <text x="250" y="70" text-anchor="middle" font-size="9" font-weight="700" fill="#e8710a">Phase 2</text>
+  <text x="250" y="112" text-anchor="middle" font-size="8" fill="#5f6368">v2 launched</text>
+  <text x="250" y="124" text-anchor="middle" font-size="8" fill="#5f6368">v1 marked deprecated</text>
+  <text x="250" y="136" text-anchor="middle" font-size="8" fill="#5f6368">sunset date announced</text>
+
+  <!-- Phase 3 -->
+  <circle cx="450" cy="90" r="8" fill="#9c27b0"/>
+  <text x="450" y="70" text-anchor="middle" font-size="9" font-weight="700" fill="#9c27b0">Phase 3</text>
+  <text x="450" y="112" text-anchor="middle" font-size="8" fill="#5f6368">migration period</text>
+  <text x="450" y="124" text-anchor="middle" font-size="8" fill="#5f6368">both versions live</text>
+  <text x="450" y="136" text-anchor="middle" font-size="8" fill="#5f6368">monitor v1 traffic</text>
+
+  <!-- Phase 4 -->
+  <circle cx="620" cy="90" r="8" fill="#c62828"/>
+  <text x="620" y="70" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">Phase 4</text>
+  <text x="620" y="112" text-anchor="middle" font-size="8" fill="#5f6368">sunset date reached</text>
+  <text x="620" y="124" text-anchor="middle" font-size="8" fill="#5f6368">v1 returns 410 Gone</text>
+
+  <!-- Phase 5 -->
+  <circle cx="720" cy="90" r="8" fill="#188038"/>
+  <text x="720" y="70" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">Phase 5</text>
+  <text x="720" y="112" text-anchor="middle" font-size="8" fill="#5f6368">v1 code deleted</text>
+  <text x="720" y="124" text-anchor="middle" font-size="8" fill="#5f6368">v2 only</text>
+
+  <!-- Arrows between phases -->
+  <path d="M88,90 H242" stroke="#5f6368" stroke-width="1" fill="none"/>
+  <path d="M258,90 H442" stroke="#5f6368" stroke-width="1" fill="none"/>
+  <path d="M458,90 H612" stroke="#5f6368" stroke-width="1" fill="none"/>
+  <path d="M628,90 H712" stroke="#5f6368" stroke-width="1" fill="none"/>
+
+  <!-- Time label -->
+  <text x="380" y="168" text-anchor="middle" font-size="9" fill="#5f6368">Minimum 3–6 months between Phase 2 and Phase 4 — give clients enough time to migrate</text>
+</svg>
+</div>
+
+<h3>Phase 4 — What to return after sunset</h3>
+<pre><code class="language-typescript">// After the sunset date, return 410 Gone instead of silently breaking
+@Controller('tasks')
+@Version('1')
+export class TasksControllerV1Sunset {
+  @Get()
+  @Post()
+  @Put()
+  @Delete()
+  sunsetted() {
+    throw new GoneException(
+      'API v1 was retired on 31 Dec 2025. Please migrate to v2: https://docs.example.com/v2-migration'
+    );
+    // 410 Gone is semantically better than 404 Not Found:
+    // It says "this existed and was intentionally removed"
+    // vs "we've never heard of this"
+  }
+}
+</code></pre>
+
+<hr />
+
+<h2>12. Practical Example — v1 Returns Array, v2 Returns Paginated Envelope</h2>
+
+<p>This is the exact scenario described in the lesson plan. Let's build it end to end.</p>
+
+<pre><code class="language-typescript">// src/modules/tasks/tasks.module.ts — wire both controllers
+import { Module } from '@nestjs/common';
+import { TasksControllerV1 } from './tasks.controller.v1';
+import { TasksControllerV2 } from './tasks.controller.v2';
+import { TasksService }        from './tasks.service';
+import { TasksRepository }     from './tasks.repository';
+
+@Module({
+  controllers: [TasksControllerV1, TasksControllerV2],
+  providers:   [TasksService, TasksRepository],
+})
+export class TasksModule {}
+</code></pre>
+
+<pre><code class="language-typescript">// tasks.controller.v1.ts — flat array, deprecated
+import { Controller, Get, Version, UseInterceptors } from '@nestjs/common';
+import { ApiTags, ApiOperation } from '@nestjs/swagger';
+
+@ApiTags('Tasks v1 (deprecated)')
+@Controller('tasks')
+@Version('1')
+export class TasksControllerV1 {
+  constructor(private readonly tasksService: TasksService) {}
+
+  @Get()
+  @ApiOperation({
+    summary: 'List all tasks (DEPRECATED)',
+    description: '⚠️ Deprecated. Use GET /v2/tasks for paginated results.',
+  })
+  @Header('Deprecation', 'true')
+  @Header('Sunset', 'Sat, 31 Dec 2025 23:59:59 GMT')
+  @Header('Link', '&lt;/v2/tasks&gt;; rel="successor-version"')
+  async findAll(@GetUser() user: User) {
+    // v1 contract: returns Task[] (flat array, no pagination)
+    const result = await this.tasksService.findAll(user.id, { page: 1, limit: 100 });
+    return result.data;   // strip the pagination envelope for v1 compatibility
+  }
+}
+</code></pre>
+
+<pre><code class="language-typescript">// tasks.controller.v2.ts — paginated envelope
+import { Controller, Get, Version, Query } from '@nestjs/common';
+import { ApiTags, ApiOperation } from '@nestjs/swagger';
+
+@ApiTags('Tasks v2')
+@Controller('tasks')
+@Version('2')
+export class TasksControllerV2 {
+  constructor(private readonly tasksService: TasksService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'List tasks with filtering and pagination' })
+  findAll(@GetUser() user: User, @Query() query: TaskListQueryDto) {
+    // v2 contract: returns PaginatedResponseDto<Task>
+    return this.tasksService.findAll(user.id, query);
+  }
+}
+</code></pre>
+
+<h3>Test both versions are running</h3>
+<pre><code class="language-bash"># v1 — returns flat array
+curl -H "Authorization: Bearer TOKEN" http://localhost:3000/v1/tasks
+# [{ "id": 1, "taskName": "...", ... }, ...]
+
+# v2 — returns paginated envelope
+curl -H "Authorization: Bearer TOKEN" http://localhost:3000/v2/tasks
+# { "data": [...], "meta": { "total": 87, "page": 1, ... } }
+
+# check deprecation headers on v1
+curl -I -H "Authorization: Bearer TOKEN" http://localhost:3000/v1/tasks
+# Deprecation: true
+# Sunset: Sat, 31 Dec 2025 23:59:59 GMT
+# Link: &lt;/v2/tasks&gt;; rel="successor-version"
+</code></pre>
+
+<hr />
+
+<h2>13. Adding Versioning to an Existing API Without Breaking It</h2>
+
+<p>The safest migration path for an API that has no versioning today:</p>
+
+<ol>
+  <li><strong>Enable versioning with a <code>defaultVersion</code></strong> in <code>main.ts</code>. All existing routes immediately respond to <code>/v1/...</code> without any code changes. Existing clients using <code>/tasks</code> (no version) still work if you also keep the unversioned path via <code>VERSION_NEUTRAL</code>.</li>
+  <li><strong>Add <code>VERSION_NEUTRAL</code> to all existing controllers</strong>. This makes them respond to both the versioned path (<code>/v1/tasks</code>) AND the unversioned path (<code>/tasks</code>). Zero breaking change for existing clients.</li>
+  <li><strong>Build v2 controllers</strong> alongside v1. New clients start using <code>/v2/...</code>.</li>
+  <li><strong>Announce the deprecation</strong> of the unversioned (<code>VERSION_NEUTRAL</code>) path. Give clients time to switch to <code>/v1/...</code> first.</li>
+  <li><strong>Remove <code>VERSION_NEUTRAL</code></strong> after all clients are on explicit versions.</li>
+</ol>
+
+<pre><code class="language-typescript">// Step 1 + 2: enable versioning + keep unversioned routes working
+// main.ts
+app.enableVersioning({
+  type: VersioningType.URI,
+  defaultVersion: ['1', VERSION_NEUTRAL],  // routes without @Version respond to v1 AND /route
+});
+</code></pre>
+
+<div class="warn">
+<p>⚠️ <strong>Never remove a version without a sunset announcement.</strong> Minimum notice is 3 months for internal APIs, 6–12 months for public/third-party APIs. Enterprise clients often have quarterly release cycles — if you give 2 months notice, some integrations physically cannot update in time. Be generous with sunset timelines.</p>
+</div>
+
+<hr />
+
+<h2>14. Your Exercise</h2>
+
+<ol>
+  <li>Enable URI versioning in your task-manager <code>main.ts</code> with <code>prefix: 'v'</code> and <code>defaultVersion: '1'</code>.</li>
+  <li>Rename your existing <code>TasksController</code> to <code>TasksControllerV1</code>. Add <code>@Version('1')</code> to the class. Verify that <code>GET /v1/tasks</code> still works exactly as before.</li>
+  <li>Create <code>TasksControllerV2</code> with <code>@Version('2')</code>. The v2 <code>GET /tasks</code> must return a <code>PaginatedResponseDto&lt;Task&gt;</code> (using the <code>PaginationService</code> from Lesson 4).</li>
+  <li>Register both controllers in <code>TasksModule</code>.</li>
+  <li>Add deprecation headers (<code>Deprecation</code>, <code>Sunset</code>, <code>Link</code>) to all v1 endpoints. Pick a sunset date 6 months from today.</li>
+  <li>Create a <code>HealthController</code> with <code>@Version(VERSION_NEUTRAL)</code> that returns <code>{ status: 'ok', version: 'v1|v2' }</code> (or detect the version from the request URL).</li>
+  <li>Set up two Swagger documents: <code>/api/v1</code> and <code>/api/v2</code>. Open both in the browser and verify they show the correct endpoints for each version.</li>
+  <li>Test with curl: verify <code>GET /v1/tasks</code> returns a flat array, <code>GET /v2/tasks</code> returns a paginated envelope, and <code>GET /v1/tasks</code> includes the deprecation headers.</li>
+  <li><em>Bonus:</em> implement Phase 4 of the migration: add a <code>TasksControllerV1Sunset</code> that returns <code>410 Gone</code> for all v1 routes. Use an environment variable (<code>V1_SUNSET=true</code>) to toggle between the live v1 controller and the sunset controller — so you can simulate the retirement without deploying new code.</li>
+  <li><em>Challenge:</em> the <code>POST /v1/tasks</code> accepts <code>{ taskName: string, isDone?: boolean }</code>. The <code>POST /v2/tasks</code> accepts <code>{ title: string, priority: TaskPriority }</code>. Both must persist to the same <code>tasks</code> table. Implement the v1 → v2 field mapping in the service layer so the repository always receives the v2 shape regardless of which controller the request came through.</li>
+</ol>
+
+<hr />
+
+<h2>15. Recap</h2>
+
+<ul>
+  <li><strong>Versioning is not optional</strong> once you have external clients. Without it, every breaking change is a choice between breaking clients, accumulating technical debt, or fielding bloated responses.</li>
+  <li><strong>Three strategies in NestJS:</strong> URI (<code>/v1/tasks</code>), header (<code>API-Version: 1</code>), media type (<code>Accept: application/json;v=1</code>). URI versioning is the industry default — use it unless you have a specific reason not to.</li>
+  <li><strong><code>@Version()</code></strong> can be applied at the class level (all methods) or method level (individual endpoints). Apply it wherever the granularity makes sense.</li>
+  <li><strong><code>VERSION_NEUTRAL</code></strong> marks endpoints that respond to every version — health checks, auth, utility endpoints that haven't changed.</li>
+  <li><strong><code>defaultVersion</code></strong> in <code>enableVersioning()</code> is the safest way to add versioning to an existing API — all existing routes immediately work under <code>/v1/</code> without code changes.</li>
+  <li><strong>Two controllers, one service.</strong> Version-specific logic belongs in the controller layer (response mapping, headers). The service and repository are version-agnostic.</li>
+  <li><strong>Deprecation headers</strong> (<code>Deprecation</code>, <code>Sunset</code>, <code>Link</code>) are the HTTP-standard way to tell clients an endpoint is going away. Use them. Monitor v1 traffic until it reaches zero.</li>
+  <li><strong>Give generous sunset timelines.</strong> 6+ months for public APIs, 3+ months for internal. Enterprise clients may have quarterly release cycles — shorter timelines create migration emergencies.</li>
+</ul>
+
+<blockquote>
+<p><strong>Next:</strong> Advanced Lesson 6 — Interceptors Deep Dive. We've used versioning to manage API contracts across time. Now we build four production interceptors that wrap <em>every</em> request in your application: a logging interceptor, a transform interceptor, a timeout interceptor, and a serialisation interceptor — all powered by RxJS Observables and applied globally in <code>main.ts</code>.</p>
+</blockquote>
+
+</body></html>

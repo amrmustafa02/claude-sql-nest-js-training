@@ -1,0 +1,1559 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Lesson 10 — Caching with Redis</title>
+<style>
+  :root {
+    --blue:#1a73e8; --ink:#202124; --muted:#5f6368;
+    --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa;
+    --green:#188038; --orange:#e8710a; --red:#c62828; --purple:#9c27b0;
+  }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+         color:var(--ink); line-height:1.65; max-width:900px;
+         margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--red); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue);
+       border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.88em;
+         font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px;
+        overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.87em; line-height:1.55; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.93rem; }
+  th, td { border:1px solid var(--line); padding:8px 13px; text-align:left; vertical-align:top; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0;
+               padding:.5em 1.2em; background:#f8faff;
+               color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.6em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line);
+                 border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn   { border-left:4px solid var(--orange); background:#fff8f1; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip    { border-left:4px solid var(--green);  background:#f0faf4; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .rule   { border-left:4px solid var(--purple); background:#faf0ff; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .danger { border-left:4px solid var(--red);    background:#fff3f2; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .story  { border-left:4px solid var(--blue);   background:#f0f4ff; padding:.5em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .bad  { background:#fff3f2; border:1px solid #c62828; border-radius:8px; padding:14px; margin:.8em 0; }
+  .good { background:#f0faf4; border:1px solid #188038; border-radius:8px; padding:14px; margin:.8em 0; }
+  .bad h4  { color:#c62828; margin-top:0; }
+  .good h4 { color:#188038; margin-top:0; }
+</style></head><body>
+
+<h1>Advanced Lesson 10 — Caching with Redis</h1>
+<p><em>Module 4 · Advanced Track · ~3 hrs · Prerequisite: Advanced Lessons 1–9</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> understand why Redis is the single highest-leverage performance tool in a backend engineer's toolkit, wire up <code>@nestjs/cache-manager</code> v2 with a Redis store, implement correct user-scoped manual caching, handle cache invalidation reliably, protect against cache stampedes, and know exactly when <em>not</em> to cache. By the end you will have a production-quality cache-aside service with full invalidation, logging of hits and misses, and HTTP caching headers layered on top.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. Why Caching Is the Biggest Single Performance Win</h2>
+
+<p>Before writing a single line of caching code, understand the order-of-magnitude difference that makes it worth the complexity.</p>
+
+<table>
+<thead><tr><th>Operation</th><th>Typical latency</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Redis GET (in-process or same host)</td><td><strong>0.1 – 0.3 ms</strong></td><td>Pure in-memory, no disk, no query planner</td></tr>
+<tr><td>PostgreSQL indexed single-row lookup</td><td>1 – 5 ms</td><td>Still involves network + query execution</td></tr>
+<tr><td>PostgreSQL multi-table JOIN query</td><td>5 – 50 ms</td><td>Heavily dependent on indexes and row counts</td></tr>
+<tr><td>PostgreSQL unindexed full-table scan</td><td>50 – 5 000 ms</td><td>Disaster territory at scale</td></tr>
+<tr><td>External HTTP API call</td><td>100 – 2 000 ms</td><td>Network round-trip + remote processing</td></tr>
+</tbody>
+</table>
+
+<p>A Redis hit replaces a database query that takes 5–50 ms with a memory lookup that takes 0.1 ms. That is a <strong>50×–500× speedup per request</strong>. It also removes load from the database, reducing CPU, IO, and connection pool pressure simultaneously.</p>
+
+<div class="story">
+<p><strong>War story — the leaderboard that broke production:</strong> A gaming startup had a leaderboard endpoint that executed 12 complex JOINs across users, scores, achievements, and ranking tables. Average response time: 800 ms. During peak hours, the database CPU hit 90% and queries started queuing. The fix was a single 30-second TTL cache on the endpoint. After deployment: response time 1 ms (from cache), database CPU dropped from 90% to 8%. Zero changes to business logic. Zero changes to the query itself. The entire implementation took one engineer 45 minutes.</p>
+</div>
+
+<h3>When caching helps most</h3>
+<ul>
+  <li><strong>Read-heavy endpoints</strong> — leaderboards, product listings, dashboards that are read thousands of times per write</li>
+  <li><strong>Expensive computations</strong> — aggregations, rankings, report generation that takes hundreds of milliseconds</li>
+  <li><strong>Data that changes rarely</strong> — reference data (countries, categories), configuration, feature flags</li>
+  <li><strong>External API responses</strong> — cache exchange rates, weather data, third-party lookups so you do not pay per-call costs on every request</li>
+</ul>
+
+<div class="rule">
+<p><strong>Rule:</strong> if you call the same expensive operation with the same inputs more than once per second, it is a caching candidate. Profile first — do not cache what is already fast.</p>
+</div>
+
+<hr />
+
+<h2>2. Redis Setup</h2>
+
+<h3>Docker Compose</h3>
+
+<p>Add Redis alongside your existing services:</p>
+
+<pre><code class="language-yaml"># docker-compose.yml
+version: '3.9'
+
+services:
+  api:
+    build: .
+    ports:
+      - '3000:3000'
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_TTL_SECONDS: 60
+    depends_on:
+      - postgres
+      - redis
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: taskdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - '5432:5432'
+
+  redis:
+    image: redis:7-alpine
+    command: >
+      sh -c "if [ -n \"$$REDIS_PASSWORD\" ];
+             then redis-server --requirepass $$REDIS_PASSWORD;
+             else redis-server; fi"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+
+volumes:
+  redis_data:
+</code></pre>
+
+<h3>Install packages</h3>
+
+<pre><code class="language-bash">npm install @nestjs/cache-manager cache-manager-redis-yet
+# cache-manager v5+ ships with cache-manager-redis-yet as the official Redis store
+</code></pre>
+
+<h3>Environment variables</h3>
+
+<pre><code class="language-bash"># .env
+REDIS_HOST=localhost
+REDIS_PORT=6379
+REDIS_PASSWORD=           # leave blank for no auth in dev
+REDIS_TTL_SECONDS=60      # default TTL for all cached values
+</code></pre>
+
+<h3>CacheModule registration with ConfigService</h3>
+
+<pre><code class="language-typescript">// src/app.module.ts
+import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { CacheModule } from '@nestjs/cache-manager';
+import { redisStore } from 'cache-manager-redis-yet';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+
+    CacheModule.registerAsync({
+      isGlobal: true,          // available everywhere without re-importing
+      inject: [ConfigService],
+      useFactory: async (config: ConfigService) => {
+        const store = await redisStore({
+          socket: {
+            host: config.getOrThrow&lt;string&gt;('REDIS_HOST'),
+            port: config.getOrThrow&lt;number&gt;('REDIS_PORT'),
+          },
+          // Only set password if provided — avoids "ERR Client sent AUTH..."
+          // on a no-auth Redis instance
+          ...(config.get&lt;string&gt;('REDIS_PASSWORD')
+            ? { password: config.get&lt;string&gt;('REDIS_PASSWORD') }
+            : {}),
+        });
+
+        return {
+          store,
+          ttl: config.getOrThrow&lt;number&gt;('REDIS_TTL_SECONDS') * 1000,
+          // cache-manager v5 uses milliseconds for TTL
+        };
+      },
+    }),
+
+    // ...rest of your modules
+  ],
+})
+export class AppModule {}
+</code></pre>
+
+<div class="warn">
+<p><strong>TTL units changed in cache-manager v5.</strong> In v4 and below, TTL was in seconds. In v5+ (which <code>cache-manager-redis-yet</code> targets), TTL is in <strong>milliseconds</strong>. This is a silent, breaking change — a TTL of <code>60</code> now means 60 milliseconds, not 60 seconds. Always multiply seconds by 1000, or store the value in ms in your env variable and document it clearly.</p>
+</div>
+
+<div class="tip">
+<p><strong>Config tip:</strong> never hardcode Redis credentials in module files. The <code>ConfigService</code> pattern shown above reads from environment variables at startup. Use <code>getOrThrow</code> for required values so the app crashes loudly at boot rather than silently connecting to the wrong host.</p>
+</div>
+
+<hr />
+
+<h2>3. CacheInterceptor — Automatic Route Caching</h2>
+
+<p><code>@nestjs/cache-manager</code> ships with a built-in <code>CacheInterceptor</code> that automatically caches entire route responses. It sounds perfect until you run into its fundamental limitation with authenticated endpoints.</p>
+
+<h3>Basic usage</h3>
+
+<pre><code class="language-typescript">// src/tasks/tasks.controller.ts
+import {
+  Controller, Get, UseInterceptors,
+} from '@nestjs/common';
+import {
+  CacheInterceptor, CacheKey, CacheTTL,
+} from '@nestjs/cache-manager';
+
+@Controller('tasks')
+@UseInterceptors(CacheInterceptor)   // applies to all routes in this controller
+export class TasksController {
+  @Get('public-stats')
+  @CacheKey('tasks-public-stats')    // override the default URL-based key
+  @CacheTTL(300_000)                 // 300 000 ms = 5 minutes (ms in v5!)
+  getPublicStats() {
+    return this.tasksService.getPublicStats();
+  }
+
+  @Get()
+  // No @CacheKey — default key = method + URL = "GET /tasks"
+  // WARNING: this is broken for authenticated routes — see below
+  findAll() {
+    return this.tasksService.findAll();
+  }
+}
+</code></pre>
+
+<h3>How the default cache key is built</h3>
+
+<p>Without <code>@CacheKey</code>, <code>CacheInterceptor</code> uses the HTTP method and full URL as the cache key — something like <code>GET::/tasks?status=open</code>. This works perfectly for truly public, identical-for-everyone responses like a list of product categories or public statistics.</p>
+
+<h3>The critical problem with authenticated endpoints</h3>
+
+<p>The URL <code>GET /tasks</code> is the same string whether the request comes from User A or User B. When User A's tasks are cached under the key <code>GET::/tasks</code>, the next request from User B gets User A's tasks back. This is a <strong>data leak and a security bug</strong>.</p>
+
+<!-- DIAGRAM 2: Why CacheInterceptor breaks for auth'd endpoints -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 290" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="arrR2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="arrG2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+
+  <text x="380" y="20" text-anchor="middle" font-size="12" font-weight="700" fill="#c62828">Why CacheInterceptor breaks for authenticated endpoints</text>
+
+  <!-- User A request -->
+  <rect x="10" y="40" width="110" height="40" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="65" y="57" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">User A</text>
+  <text x="65" y="71" text-anchor="middle" font-size="8" fill="#5f6368">GET /tasks</text>
+
+  <path d="M120,60 H190" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr2)"/>
+  <text x="155" y="53" text-anchor="middle" font-size="8" fill="#1a73e8">request</text>
+
+  <!-- Cache check -->
+  <rect x="190" y="40" width="120" height="40" rx="6" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="250" y="57" text-anchor="middle" font-size="9" font-weight="700" fill="#5f6368">Redis</text>
+  <text x="250" y="71" text-anchor="middle" font-size="8" fill="#5f6368">key: "GET::/tasks"</text>
+
+  <path d="M310,60 H370" stroke="#5f6368" stroke-width="1.5" fill="none" marker-end="url(#arr2)"/>
+  <text x="340" y="53" text-anchor="middle" font-size="8" fill="#5f6368">MISS</text>
+
+  <!-- Handler -->
+  <rect x="370" y="40" width="120" height="40" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="430" y="57" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">Handler</text>
+  <text x="430" y="71" text-anchor="middle" font-size="8" fill="#5f6368">returns User A tasks</text>
+
+  <path d="M490,60 H550" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#arrG2)"/>
+  <text x="520" y="53" text-anchor="middle" font-size="8" fill="#188038">store</text>
+
+  <!-- Cache stored -->
+  <rect x="550" y="40" width="140" height="40" rx="6" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="620" y="57" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">Cached as</text>
+  <text x="620" y="71" text-anchor="middle" font-size="8" fill="#188038">"GET::/tasks" = A's data</text>
+
+  <!-- Separator -->
+  <line x1="10" y1="105" x2="750" y2="105" stroke="#e0e3e7" stroke-width="1" stroke-dasharray="6,4"/>
+  <text x="380" y="120" text-anchor="middle" font-size="9" fill="#5f6368">30 seconds later — User B sends the same URL...</text>
+
+  <!-- User B request -->
+  <rect x="10" y="135" width="110" height="40" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="65" y="152" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">User B</text>
+  <text x="65" y="166" text-anchor="middle" font-size="8" fill="#5f6368">GET /tasks</text>
+
+  <path d="M120,155 H190" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#arrR2)"/>
+  <text x="155" y="148" text-anchor="middle" font-size="8" fill="#c62828">request</text>
+
+  <!-- Cache HIT -->
+  <rect x="190" y="135" width="120" height="40" rx="6" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="250" y="152" text-anchor="middle" font-size="9" font-weight="700" fill="#5f6368">Redis</text>
+  <text x="250" y="166" text-anchor="middle" font-size="8" fill="#5f6368">key: "GET::/tasks"</text>
+
+  <path d="M250,175 L250,215" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#arrR2)"/>
+  <text x="262" y="200" font-size="8" fill="#c62828">HIT!</text>
+
+  <!-- Returns A's data to B -->
+  <rect x="160" y="215" width="180" height="50" rx="6" fill="#fff3f2" stroke="#c62828" stroke-width="2"/>
+  <text x="250" y="236" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">User B receives</text>
+  <text x="250" y="250" text-anchor="middle" font-size="9" fill="#c62828">USER A'S TASKS</text>
+  <text x="250" y="262" text-anchor="middle" font-size="8" fill="#c62828">Data leak + security bug</text>
+
+  <!-- Explanation -->
+  <rect x="420" y="140" width="325" height="115" rx="8" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="582" y="162" text-anchor="middle" font-size="10" font-weight="700" fill="#e8710a">The root cause</text>
+  <text x="432" y="180" font-size="9" fill="#5f6368">CacheInterceptor key = HTTP method + URL</text>
+  <text x="432" y="196" font-size="9" fill="#5f6368">User A:  GET /tasks  → key = "GET::/tasks"</text>
+  <text x="432" y="212" font-size="9" fill="#5f6368">User B:  GET /tasks  → key = "GET::/tasks"</text>
+  <text x="432" y="228" font-size="9" fill="#c62828" font-weight="700">Same key → same cached response</text>
+  <text x="432" y="244" font-size="9" fill="#5f6368">Fix: include userId in the cache key</text>
+</svg>
+</div>
+
+<div class="danger">
+<p><strong>Never use CacheInterceptor on endpoints that return user-specific data.</strong> It is safe only for truly public, identical-for-all-users responses: public stats, category lists, landing page content. For anything behind authentication, use manual cache control with user-scoped keys.</p>
+</div>
+
+<hr />
+
+<h2>4. Manual Cache Control — The Correct Pattern for User Data</h2>
+
+<p>Inject the cache manager directly and build keys that include the user identity. This gives you complete control over what is cached, when it expires, and when it is invalidated.</p>
+
+<h3>Injecting the cache manager</h3>
+
+<pre><code class="language-typescript">// src/tasks/tasks.service.ts
+import { Injectable, Inject, Logger } from '@nestjs/common';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import { Cache } from 'cache-manager';
+import { createHash } from 'crypto';
+
+@Injectable()
+export class TasksService {
+  private readonly logger = new Logger(TasksService.name);
+
+  constructor(
+    @InjectRepository(Task)
+    private readonly tasksRepo: Repository&lt;Task&gt;,
+
+    @Inject(CACHE_MANAGER)
+    private readonly cache: Cache,
+  ) {}
+}
+</code></pre>
+
+<h3>The Cache API</h3>
+
+<table>
+<thead><tr><th>Method</th><th>Signature</th><th>Notes</th></tr></thead>
+<tbody>
+<tr>
+  <td><code>cache.get</code></td>
+  <td><code>get&lt;T&gt;(key: string): Promise&lt;T | undefined&gt;</code></td>
+  <td>Returns <code>undefined</code> on a miss — check with <code>!== undefined</code>, not <code>!value</code> (zero and empty string are valid cached values)</td>
+</tr>
+<tr>
+  <td><code>cache.set</code></td>
+  <td><code>set(key: string, value: unknown, ttl?: number): Promise&lt;void&gt;</code></td>
+  <td>TTL in <strong>milliseconds</strong> in v5. Omit TTL to use the module default.</td>
+</tr>
+<tr>
+  <td><code>cache.del</code></td>
+  <td><code>del(key: string): Promise&lt;void&gt;</code></td>
+  <td>Delete a single key. Safe to call even if the key does not exist.</td>
+</tr>
+<tr>
+  <td><code>cache.reset</code></td>
+  <td><code>reset(): Promise&lt;void&gt;</code></td>
+  <td>Flush ALL keys. Useful in test teardown. Catastrophic in production if called accidentally.</td>
+</tr>
+</tbody>
+</table>
+
+<h3>Building user-scoped cache keys</h3>
+
+<p>The cache key must be deterministic (same inputs always produce the same key) and unique (different users and different query parameters produce different keys).</p>
+
+<pre><code class="language-typescript">// src/tasks/tasks.service.ts
+
+private buildCacheKey(userId: number, filters: FindTasksDto): string {
+  // Hash the filters object so complex filter combinations produce a short, fixed-length key.
+  // JSON.stringify alone would produce keys like "tasks:5:{"status":"open","priority":"high"}"
+  // which is long, potentially unbounded, and breaks if key ordering changes.
+  const filtersHash = createHash('md5')
+    .update(JSON.stringify(filters))
+    .digest('hex');
+  return `tasks:user:${userId}:${filtersHash}`;
+}
+
+// Examples of what this produces:
+// userId=5, filters={}           → "tasks:user:5:99914b932bd37a50b983c5e7c90ae93b"
+// userId=5, filters={status:'open'} → "tasks:user:5:a3b7f2c9e..."
+// userId=7, filters={}           → "tasks:user:7:99914b932bd37a50b983c5e7c90ae93b"
+</code></pre>
+
+<div class="warn">
+<p><strong>JSON.stringify is not stable across JS engines</strong> for objects with unordered keys. If your filters object can have keys in different orders, sort the keys before stringifying: <code>JSON.stringify(filters, Object.keys(filters).sort())</code>. For simple DTOs this rarely matters, but for complex nested filters it can cause cache misses.</p>
+</div>
+
+<h3>Complete cache-aside implementation</h3>
+
+<pre><code class="language-typescript">// src/tasks/tasks.service.ts  (cache-aside findAll)
+
+async findAll(userId: number, filters: FindTasksDto): Promise&lt;Task[]&gt; {
+  const cacheKey = this.buildCacheKey(userId, filters);
+  const TTL_MS   = 60_000; // 60 seconds in milliseconds
+
+  // ── Step 1: Check cache ──────────────────────────────────────────
+  const cached = await this.cache.get&lt;Task[]&gt;(cacheKey);
+
+  if (cached !== undefined) {
+    this.logger.log(`CACHE HIT  key=${cacheKey}`);
+    return cached;
+  }
+
+  this.logger.log(`CACHE MISS key=${cacheKey}`);
+
+  // ── Step 2: Cache miss — query the database ──────────────────────
+  const tasks = await this.tasksRepo.find({
+    where: {
+      userId,
+      ...(filters.status   ? { status: filters.status }     : {}),
+      ...(filters.priority ? { priority: filters.priority } : {}),
+    },
+    order: { createdAt: 'DESC' },
+  });
+
+  // ── Step 3: Populate cache for next request ──────────────────────
+  await this.cache.set(cacheKey, tasks, TTL_MS);
+  this.logger.log(`CACHE SET  key=${cacheKey}  ttl=${TTL_MS}ms  items=${tasks.length}`);
+
+  return tasks;
+}
+</code></pre>
+
+<div class="tip">
+<p><strong>Log every cache hit and miss.</strong> In production, these logs let you calculate your hit rate, spot keys that never hit (wasted cache space), and detect invalidation bugs where keys are never being cleared. The overhead of a single <code>logger.log</code> call is negligible compared to the cache operation itself.</p>
+</div>
+
+<hr />
+
+<h2>5. Cache Invalidation</h2>
+
+<p>Phil Karlton famously said: <em>"There are only two hard things in Computer Science: cache invalidation and naming things."</em> Let's make cache invalidation concrete.</p>
+
+<h3>Three strategies compared</h3>
+
+<table>
+<thead><tr><th>Strategy</th><th>How it works</th><th>Staleness</th><th>Complexity</th><th>Best for</th></tr></thead>
+<tbody>
+<tr>
+  <td><strong>TTL-based</strong></td>
+  <td>Set a TTL. Cache entries expire automatically. Accept stale data for up to N seconds.</td>
+  <td>Up to TTL seconds</td>
+  <td>Minimal — no extra code</td>
+  <td>Data that changes infrequently: categories, config, rankings</td>
+</tr>
+<tr>
+  <td><strong>Event-driven</strong></td>
+  <td>On create/update/delete, immediately delete the affected cache keys. Data is always fresh after a write.</td>
+  <td>Zero (on write) + TTL as safety net</td>
+  <td>Medium — must track which keys to delete</td>
+  <td>User-specific data, task lists, any data with known write paths</td>
+</tr>
+<tr>
+  <td><strong>Tag-based</strong></td>
+  <td>Tag related keys (e.g. all task caches for user 5 tagged <code>user:5:tasks</code>). Invalidate all keys with a given tag in one call.</td>
+  <td>Zero (on write)</td>
+  <td>High — requires custom tag tracking, usually with a Redis SET per tag</td>
+  <td>Complex data graphs, multi-entity invalidation</td>
+</tr>
+</tbody>
+</table>
+
+<h3>Event-driven invalidation — full implementation</h3>
+
+<!-- DIAGRAM 3: Event-driven cache invalidation flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 260" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr3" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="arrR3" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="arrG3" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+
+  <text x="380" y="20" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">Event-driven cache invalidation — write path</text>
+
+  <!-- Client -->
+  <rect x="10" y="40" width="90" height="38" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="55" y="59" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">Client</text>
+  <text x="55" y="72" text-anchor="middle" font-size="8" fill="#5f6368">POST /tasks</text>
+
+  <path d="M100,59 H145" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr3)"/>
+
+  <!-- Controller -->
+  <rect x="145" y="40" width="100" height="38" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="195" y="59" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">Controller</text>
+  <text x="195" y="72" text-anchor="middle" font-size="8" fill="#5f6368">create(dto, user)</text>
+
+  <path d="M245,59 H290" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr3)"/>
+
+  <!-- Service -->
+  <rect x="290" y="40" width="130" height="38" rx="6" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="355" y="59" text-anchor="middle" font-size="9" font-weight="700" fill="#9c27b0">TasksService</text>
+  <text x="355" y="72" text-anchor="middle" font-size="8" fill="#5f6368">create(dto)</text>
+
+  <!-- Two arrows from service: down to DB, right to cache -->
+  <path d="M355,78 L355,120" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr3)"/>
+  <path d="M420,59 H480" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#arrR3)"/>
+  <text x="452" y="50" text-anchor="middle" font-size="8" fill="#c62828">2. invalidate</text>
+
+  <!-- DB -->
+  <rect x="280" y="120" width="150" height="38" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="355" y="139" text-anchor="middle" font-size="9" font-weight="700" fill="#1a73e8">PostgreSQL</text>
+  <text x="355" y="152" text-anchor="middle" font-size="8" fill="#5f6368">1. INSERT new task</text>
+
+  <!-- Redis -->
+  <rect x="480" y="40" width="160" height="38" rx="6" fill="#fff3f2" stroke="#c62828" stroke-width="1.5"/>
+  <text x="560" y="59" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">Redis</text>
+  <text x="560" y="72" text-anchor="middle" font-size="8" fill="#c62828">cache.del("tasks:user:5:*")</text>
+
+  <!-- Explanation box -->
+  <rect x="480" y="95" width="260" height="80" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="610" y="115" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">What gets invalidated</text>
+  <text x="492" y="133" font-size="9" fill="#5f6368">All cached task lists for user 5:</text>
+  <text x="492" y="148" font-size="9" fill="#5f6368">  tasks:user:5:99914b... (no filters)</text>
+  <text x="492" y="163" font-size="9" fill="#5f6368">  tasks:user:5:a3b7f2... (status=open)</text>
+  <text x="492" y="178" font-size="9" fill="#5f6368">  tasks:user:5:cc11d5... (priority=high)</text>
+
+  <!-- Next read flows fresh -->
+  <text x="355" y="200" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">Next read: cache MISS → fresh DB query → re-cached</text>
+  <path d="M355,168 L355,205" stroke="#188038" stroke-width="1" stroke-dasharray="4,3" fill="none"/>
+  <text x="355" y="220" text-anchor="middle" font-size="9" fill="#5f6368">TTL is still set as a safety net — stale data cannot persist indefinitely</text>
+  <text x="355" y="235" text-anchor="middle" font-size="9" fill="#5f6368">even if a delete event is somehow missed</text>
+</svg>
+</div>
+
+<pre><code class="language-typescript">// src/tasks/tasks.service.ts  — write operations with invalidation
+
+async create(userId: number, dto: CreateTaskDto): Promise&lt;Task&gt; {
+  // 1. Write to DB first — never write to cache before the DB succeeds
+  const task = this.tasksRepo.create({ ...dto, userId });
+  const saved = await this.tasksRepo.save(task);
+
+  // 2. Invalidate all cached task lists for this user.
+  //    We cannot know which filter combinations are cached, so we use
+  //    a Redis SCAN to find and delete all matching keys.
+  await this.invalidateUserTaskCache(userId);
+
+  this.logger.log(`CACHE INVALIDATED  user=${userId}  reason=task.create`);
+  return saved;
+}
+
+async update(userId: number, taskId: number, dto: UpdateTaskDto): Promise&lt;Task&gt; {
+  const task = await this.tasksRepo.findOneByOrFail({ id: taskId, userId });
+  Object.assign(task, dto);
+  const updated = await this.tasksRepo.save(task);
+
+  await this.invalidateUserTaskCache(userId);
+  this.logger.log(`CACHE INVALIDATED  user=${userId}  reason=task.update id=${taskId}`);
+  return updated;
+}
+
+async remove(userId: number, taskId: number): Promise&lt;void&gt; {
+  await this.tasksRepo.delete({ id: taskId, userId });
+  await this.invalidateUserTaskCache(userId);
+  this.logger.log(`CACHE INVALIDATED  user=${userId}  reason=task.remove id=${taskId}`);
+}
+
+// ── Helper: delete all "tasks:user:{userId}:*" keys via Redis SCAN ──
+private async invalidateUserTaskCache(userId: number): Promise&lt;void&gt; {
+  // cache-manager-redis-yet exposes the underlying ioredis client
+  // via (this.cache as any).store.client
+  const client = (this.cache as any).store.client as import('ioredis').Redis;
+
+  const pattern = `tasks:user:${userId}:*`;
+  let cursor = '0';
+
+  do {
+    const [nextCursor, keys] = await client.scan(
+      cursor,
+      'MATCH', pattern,
+      'COUNT', '100',
+    );
+    cursor = nextCursor;
+
+    if (keys.length > 0) {
+      await client.del(...keys);
+      this.logger.log(`CACHE DEL  ${keys.length} keys matching ${pattern}`);
+    }
+  } while (cursor !== '0');
+}
+</code></pre>
+
+<div class="tip">
+<p><strong>Why SCAN instead of KEYS?</strong> <code>KEYS pattern</code> is O(N) and blocks Redis for the entire scan — dangerous in production with thousands of keys. <code>SCAN</code> is an incremental cursor-based iterator that processes a batch at a time without blocking. Always use SCAN in production code.</p>
+</div>
+
+<h3>TTL as a safety net</h3>
+
+<p>Even with event-driven invalidation, always set a TTL on every cached value. If a bug prevents the invalidation from running (network partition, exception in the delete path, deployment mid-request), the stale data will eventually expire on its own. Without a TTL, orphaned keys live forever and users see permanently stale data. TTL is your last line of defence.</p>
+
+<div class="rule">
+<p><strong>Rule:</strong> every cache entry must have a TTL, even if you have event-driven invalidation. TTL is the safety net, not the primary invalidation mechanism.</p>
+</div>
+
+<hr />
+
+<h2>6. The Cache Stampede Problem</h2>
+
+<p>Cache invalidation solves the stale-data problem. Cache stampede is the opposite problem: what happens when too many requests arrive simultaneously at the exact moment a popular cache entry expires.</p>
+
+<h3>The scenario</h3>
+
+<p>Your task list for a popular shared workspace is cached with a 60-second TTL. At exactly 06:00:00, the TTL expires. In the next 50 milliseconds, 500 concurrent requests arrive. Every single one calls <code>cache.get(key)</code>. Every single one gets <code>undefined</code>. Every single one proceeds to hit the database. The database receives 500 identical queries at the same instant. It falls over.</p>
+
+<!-- DIAGRAM 4: Cache stampede vs mutex lock -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr4" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="arrR4" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="arrG4" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#188038"/></marker>
+  </defs>
+
+  <!-- LEFT SIDE: stampede -->
+  <text x="185" y="20" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">Cache Stampede (no protection)</text>
+
+  <!-- 500 requests -->
+  <rect x="10" y="35" width="90" height="30" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="55" y="55" text-anchor="middle" font-size="8" font-weight="700" fill="#c62828">500 requests</text>
+
+  <path d="M100,50 H135" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#arrR4)"/>
+
+  <!-- Cache expired -->
+  <rect x="135" y="35" width="100" height="30" rx="5" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="185" y="52" text-anchor="middle" font-size="8" fill="#5f6368">Redis: MISS</text>
+  <text x="185" y="63" text-anchor="middle" font-size="7" fill="#c62828">(expired)</text>
+
+  <!-- All 500 hit DB -->
+  <path d="M235,50 H270" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#arrR4)"/>
+  <text x="252" y="43" text-anchor="middle" font-size="7" fill="#c62828">ALL 500</text>
+
+  <rect x="270" y="25" width="95" height="55" rx="5" fill="#fff3f2" stroke="#c62828" stroke-width="2"/>
+  <text x="317" y="47" text-anchor="middle" font-size="8" font-weight="700" fill="#c62828">PostgreSQL</text>
+  <text x="317" y="60" text-anchor="middle" font-size="7" fill="#c62828">500 identical</text>
+  <text x="317" y="72" text-anchor="middle" font-size="7" fill="#c62828">queries at once</text>
+
+  <!-- DB dies -->
+  <rect x="270" y="95" width="95" height="40" rx="5" fill="#fce8e6" stroke="#c62828" stroke-width="2"/>
+  <text x="317" y="113" text-anchor="middle" font-size="8" font-weight="700" fill="#c62828">DB overloaded</text>
+  <text x="317" y="126" text-anchor="middle" font-size="7" fill="#c62828">queries timeout</text>
+  <path d="M317,80 L317,95" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#arrR4)"/>
+
+  <!-- Divider -->
+  <line x1="400" y1="15" x2="400" y2="310" stroke="#e0e3e7" stroke-width="1.5" stroke-dasharray="6,4"/>
+
+  <!-- RIGHT SIDE: mutex lock solution -->
+  <text x="580" y="20" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">Mutex Lock Solution</text>
+
+  <!-- 500 requests -->
+  <rect x="415" y="35" width="90" height="30" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="460" y="55" text-anchor="middle" font-size="8" font-weight="700" fill="#1a73e8">500 requests</text>
+
+  <path d="M505,50 H540" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arr4)"/>
+
+  <!-- Cache miss -->
+  <rect x="540" y="35" width="100" height="30" rx="5" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="590" y="52" text-anchor="middle" font-size="8" fill="#5f6368">Redis: MISS</text>
+
+  <!-- Request 1 acquires lock -->
+  <path d="M590,65 L590,100" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#arrG4)"/>
+  <text x="605" y="87" font-size="7" fill="#188038">Request 1</text>
+
+  <rect x="540" y="100" width="100" height="30" rx="5" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="590" y="117" text-anchor="middle" font-size="8" font-weight="700" fill="#188038">SET lock NX EX 10</text>
+  <text x="590" y="128" text-anchor="middle" font-size="7" fill="#188038">Lock acquired</text>
+
+  <!-- Req 1 hits DB -->
+  <path d="M640,115 H675" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#arrG4)"/>
+  <rect x="675" y="100" width="75" height="30" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="712" y="117" text-anchor="middle" font-size="8" fill="#1a73e8">DB query</text>
+  <text x="712" y="128" text-anchor="middle" font-size="7" fill="#1a73e8">x1 only</text>
+
+  <!-- Req 1 sets cache, releases lock -->
+  <path d="M590,130 L590,162" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#arrG4)"/>
+  <rect x="540" y="162" width="100" height="30" rx="5" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="590" y="179" text-anchor="middle" font-size="8" fill="#188038">Cache populated</text>
+  <text x="590" y="190" text-anchor="middle" font-size="7" fill="#188038">Lock released</text>
+
+  <!-- 499 other requests wait, then hit cache -->
+  <rect x="415" y="100" width="110" height="40" rx="5" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="470" y="118" text-anchor="middle" font-size="8" font-weight="700" fill="#e8710a">Requests 2–500</text>
+  <text x="470" y="130" text-anchor="middle" font-size="7" fill="#e8710a">wait / retry loop</text>
+
+  <path d="M525,120 H538" stroke="#e8710a" stroke-width="1" stroke-dasharray="3,3" fill="none" marker-end="url(#arr4)"/>
+  <path d="M470,140 L470,190" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#arrG4)"/>
+
+  <rect x="420" y="190" width="110" height="30" rx="5" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="475" y="207" text-anchor="middle" font-size="8" font-weight="700" fill="#188038">Redis: HIT</text>
+  <text x="475" y="218" text-anchor="middle" font-size="7" fill="#188038">served from cache</text>
+
+  <!-- Summary -->
+  <rect x="415" y="240" width="335" height="60" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="582" y="258" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">Result</text>
+  <text x="427" y="275" font-size="9" fill="#5f6368">1 DB query instead of 500.  DB stays healthy.</text>
+  <text x="427" y="291" font-size="9" fill="#5f6368">499 requests served from cache in ~1ms.</text>
+</svg>
+</div>
+
+<h3>Solution 1 — Redis lock (mutex pattern)</h3>
+
+<pre><code class="language-typescript">// src/tasks/tasks.service.ts  — stampede protection with Redis lock
+
+async findAllProtected(userId: number, filters: FindTasksDto): Promise&lt;Task[]&gt; {
+  const cacheKey = this.buildCacheKey(userId, filters);
+  const lockKey  = `lock:${cacheKey}`;
+  const client   = (this.cache as any).store.client as import('ioredis').Redis;
+
+  // ── 1. Try cache first ───────────────────────────────────────────
+  const cached = await this.cache.get&lt;Task[]&gt;(cacheKey);
+  if (cached !== undefined) {
+    this.logger.log(`CACHE HIT  key=${cacheKey}`);
+    return cached;
+  }
+
+  // ── 2. Try to acquire lock ───────────────────────────────────────
+  // SET key value NX EX seconds — atomic "set if not exists with expiry"
+  // Returns "OK" on success, null if lock is already held
+  const lockAcquired = await client.set(lockKey, '1', 'NX', 'EX', 10);
+
+  if (lockAcquired === 'OK') {
+    // ── We are the one request that rebuilds the cache ───────────
+    try {
+      this.logger.log(`CACHE LOCK ACQUIRED  key=${lockKey}`);
+      const tasks = await this.tasksRepo.find({ where: { userId } });
+      await this.cache.set(cacheKey, tasks, 60_000);
+      this.logger.log(`CACHE SET  key=${cacheKey}  items=${tasks.length}`);
+      return tasks;
+    } finally {
+      // Always release the lock, even if the DB query throws
+      await client.del(lockKey);
+      this.logger.log(`CACHE LOCK RELEASED  key=${lockKey}`);
+    }
+  }
+
+  // ── 3. Another request holds the lock — wait and retry ──────────
+  this.logger.log(`CACHE LOCK WAITING  key=${lockKey}`);
+  return this.waitForCache(cacheKey);
+}
+
+private async waitForCache(cacheKey: string, attempts = 0): Promise&lt;Task[]&gt; {
+  if (attempts &gt;= 20) {
+    throw new Error(`Cache lock wait timeout for key=${cacheKey}`);
+  }
+  await new Promise((r) =&gt; setTimeout(r, 50)); // wait 50ms
+  const cached = await this.cache.get&lt;Task[]&gt;(cacheKey);
+  if (cached !== undefined) return cached;
+  return this.waitForCache(cacheKey, attempts + 1);
+}
+</code></pre>
+
+<h3>Solution 2 — Stale-while-revalidate</h3>
+
+<p>Serve the stale cached value immediately. In the background, kick off a cache refresh. The user gets a fast response, and the next request gets fresh data.</p>
+
+<pre><code class="language-typescript">// Simplified stale-while-revalidate pattern
+// Requires storing the expiry time alongside the value.
+
+interface CacheEnvelope&lt;T&gt; {
+  data: T;
+  expiresAt: number; // Unix timestamp ms
+}
+
+async findAllSWR(userId: number, filters: FindTasksDto): Promise&lt;Task[]&gt; {
+  const cacheKey = this.buildCacheKey(userId, filters);
+  const SWR_TTL  = 60_000;  // data is "fresh" for 60s
+  const STALE_TTL = 120_000; // data is "stale but usable" for another 60s
+
+  const envelope = await this.cache.get&lt;CacheEnvelope&lt;Task[]&gt;&gt;(cacheKey);
+
+  if (envelope) {
+    const isStale = Date.now() &gt; envelope.expiresAt;
+
+    if (isStale) {
+      // Kick off background refresh — don't await
+      this.logger.log(`CACHE STALE  key=${cacheKey} — background refresh`);
+      this.refreshCache(userId, filters, cacheKey, SWR_TTL).catch((err) =&gt;
+        this.logger.error(`Background cache refresh failed: ${err}`),
+      );
+    }
+
+    return envelope.data; // Return stale data immediately — fast!
+  }
+
+  // Full miss — must wait for fresh data
+  return this.refreshCache(userId, filters, cacheKey, SWR_TTL);
+}
+
+private async refreshCache(
+  userId: number,
+  filters: FindTasksDto,
+  cacheKey: string,
+  ttl: number,
+): Promise&lt;Task[]&gt; {
+  const tasks = await this.tasksRepo.find({ where: { userId } });
+  const envelope: CacheEnvelope&lt;Task[]&gt; = {
+    data: tasks,
+    expiresAt: Date.now() + ttl,
+  };
+  await this.cache.set(cacheKey, envelope, ttl * 2); // store for 2x TTL
+  return tasks;
+}
+</code></pre>
+
+<h3>Solution 3 — Probabilistic early expiration</h3>
+
+<p>Before the TTL actually expires, randomly decide to refresh the cache early. The probability increases as the TTL approaches zero. This spreads the load of cache rebuilds over time instead of concentrating it at exact expiry moments. Useful when the lock overhead is unacceptable and stale-while-revalidate is too complex to implement.</p>
+
+<div class="tip">
+<p><strong>Which to choose?</strong> For most NestJS applications, TTL-based expiry with event-driven invalidation is sufficient — stampedes only happen with extremely high traffic and precisely aligned expiry times. Add the mutex lock pattern if you have public (non-user-scoped) caches with high traffic and expensive rebuild queries.</p>
+</div>
+
+<hr />
+
+<h2>7. Cache-Aside vs Read-Through vs Write-Through vs Write-Behind</h2>
+
+<p>These four patterns describe where the responsibility for cache population and invalidation lives. Understanding them helps you have precise conversations with teammates and make conscious architecture choices.</p>
+
+<!-- DIAGRAM 5: The four caching patterns -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 380" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr5" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="arrR5" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c62828"/></marker>
+    <marker id="arrG5" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="arrO5" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#e8710a"/></marker>
+  </defs>
+
+  <!-- PATTERN 1: Cache-aside (top-left) -->
+  <rect x="5" y="5" width="368" height="170" rx="8" fill="#fafbfc" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="189" y="25" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">1. Cache-Aside (Lazy Loading)</text>
+  <text x="189" y="40" text-anchor="middle" font-size="8" fill="#5f6368">App is responsible for reading/writing cache. Most common.</text>
+
+  <rect x="20" y="55" width="65" height="28" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1"/>
+  <text x="52" y="72" text-anchor="middle" font-size="8" fill="#1a73e8">App</text>
+  <rect x="155" y="55" width="65" height="28" rx="5" fill="#f6f8fa" stroke="#5f6368" stroke-width="1"/>
+  <text x="187" y="72" text-anchor="middle" font-size="8" fill="#5f6368">Redis</text>
+  <rect x="290" y="55" width="65" height="28" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1"/>
+  <text x="322" y="72" text-anchor="middle" font-size="8" fill="#1a73e8">DB</text>
+
+  <path d="M85,69 H153" stroke="#1a73e8" stroke-width="1.2" fill="none" marker-end="url(#arr5)"/>
+  <text x="119" y="63" text-anchor="middle" font-size="7" fill="#1a73e8">1. GET key</text>
+  <path d="M153,75 H87" stroke="#c62828" stroke-width="1.2" fill="none" marker-end="url(#arrR5)"/>
+  <text x="119" y="84" text-anchor="middle" font-size="7" fill="#c62828">2. MISS</text>
+  <path d="M85,75 L85,110 L288,110" stroke="#1a73e8" stroke-width="1.2" fill="none" marker-end="url(#arr5)"/>
+  <text x="185" y="104" text-anchor="middle" font-size="7" fill="#1a73e8">3. query DB</text>
+  <path d="M288,118 L153,118" stroke="#188038" stroke-width="1.2" fill="none" marker-end="url(#arrG5)"/>
+  <text x="222" y="132" text-anchor="middle" font-size="7" fill="#188038">4. SET key (app populates cache)</text>
+  <text x="189" y="155" text-anchor="middle" font-size="8" fill="#188038">App controls cache. Miss adds latency. Used by cache-manager.</text>
+
+  <!-- PATTERN 2: Read-through (top-right) -->
+  <rect x="387" y="5" width="368" height="170" rx="8" fill="#fafbfc" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="571" y="25" text-anchor="middle" font-size="11" font-weight="700" fill="#9c27b0">2. Read-Through</text>
+  <text x="571" y="40" text-anchor="middle" font-size="8" fill="#5f6368">Cache layer fetches from DB on miss. App only talks to cache.</text>
+
+  <rect x="402" y="55" width="65" height="28" rx="5" fill="#faf0ff" stroke="#9c27b0" stroke-width="1"/>
+  <text x="434" y="72" text-anchor="middle" font-size="8" fill="#9c27b0">App</text>
+  <rect x="537" y="55" width="65" height="28" rx="5" fill="#f6f8fa" stroke="#5f6368" stroke-width="1"/>
+  <text x="569" y="72" text-anchor="middle" font-size="8" fill="#5f6368">Redis</text>
+  <rect x="672" y="55" width="65" height="28" rx="5" fill="#faf0ff" stroke="#9c27b0" stroke-width="1"/>
+  <text x="704" y="72" text-anchor="middle" font-size="8" fill="#9c27b0">DB</text>
+
+  <path d="M467,69 H535" stroke="#9c27b0" stroke-width="1.2" fill="none" marker-end="url(#arr5)"/>
+  <text x="501" y="63" text-anchor="middle" font-size="7" fill="#9c27b0">1. GET key</text>
+  <path d="M602,69 H670" stroke="#9c27b0" stroke-width="1.2" fill="none" marker-end="url(#arr5)"/>
+  <text x="636" y="63" text-anchor="middle" font-size="7" fill="#9c27b0">2. cache fetches DB</text>
+  <path d="M670,75 L602,75" stroke="#188038" stroke-width="1.2" fill="none" marker-end="url(#arrG5)"/>
+  <text x="636" y="87" text-anchor="middle" font-size="7" fill="#188038">3. DB returns data</text>
+  <path d="M535,77 L469,77" stroke="#188038" stroke-width="1.2" fill="none" marker-end="url(#arrG5)"/>
+  <text x="501" y="89" text-anchor="middle" font-size="7" fill="#188038">4. cache returns + stores</text>
+  <text x="571" y="120" text-anchor="middle" font-size="8" fill="#5f6368">Cache owns population logic. App is simple.</text>
+  <text x="571" y="135" text-anchor="middle" font-size="8" fill="#5f6368">Requires cache that supports DB connectors.</text>
+  <text x="571" y="155" text-anchor="middle" font-size="8" fill="#9c27b0">Redis alone does not support this natively.</text>
+
+  <!-- PATTERN 3: Write-through (bottom-left) -->
+  <rect x="5" y="195" width="368" height="175" rx="8" fill="#fafbfc" stroke="#188038" stroke-width="1.5"/>
+  <text x="189" y="215" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">3. Write-Through</text>
+  <text x="189" y="230" text-anchor="middle" font-size="8" fill="#5f6368">Every write goes to cache AND DB. Cache always warm.</text>
+
+  <rect x="20" y="245" width="65" height="28" rx="5" fill="#f0faf4" stroke="#188038" stroke-width="1"/>
+  <text x="52" y="262" text-anchor="middle" font-size="8" fill="#188038">App</text>
+  <rect x="155" y="245" width="65" height="28" rx="5" fill="#f6f8fa" stroke="#5f6368" stroke-width="1"/>
+  <text x="187" y="262" text-anchor="middle" font-size="8" fill="#5f6368">Redis</text>
+  <rect x="290" y="245" width="65" height="28" rx="5" fill="#f0faf4" stroke="#188038" stroke-width="1"/>
+  <text x="322" y="262" text-anchor="middle" font-size="8" fill="#188038">DB</text>
+
+  <path d="M85,259 H153" stroke="#188038" stroke-width="1.2" fill="none" marker-end="url(#arrG5)"/>
+  <text x="119" y="252" text-anchor="middle" font-size="7" fill="#188038">1. SET key = value</text>
+  <path d="M220,259 H288" stroke="#188038" stroke-width="1.2" fill="none" marker-end="url(#arrG5)"/>
+  <text x="254" y="252" text-anchor="middle" font-size="7" fill="#188038">2. INSERT/UPDATE</text>
+  <path d="M288,268 H222" stroke="#1a73e8" stroke-width="1.2" fill="none" marker-end="url(#arr5)"/>
+  <text x="255" y="280" text-anchor="middle" font-size="7" fill="#1a73e8">3. confirm</text>
+  <text x="189" y="308" text-anchor="middle" font-size="8" fill="#188038">No cache misses on read. Write latency is higher.</text>
+  <text x="189" y="323" text-anchor="middle" font-size="8" fill="#5f6368">Cache always consistent with DB. Write-amplification.</text>
+  <text x="189" y="355" text-anchor="middle" font-size="8" fill="#5f6368">Good for read-heavy data with predictable write patterns.</text>
+
+  <!-- PATTERN 4: Write-behind (bottom-right) -->
+  <rect x="387" y="195" width="368" height="175" rx="8" fill="#fafbfc" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="571" y="215" text-anchor="middle" font-size="11" font-weight="700" fill="#e8710a">4. Write-Behind (Write-Back)</text>
+  <text x="571" y="230" text-anchor="middle" font-size="8" fill="#5f6368">Write to cache only. Async flush to DB. Fast but risky.</text>
+
+  <rect x="402" y="245" width="65" height="28" rx="5" fill="#fff8f1" stroke="#e8710a" stroke-width="1"/>
+  <text x="434" y="262" text-anchor="middle" font-size="8" fill="#e8710a">App</text>
+  <rect x="537" y="245" width="65" height="28" rx="5" fill="#f6f8fa" stroke="#5f6368" stroke-width="1"/>
+  <text x="569" y="262" text-anchor="middle" font-size="8" fill="#5f6368">Redis</text>
+  <rect x="672" y="245" width="65" height="28" rx="5" fill="#fff8f1" stroke="#e8710a" stroke-width="1"/>
+  <text x="704" y="262" text-anchor="middle" font-size="8" fill="#e8710a">DB</text>
+
+  <path d="M467,259 H535" stroke="#e8710a" stroke-width="1.2" fill="none" marker-end="url(#arrO5)"/>
+  <text x="501" y="252" text-anchor="middle" font-size="7" fill="#e8710a">1. SET immediately</text>
+  <path d="M602,265 H670" stroke="#e8710a" stroke-width="1.2" stroke-dasharray="4,3" fill="none" marker-end="url(#arrO5)"/>
+  <text x="636" y="280" text-anchor="middle" font-size="7" fill="#e8710a">2. async flush</text>
+  <text x="636" y="292" text-anchor="middle" font-size="7" fill="#e8710a">(seconds later)</text>
+  <text x="571" y="320" text-anchor="middle" font-size="8" fill="#e8710a">Fastest writes. Data loss risk if Redis dies before flush.</text>
+  <text x="571" y="335" text-anchor="middle" font-size="8" fill="#5f6368">Complex to implement reliably. Usually overkill.</text>
+  <text x="571" y="355" text-anchor="middle" font-size="8" fill="#c62828">Never use for financial or compliance-sensitive data.</text>
+</svg>
+</div>
+
+<table>
+<thead><tr><th>Pattern</th><th>Who populates cache</th><th>Write behaviour</th><th>Staleness risk</th><th>@nestjs/cache-manager</th></tr></thead>
+<tbody>
+<tr>
+  <td><strong>Cache-aside</strong></td>
+  <td>Application</td>
+  <td>Cache cleared or updated by app after write</td>
+  <td>Low (with event-driven invalidation)</td>
+  <td>Yes — this is what it implements</td>
+</tr>
+<tr>
+  <td><strong>Read-through</strong></td>
+  <td>Cache layer</td>
+  <td>Cache layer updates itself</td>
+  <td>Low</td>
+  <td>No — not supported natively</td>
+</tr>
+<tr>
+  <td><strong>Write-through</strong></td>
+  <td>Application (writes to both)</td>
+  <td>DB and cache updated in same operation</td>
+  <td>None</td>
+  <td>Partial — you implement both writes manually</td>
+</tr>
+<tr>
+  <td><strong>Write-behind</strong></td>
+  <td>Application (async)</td>
+  <td>Cache only; async flush to DB</td>
+  <td>High (during flush window)</td>
+  <td>No — requires custom queue/worker</td>
+</tr>
+</tbody>
+</table>
+
+<p><code>@nestjs/cache-manager</code> implements <strong>cache-aside</strong>. The <code>CacheInterceptor</code> populates on read (miss → query → set). Your manual implementation in <code>TasksService</code> does the same plus explicit invalidation on writes.</p>
+
+<hr />
+
+<h2>8. HTTP Caching Headers — CDN and Browser Level</h2>
+
+<p>Redis caching reduces load on your database. HTTP caching headers reduce load on your server by letting browsers and CDNs serve responses without even reaching your NestJS process. These are two distinct, complementary layers.</p>
+
+<h3>The two layers</h3>
+
+<table>
+<thead><tr><th>Layer</th><th>Where data is stored</th><th>Who benefits</th><th>Best for</th></tr></thead>
+<tbody>
+<tr>
+  <td><strong>Redis (server-side)</strong></td>
+  <td>Your Redis server</td>
+  <td>All requests — server does not hit DB</td>
+  <td>Per-user data, dynamic data with shared computation cost</td>
+</tr>
+<tr>
+  <td><strong>HTTP headers (client-side)</strong></td>
+  <td>Browser / CDN edge node</td>
+  <td>Individual user — server not reached at all</td>
+  <td>Public static content, assets, truly public API responses</td>
+</tr>
+</tbody>
+</table>
+
+<h3>Key headers</h3>
+
+<pre><code class="language-typescript">// src/tasks/tasks.controller.ts  — HTTP caching headers
+
+import { Controller, Get, Header, Res } from '@nestjs/common';
+import { Response } from 'express';
+
+@Controller('tasks')
+export class TasksController {
+  // PUBLIC endpoint — safe to cache at CDN/browser level
+  @Get('public-leaderboard')
+  @Header('Cache-Control', 'public, max-age=300, s-maxage=3600')
+  // max-age=300: browser caches for 5 min
+  // s-maxage=3600: CDN caches for 1 hour (overrides max-age for shared caches)
+  getLeaderboard() {
+    return this.tasksService.getPublicLeaderboard();
+  }
+
+  // AUTHENTICATED endpoint — must never be cached by CDN or browser
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  // private: only the user's own browser may cache
+  // no-store: actually, don't cache at all (strongest directive)
+  findAll(@CurrentUser() user: User) {
+    return this.tasksService.findAll(user.id, {});
+  }
+
+  // ETag-based conditional requests (saves bandwidth, not latency)
+  @Get(':id')
+  async findOne(@Param('id') id: number, @Res() res: Response) {
+    const task = await this.tasksService.findOne(id);
+    const etag = `"${createHash('md5').update(JSON.stringify(task)).digest('hex')}"`;
+
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'private, must-revalidate');
+
+    if (res.req.headers['if-none-match'] === etag) {
+      // Client already has the current version — no body needed
+      res.status(304).end();
+      return;
+    }
+
+    res.json(task);
+  }
+}
+</code></pre>
+
+<h3>Cache-Control directive cheat sheet</h3>
+
+<table>
+<thead><tr><th>Directive</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>public</code></td><td>Response may be stored by any cache (browser, CDN, proxy)</td></tr>
+<tr><td><code>private</code></td><td>Response is user-specific — only the user's browser may cache</td></tr>
+<tr><td><code>no-store</code></td><td>Never cache — always fetch fresh (use for auth'd, sensitive data)</td></tr>
+<tr><td><code>no-cache</code></td><td>Cache it but always revalidate with origin before serving</td></tr>
+<tr><td><code>max-age=N</code></td><td>Cache is valid for N seconds (browser)</td></tr>
+<tr><td><code>s-maxage=N</code></td><td>CDN-specific max age — overrides max-age for shared caches</td></tr>
+<tr><td><code>must-revalidate</code></td><td>Must revalidate when stale (respect the max-age strictly)</td></tr>
+<tr><td><code>immutable</code></td><td>Content will never change — never revalidate (use for versioned assets)</td></tr>
+</tbody>
+</table>
+
+<div class="danger">
+<p><strong>Never use <code>Cache-Control: public</code> on authenticated or user-specific endpoints.</strong> If a CDN caches a user's tasks as a public response, every user who requests the same URL gets the first user's data — served from the CDN without ever reaching your server, completely bypassing your auth guards.</p>
+</div>
+
+<hr />
+
+<h2>9. When NOT to Cache</h2>
+
+<p>Caching introduces complexity, potential for stale data, and a new failure mode (cache poisoning). Not every piece of data should be cached.</p>
+
+<table>
+<thead><tr><th>Do NOT cache</th><th>Why</th><th>Example</th></tr></thead>
+<tbody>
+<tr>
+  <td>Financial transactions, balances</td>
+  <td>Must always be exact — stale balance data causes incorrect transactions, overdrafts, audit failures</td>
+  <td>Account balance, order totals, payment status</td>
+</tr>
+<tr>
+  <td>Real-time data</td>
+  <td>Data changes faster than any useful TTL — cache is always stale the moment it is set</td>
+  <td>Live sports scores, stock prices, IoT sensor readings</td>
+</tr>
+<tr>
+  <td>Security-sensitive data</td>
+  <td>Permissions, tokens, and roles must reflect the database instantly — a user whose access is revoked should not continue to get cached data</td>
+  <td>User roles, API keys, session tokens</td>
+</tr>
+<tr>
+  <td>Data that changes more often than the TTL</td>
+  <td>The cache hit rate will be near zero while adding round-trip overhead for every miss</td>
+  <td>Chat messages, live notification counts</td>
+</tr>
+<tr>
+  <td>Small, fast queries with no joining</td>
+  <td>A single-row PK lookup on an indexed column takes 1–2ms. Redis overhead plus serialization costs nearly as much. Net gain: zero.</td>
+  <td><code>SELECT * FROM users WHERE id = $1</code></td>
+</tr>
+<tr>
+  <td>Write-heavy data</td>
+  <td>Constant invalidation means the cache is cold most of the time. You pay the complexity cost without the performance benefit.</td>
+  <td>Audit logs, activity feeds with frequent updates</td>
+</tr>
+</tbody>
+</table>
+
+<div class="rule">
+<p><strong>Rule:</strong> profile first, cache second. Add Redis caching to the three slowest endpoints in your application. Measure the before and after. Then decide whether the next three are worth it. Do not cache speculatively.</p>
+</div>
+
+<hr />
+
+<h2>10. Complete Example — Caching GET /tasks</h2>
+
+<p>Putting everything from this lesson together: a production-quality <code>TasksService</code> with cache-aside reads, user-scoped keys, structured logging of hits and misses, and full invalidation on write operations.</p>
+
+<pre><code class="language-typescript">// src/tasks/tasks.service.ts  — complete caching implementation
+
+import {
+  Injectable, Inject, Logger, NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import { Cache } from 'cache-manager';
+import { createHash } from 'crypto';
+import { Task } from './task.entity';
+import { CreateTaskDto } from './dto/create-task.dto';
+import { UpdateTaskDto } from './dto/update-task.dto';
+import { FindTasksDto } from './dto/find-tasks.dto';
+
+const CACHE_TTL_MS = 60_000; // 60 seconds
+
+@Injectable()
+export class TasksService {
+  private readonly logger = new Logger(TasksService.name);
+
+  constructor(
+    @InjectRepository(Task)
+    private readonly tasksRepo: Repository&lt;Task&gt;,
+
+    @Inject(CACHE_MANAGER)
+    private readonly cache: Cache,
+  ) {}
+
+  // ── Helpers ─────────────────────────────────────────────────────
+
+  private buildCacheKey(userId: number, query: FindTasksDto): string {
+    const hash = createHash('md5')
+      .update(JSON.stringify(query, Object.keys(query).sort()))
+      .digest('hex');
+    return `tasks:${userId}:${hash}`;
+  }
+
+  private get redisClient(): import('ioredis').Redis {
+    return (this.cache as any).store.client;
+  }
+
+  private async invalidateUserTaskCache(userId: number): Promise&lt;void&gt; {
+    const pattern = `tasks:${userId}:*`;
+    let cursor = '0';
+    let totalDeleted = 0;
+
+    do {
+      const [nextCursor, keys] = await this.redisClient.scan(
+        cursor, 'MATCH', pattern, 'COUNT', '100',
+      );
+      cursor = nextCursor;
+      if (keys.length &gt; 0) {
+        await this.redisClient.del(...keys);
+        totalDeleted += keys.length;
+      }
+    } while (cursor !== '0');
+
+    if (totalDeleted &gt; 0) {
+      this.logger.log(`CACHE INV  pattern=${pattern}  deleted=${totalDeleted}`);
+    }
+  }
+
+  // ── Read (cache-aside) ──────────────────────────────────────────
+
+  async findAll(userId: number, query: FindTasksDto): Promise&lt;Task[]&gt; {
+    const key = this.buildCacheKey(userId, query);
+
+    const cached = await this.cache.get&lt;Task[]&gt;(key);
+    if (cached !== undefined) {
+      this.logger.log(`CACHE HIT   key=${key}`);
+      return cached;
+    }
+
+    this.logger.log(`CACHE MISS  key=${key}`);
+
+    const tasks = await this.tasksRepo.find({
+      where: {
+        userId,
+        ...(query.status   ? { status:   query.status }   : {}),
+        ...(query.priority ? { priority: query.priority } : {}),
+      },
+      order: { createdAt: 'DESC' },
+    });
+
+    await this.cache.set(key, tasks, CACHE_TTL_MS);
+    this.logger.log(`CACHE SET   key=${key}  items=${tasks.length}  ttl=${CACHE_TTL_MS}ms`);
+
+    return tasks;
+  }
+
+  async findOne(userId: number, id: number): Promise&lt;Task&gt; {
+    const key    = `task:${id}`;
+    const cached = await this.cache.get&lt;Task&gt;(key);
+
+    if (cached !== undefined) {
+      // Still validate ownership even on cache hit
+      if (cached.userId !== userId) throw new NotFoundException(`Task #${id} not found`);
+      this.logger.log(`CACHE HIT   key=${key}`);
+      return cached;
+    }
+
+    this.logger.log(`CACHE MISS  key=${key}`);
+    const task = await this.tasksRepo.findOne({ where: { id, userId } });
+    if (!task) throw new NotFoundException(`Task #${id} not found`);
+
+    await this.cache.set(key, task, CACHE_TTL_MS);
+    this.logger.log(`CACHE SET   key=${key}  ttl=${CACHE_TTL_MS}ms`);
+    return task;
+  }
+
+  // ── Writes (with invalidation) ──────────────────────────────────
+
+  async create(userId: number, dto: CreateTaskDto): Promise&lt;Task&gt; {
+    const task  = this.tasksRepo.create({ ...dto, userId });
+    const saved = await this.tasksRepo.save(task);
+
+    // Warm the single-item cache immediately (read-after-write consistency)
+    await this.cache.set(`task:${saved.id}`, saved, CACHE_TTL_MS);
+    // Invalidate all list caches for this user (their list has changed)
+    await this.invalidateUserTaskCache(userId);
+
+    return saved;
+  }
+
+  async update(userId: number, id: number, dto: UpdateTaskDto): Promise&lt;Task&gt; {
+    const task = await this.tasksRepo.findOne({ where: { id, userId } });
+    if (!task) throw new NotFoundException(`Task #${id} not found`);
+
+    Object.assign(task, dto);
+    const updated = await this.tasksRepo.save(task);
+
+    // Update single-item cache to reflect new value
+    await this.cache.set(`task:${id}`, updated, CACHE_TTL_MS);
+    // Invalidate list caches — updated task may appear in different filter results
+    await this.invalidateUserTaskCache(userId);
+
+    return updated;
+  }
+
+  async remove(userId: number, id: number): Promise&lt;void&gt; {
+    const result = await this.tasksRepo.delete({ id, userId });
+    if (result.affected === 0) throw new NotFoundException(`Task #${id} not found`);
+
+    // Delete single-item cache
+    await this.cache.del(`task:${id}`);
+    // Invalidate list caches
+    await this.invalidateUserTaskCache(userId);
+  }
+}
+</code></pre>
+
+<h3>What the logs look like</h3>
+
+<pre><code class="language-text">[TasksService] CACHE MISS  key=tasks:5:99914b932bd37a50b983c5e7c90ae93b
+[TasksService] CACHE SET   key=tasks:5:99914b932bd37a50b983c5e7c90ae93b  items=12  ttl=60000ms
+
+[TasksService] CACHE HIT   key=tasks:5:99914b932bd37a50b983c5e7c90ae93b
+[TasksService] CACHE HIT   key=tasks:5:99914b932bd37a50b983c5e7c90ae93b
+
+[TasksService] CACHE INV   pattern=tasks:5:*  deleted=3
+[TasksService] CACHE SET   key=task:42  ttl=60000ms
+
+[TasksService] CACHE MISS  key=tasks:5:99914b932bd37a50b983c5e7c90ae93b
+[TasksService] CACHE SET   key=tasks:5:99914b932bd37a50b983c5e7c90ae93b  items=13  ttl=60000ms
+</code></pre>
+
+<hr />
+
+<!-- DIAGRAM 1: Cache hit vs miss flow with timing -->
+<h2>Cache Hit vs Cache Miss — Timing Diagram</h2>
+
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arrH" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1a73e8"/></marker>
+    <marker id="arrHG" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#188038"/></marker>
+    <marker id="arrHR" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c62828"/></marker>
+  </defs>
+
+  <text x="380" y="20" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">Cache Hit vs Cache Miss — latency comparison</text>
+
+  <!-- CACHE HIT path -->
+  <text x="20" y="50" font-size="10" font-weight="700" fill="#188038">CACHE HIT path — total: ~0.1 ms</text>
+
+  <rect x="20"  y="60" width="80" height="35" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="60"  y="81" text-anchor="middle" font-size="9" fill="#1a73e8">Client</text>
+
+  <path d="M100,77 H155" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arrH)"/>
+  <text x="127" y="70" text-anchor="middle" font-size="8" fill="#5f6368">GET /tasks</text>
+
+  <rect x="155" y="60" width="100" height="35" rx="5" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="205" y="78" text-anchor="middle" font-size="9" fill="#9c27b0">NestJS</text>
+  <text x="205" y="90" text-anchor="middle" font-size="7" fill="#9c27b0">Handler</text>
+
+  <path d="M255,77 H310" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arrH)"/>
+  <text x="282" y="70" text-anchor="middle" font-size="8" fill="#5f6368">cache.get()</text>
+
+  <rect x="310" y="60" width="100" height="35" rx="5" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="360" y="78" text-anchor="middle" font-size="9" font-weight="700" fill="#188038">Redis</text>
+  <text x="360" y="90" text-anchor="middle" font-size="7" fill="#188038">HIT → 0.1 ms</text>
+
+  <path d="M360,95 L360,125 L205,125 L205,95" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#arrHG)"/>
+  <text x="282" y="120" text-anchor="middle" font-size="8" fill="#188038">data returned immediately</text>
+
+  <path d="M155,77 L100,77" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#arrHG)"/>
+  <text x="127" y="90" text-anchor="middle" font-size="8" fill="#188038">response in ~0.1ms</text>
+
+  <!-- DB NOT hit -->
+  <rect x="480" y="60" width="100" height="35" rx="5" fill="#f6f8fa" stroke="#e0e3e7" stroke-width="1.5" stroke-dasharray="5,3"/>
+  <text x="530" y="78" text-anchor="middle" font-size="9" fill="#aaa">PostgreSQL</text>
+  <text x="530" y="90" text-anchor="middle" font-size="8" fill="#aaa">not called</text>
+
+  <!-- Separator -->
+  <line x1="10" y1="148" x2="750" y2="148" stroke="#e0e3e7" stroke-width="1" stroke-dasharray="6,4"/>
+
+  <!-- CACHE MISS path -->
+  <text x="20" y="168" font-size="10" font-weight="700" fill="#c62828">CACHE MISS path — total: 5–50 ms</text>
+
+  <rect x="20"  y="178" width="80" height="35" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="60"  y="199" text-anchor="middle" font-size="9" fill="#1a73e8">Client</text>
+
+  <path d="M100,195 H155" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arrH)"/>
+  <text x="127" y="188" text-anchor="middle" font-size="8" fill="#5f6368">GET /tasks</text>
+
+  <rect x="155" y="178" width="100" height="35" rx="5" fill="#faf0ff" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="205" y="196" text-anchor="middle" font-size="9" fill="#9c27b0">NestJS</text>
+  <text x="205" y="208" text-anchor="middle" font-size="7" fill="#9c27b0">Handler</text>
+
+  <path d="M255,195 H310" stroke="#1a73e8" stroke-width="1.5" fill="none" marker-end="url(#arrH)"/>
+  <text x="282" y="188" text-anchor="middle" font-size="8" fill="#5f6368">cache.get()</text>
+
+  <rect x="310" y="178" width="100" height="35" rx="5" fill="#fff3f2" stroke="#c62828" stroke-width="1.5"/>
+  <text x="360" y="196" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">Redis</text>
+  <text x="360" y="208" text-anchor="middle" font-size="7" fill="#c62828">MISS → 0.1 ms</text>
+
+  <path d="M410,195 H465" stroke="#c62828" stroke-width="1.5" fill="none" marker-end="url(#arrHR)"/>
+  <text x="438" y="188" text-anchor="middle" font-size="8" fill="#c62828">query DB</text>
+
+  <rect x="465" y="178" width="100" height="35" rx="5" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="515" y="196" text-anchor="middle" font-size="9" fill="#1a73e8">PostgreSQL</text>
+  <text x="515" y="208" text-anchor="middle" font-size="7" fill="#1a73e8">5 – 50 ms</text>
+
+  <path d="M515,213 L515,250 L360,250 L360,213" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#arrHG)"/>
+  <text x="440" y="248" text-anchor="middle" font-size="8" fill="#188038">cache.set() for next request</text>
+
+  <path d="M310,195 L205,195" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#arrHG)"/>
+  <path d="M155,195 L100,195" stroke="#188038" stroke-width="1.5" fill="none" marker-end="url(#arrHG)"/>
+  <text x="127" y="210" text-anchor="middle" font-size="8" fill="#c62828">response in 5–50ms</text>
+
+  <!-- Legend -->
+  <rect x="590" y="175" width="160" height="75" rx="8" fill="#fafbfc" stroke="#e0e3e7" stroke-width="1"/>
+  <text x="670" y="194" text-anchor="middle" font-size="9" font-weight="700" fill="#5f6368">Speed comparison</text>
+  <rect x="602" y="202" width="12" height="10" fill="#f0faf4" stroke="#188038"/>
+  <text x="620" y="213" font-size="8" fill="#188038">Cache HIT:  ~0.1 ms</text>
+  <rect x="602" y="220" width="12" height="10" fill="#fff3f2" stroke="#c62828"/>
+  <text x="620" y="231" font-size="8" fill="#c62828">Cache MISS: 5–50 ms</text>
+  <text x="670" y="248" text-anchor="middle" font-size="9" font-weight="700" fill="#c62828">50×–500× difference</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>11. Monitoring Cache Performance</h2>
+
+<p>A cache is only valuable if it is actually being used. Monitor the hit rate continuously.</p>
+
+<h3>Cache hit rate formula</h3>
+
+<pre><code class="language-text">Hit Rate = cache_hits / (cache_hits + cache_misses) × 100%
+
+A healthy hit rate for a well-designed cache: > 80%
+If your hit rate is below 50%, investigate:
+  - TTL too short
+  - Keys too granular (many unique keys, each used once)
+  - Cache not warmed (cold start after deploy)
+  - Excessive invalidation
+</code></pre>
+
+<h3>Redis INFO stats</h3>
+
+<pre><code class="language-bash"># Connect to Redis and check stats
+redis-cli INFO stats | grep -E "keyspace_(hits|misses)"
+
+# Example output:
+keyspace_hits:1523847
+keyspace_misses:184231
+
+# Hit rate: 1523847 / (1523847 + 184231) = 89.2% — healthy
+</code></pre>
+
+<pre><code class="language-bash"># Full Redis INFO sections useful for cache monitoring:
+redis-cli INFO keyspace    # shows which DBs have keys and key counts
+redis-cli INFO memory      # used_memory, peak memory
+redis-cli INFO stats       # hits, misses, evictions
+redis-cli INFO clients     # connected clients, blocked clients
+
+# Monitor commands in real time (be careful in prod — verbose):
+redis-cli MONITOR
+</code></pre>
+
+<h3>Application-level metrics</h3>
+
+<p>For production observability, export hit/miss counters as Prometheus metrics. A preview of the pattern (covered in depth in Lesson 17):</p>
+
+<pre><code class="language-typescript">// src/common/cache-metrics.service.ts  — preview of Prometheus integration
+
+import { Injectable } from '@nestjs/common';
+
+@Injectable()
+export class CacheMetricsService {
+  private hits   = 0;
+  private misses = 0;
+
+  recordHit():  void { this.hits++;   }
+  recordMiss(): void { this.misses++; }
+
+  getHitRate(): number {
+    const total = this.hits + this.misses;
+    return total === 0 ? 0 : (this.hits / total) * 100;
+  }
+
+  // In Lesson 17 these will be wired to Prometheus Counters:
+  // const cacheHitCounter = new Counter({
+  //   name: 'cache_hits_total',
+  //   help: 'Total number of cache hits',
+  //   labelNames: ['key_prefix'],
+  // });
+}
+</code></pre>
+
+<div class="tip">
+<p><strong>Set up a Redis memory limit.</strong> In production, always configure <code>maxmemory</code> and <code>maxmemory-policy</code> in your Redis config. A common policy for cache use is <code>allkeys-lru</code> (evict least recently used keys when memory is full). Without this, Redis will consume all available RAM and crash.</p>
+</div>
+
+<pre><code class="language-yaml"># docker-compose.yml Redis with memory policy
+redis:
+  image: redis:7-alpine
+  command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+</code></pre>
+
+<hr />
+
+<h2>12. Exercise — 10 Steps</h2>
+
+<p>Build a fully cached task API from scratch. Each step builds on the previous.</p>
+
+<ol>
+  <li>
+    <strong>Set up Redis with Docker Compose.</strong> Add the Redis service to your <code>docker-compose.yml</code> with a named volume. Run <code>docker compose up -d redis</code> and verify it starts with <code>redis-cli ping</code>.
+  </li>
+  <li>
+    <strong>Install and configure <code>@nestjs/cache-manager</code> v2.</strong> Install <code>@nestjs/cache-manager</code> and <code>cache-manager-redis-yet</code>. Register <code>CacheModule.registerAsync</code> in <code>AppModule</code> with <code>isGlobal: true</code>, reading all config from <code>ConfigService</code>. Verify the app starts without errors.
+  </li>
+  <li>
+    <strong>Add the <code>buildCacheKey</code> helper.</strong> Implement the helper in <code>TasksService</code> using <code>createHash('md5')</code> and sorted JSON serialisation. Write a unit test that asserts the same inputs always produce the same key, and different users always produce different keys.
+  </li>
+  <li>
+    <strong>Add cache-aside to <code>findAll</code>.</strong> Implement the three-step pattern: get from cache, if hit return it; if miss, query DB, set cache, return. Log <code>CACHE HIT</code> / <code>CACHE MISS</code> / <code>CACHE SET</code> for each branch.
+  </li>
+  <li>
+    <strong>Verify with <code>redis-cli</code>.</strong> Make two identical requests to <code>GET /tasks</code>. Open <code>redis-cli</code>, run <code>KEYS tasks:*</code> to confirm the key was stored. Check the server logs to confirm the first request logged <code>CACHE MISS</code> and the second logged <code>CACHE HIT</code>.
+  </li>
+  <li>
+    <strong>Add invalidation to <code>create</code>.</strong> After saving a new task to the DB, call <code>invalidateUserTaskCache</code>. Use the SCAN pattern to delete all matching keys. Make a POST request, then verify with <code>redis-cli KEYS tasks:*</code> that the keys are gone.
+  </li>
+  <li>
+    <strong>Add invalidation to <code>update</code> and <code>remove</code>.</strong> Follow the same pattern. After update, also warm the single-item cache (<code>cache.set(`task:${id}`, updated)</code>). After remove, also delete the single-item cache key.
+  </li>
+  <li>
+    <strong>Test the CacheInterceptor data-leak bug.</strong> Add <code>@UseInterceptors(CacheInterceptor)</code> to <code>findAll</code> temporarily. Log in as User A, request <code>GET /tasks</code>. Log in as User B, request <code>GET /tasks</code>. Confirm User B sees User A's tasks. Remove the interceptor. Document why this happened.
+  </li>
+  <li>
+    <strong>Add HTTP Cache-Control headers.</strong> Add <code>@Header('Cache-Control', 'private, no-store')</code> to all authenticated endpoints in <code>TasksController</code>. Add <code>@Header('Cache-Control', 'public, max-age=300')</code> to a public stats endpoint (create one if it does not exist). Verify the headers in the browser DevTools Network tab.
+  </li>
+  <li>
+    <strong>Measure your hit rate.</strong> Run <code>redis-cli INFO stats</code> before and after a session of 50 requests (mix of reads and writes). Calculate the hit rate. If it is below 70%, investigate whether the TTL is too short or the invalidation is too aggressive. Adjust and re-measure.
+  </li>
+</ol>
+
+<hr />
+
+<h2>13. Recap</h2>
+
+<table>
+<thead><tr><th>Concept</th><th>Key takeaway</th></tr></thead>
+<tbody>
+<tr>
+  <td><strong>Why cache</strong></td>
+  <td>Redis GET is 0.1 ms vs 5–50 ms for a DB query — 50×–500× faster. Reduces DB CPU, connection pool pressure, and query queue depth simultaneously.</td>
+</tr>
+<tr>
+  <td><strong>Setup</strong></td>
+  <td><code>CacheModule.registerAsync</code> with <code>redisStore</code>. All config via <code>ConfigService</code>. TTL is in <strong>milliseconds</strong> in cache-manager v5+.</td>
+</tr>
+<tr>
+  <td><strong>CacheInterceptor</strong></td>
+  <td>Safe for public, identical-for-all-users responses only. Never use on authenticated endpoints — it caches by URL, not by user, causing data leaks.</td>
+</tr>
+<tr>
+  <td><strong>Manual caching</strong></td>
+  <td>Inject <code>CACHE_MANAGER</code>, build user-scoped keys with <code>userId + hash(filters)</code>, implement cache-aside: get → miss → query DB → set → return.</td>
+</tr>
+<tr>
+  <td><strong>Cache invalidation</strong></td>
+  <td>Event-driven (del on write) for freshness. TTL always set as a safety net. Use Redis SCAN (not KEYS) to find and delete wildcard keys in production.</td>
+</tr>
+<tr>
+  <td><strong>Cache stampede</strong></td>
+  <td>Popular key expires + burst traffic = DB flood. Solution: Redis mutex lock (<code>SET NX EX</code>), stale-while-revalidate, or probabilistic early expiry.</td>
+</tr>
+<tr>
+  <td><strong>Patterns</strong></td>
+  <td>Cache-aside: app controls read/write to cache. Read-through: cache fetches from DB itself. Write-through: write to both. Write-behind: async flush. <code>cache-manager</code> implements cache-aside.</td>
+</tr>
+<tr>
+  <td><strong>HTTP caching</strong></td>
+  <td>Redis = server-side. HTTP headers = client/CDN side. <code>Cache-Control: private, no-store</code> on all authenticated endpoints. <code>public, max-age=N</code> only on truly public responses.</td>
+</tr>
+<tr>
+  <td><strong>When not to cache</strong></td>
+  <td>Financial data, real-time data, security-sensitive data, data that changes faster than its TTL, small fast queries, write-heavy data.</td>
+</tr>
+<tr>
+  <td><strong>Monitoring</strong></td>
+  <td>Log CACHE HIT / CACHE MISS in application code. Check hit rate with <code>redis-cli INFO stats</code>. Target >80% hit rate. Set <code>maxmemory</code> + <code>allkeys-lru</code> eviction policy in production.</td>
+</tr>
+</tbody>
+</table>
+
+<blockquote>
+<p><strong>The single most important thing to remember from this lesson:</strong> the default <code>CacheInterceptor</code> uses the URL as the cache key. For any endpoint where different users should see different data, you must use manual cache control with user-scoped keys. Getting this wrong is not a performance bug — it is a security bug.</p>
+</blockquote>
+
+</body></html>
