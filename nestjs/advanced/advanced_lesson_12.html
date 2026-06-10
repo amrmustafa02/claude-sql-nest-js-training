@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Lesson 12 — Performance &amp; Query Optimisation</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+         font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+               color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn { border-left:4px solid #e8710a; background:#fff8f1; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip  { border-left:4px solid #188038; background:#f0faf4; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+</style></head><body>
+
+<h1>Advanced Lesson 12 — Performance &amp; Query Optimisation</h1>
+<p><em>Performance &amp; Protection Module · Day 12 · ~2.5 hrs · Verified against NestJS v11 + Prisma 7 + PostgreSQL 18 (June 2026)</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> make your API fast by finding and fixing the real bottlenecks — not by guessing. You'll learn to spot N+1 queries, add the right database indexes, write lean Prisma queries, read <code>EXPLAIN ANALYZE</code> output, tune connection pooling, and compress HTTP responses. Each section shows before and after so you see the concrete improvement.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. Where Time Actually Goes</h2>
+
+<p>Most NestJS performance problems come from one place: <strong>the database</strong>. Before optimising anything, understand the stack of where request time is spent:</p>
+
+<!-- DIAGRAM 1: time breakdown -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/>
+    </marker>
+  </defs>
+
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Typical request time breakdown — where to look first</text>
+
+  <!-- bars -->
+  <!-- DB queries -->
+  <rect x="30"  y="40" width="380" height="28" rx="4" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="220" y="59" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">Database queries — 70–85% of total time</text>
+
+  <!-- Serialization -->
+  <rect x="30" y="76" width="140" height="28" rx="4" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="100" y="95" text-anchor="middle" font-size="10" font-weight="700" fill="#e8710a">Serialization — 10%</text>
+
+  <!-- NestJS overhead -->
+  <rect x="30" y="112" width="80" height="28" rx="4" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="70" y="131" text-anchor="middle" font-size="9" fill="#1a73e8">NestJS — 5%</text>
+
+  <!-- Network -->
+  <rect x="30" y="148" width="60" height="28" rx="4" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="60" y="167" text-anchor="middle" font-size="9" fill="#188038">Network</text>
+
+  <!-- annotation -->
+  <text x="430" y="58" font-size="10" fill="#c62828">← Fix this first. Everything else is noise.</text>
+  <text x="185" y="95" font-size="9" fill="#e8710a">← select only needed fields</text>
+  <text x="120" y="131" font-size="9" fill="#1a73e8">← minimal overhead</text>
+  <text x="100" y="167" font-size="9" fill="#188038">← compression helps here</text>
+</svg>
+</div>
+
+<p><strong>The optimisation priority order:</strong> fix N+1 queries → add indexes → trim SELECT columns → tune pooling → enable compression. In that order. Don't add a Redis cache before you've fixed an N+1.</p>
+
+<hr />
+
+<h2>2. The N+1 Query Problem</h2>
+
+<p>N+1 is the most common and most damaging performance bug in ORM-based APIs. It looks harmless in code but generates dozens or hundreds of database queries for a single request.</p>
+
+<!-- DIAGRAM 2: N+1 -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 230" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/>
+    </marker>
+    <marker id="arrg" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#188038"/>
+    </marker>
+  </defs>
+
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">N+1 Problem: 20 tasks → 21 DB queries instead of 1</text>
+
+  <!-- BAD side -->
+  <rect x="10" y="35" width="355" height="175" rx="8" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="188" y="56" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">❌ N+1 — lazy loading (bad)</text>
+
+  <text x="25" y="76" font-size="10" fill="#202124" font-family="monospace">SELECT * FROM tasks          ← query 1</text>
+  <text x="25" y="94" font-size="10" fill="#c62828" font-family="monospace">SELECT * FROM users WHERE id=1  ← query 2</text>
+  <text x="25" y="110" font-size="10" fill="#c62828" font-family="monospace">SELECT * FROM users WHERE id=2  ← query 3</text>
+  <text x="25" y="126" font-size="10" fill="#c62828" font-family="monospace">SELECT * FROM users WHERE id=3  ← query 4</text>
+  <text x="25" y="142" font-size="9" fill="#c62828" font-family="monospace">… repeated for each of 20 tasks</text>
+  <text x="25" y="160" font-size="10" fill="#c62828" font-family="monospace">SELECT * FROM users WHERE id=20 ← query 21</text>
+  <text x="188" y="196" text-anchor="middle" font-size="10" fill="#c62828" font-weight="700">21 queries for 20 tasks</text>
+
+  <!-- GOOD side -->
+  <rect x="385" y="35" width="365" height="175" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="568" y="56" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">✅ Eager loading with include (fixed)</text>
+
+  <text x="400" y="76" font-size="10" fill="#202124" font-family="monospace">SELECT tasks.*,</text>
+  <text x="400" y="92" font-size="10" fill="#202124" font-family="monospace">       users.id, users.name, users.email</text>
+  <text x="400" y="108" font-size="10" fill="#202124" font-family="monospace">FROM tasks</text>
+  <text x="400" y="124" font-size="10" fill="#202124" font-family="monospace">LEFT JOIN users ON tasks.userId = users.id</text>
+  <text x="568" y="155" text-anchor="middle" font-size="10" fill="#188038">1 query for 20 tasks</text>
+  <text x="568" y="172" text-anchor="middle" font-size="10" fill="#188038">JOIN is 10–100x faster than N roundtrips</text>
+  <text x="568" y="196" text-anchor="middle" font-size="10" fill="#188038" font-weight="700">1 query total ✅</text>
+</svg>
+</div>
+
+<h3>2.1 Detecting N+1 — enable Prisma query logging</h3>
+
+<pre><code>// src/prisma/prisma.service.ts
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { PrismaClient }                     from '@prisma/client';
+
+@Injectable()
+export class PrismaService extends PrismaClient implements OnModuleInit {
+  private readonly logger = new Logger('Prisma');
+
+  constructor() {
+    super({
+      log: [
+        { emit: 'event', level: 'query' },   // log all queries
+        { emit: 'event', level: 'warn'  },
+        { emit: 'event', level: 'error' },
+      ],
+    });
+  }
+
+  async onModuleInit() {
+    // @ts-expect-error — Prisma event types
+    this.$on('query', (e) => {
+      this.logger.debug(`Query: ${e.query} — ${e.duration}ms`);
+    });
+    await this.$connect();
+  }
+}</code></pre>
+
+<p>Now watch the console when you hit <code>GET /tasks</code>. If you see the same query repeated 20 times with different IDs, you have an N+1.</p>
+
+<h3>2.2 Fix: always use <code>include</code> in the repository, not in the service loop</h3>
+
+<pre><code>// ❌ N+1 — fetching relations in a loop
+async findAllWithUsers() {
+  const tasks = await this.prisma.task.findMany();
+  // This looks innocent but fires a query PER task:
+  for (const task of tasks) {
+    task.user = await this.prisma.user.findUnique({ where: { id: task.userId } });
+  }
+  return tasks;
+}
+
+// ✅ One query with include
+async findAllWithUsers() {
+  return this.prisma.task.findMany({
+    include: {
+      user: {
+        select: { id: true, name: true, email: true }, // only what you need
+      },
+    },
+  });
+}</code></pre>
+
+<h3>2.3 Fix: nested includes for deep relations</h3>
+
+<pre><code>// ✅ Load tasks → user → team in a single query
+return this.prisma.task.findMany({
+  include: {
+    user: {
+      select: { id: true, name: true },
+      include: {
+        team: { select: { id: true, name: true } },
+      },
+    },
+    tags: { select: { id: true, name: true } },
+  },
+});</code></pre>
+
+<div class="warn">
+<p><strong>Don't blindly include everything.</strong> Deep nested includes with large tables can produce enormous JOINs that are slower than the N+1 they replace. Always profile with real data volumes — start with <code>select</code> to limit columns.</p>
+</div>
+
+<hr />
+
+<h2>3. Database Indexes</h2>
+
+<p>An index is a pre-sorted data structure that lets PostgreSQL find rows without scanning the entire table. Without indexes, every <code>WHERE</code>, <code>ORDER BY</code>, or <code>JOIN</code> on a large table is a full table scan.</p>
+
+<!-- DIAGRAM 3: index concept -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Index lookup vs Full Table Scan — 1 million rows</text>
+
+  <!-- Full scan -->
+  <rect x="20" y="38" width="330" height="145" rx="8" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="185" y="58" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">❌ No Index — Full Table Scan</text>
+  <text x="185" y="78" text-anchor="middle" font-size="10" fill="#202124">Read row 1 → check email → no match</text>
+  <text x="185" y="94" text-anchor="middle" font-size="10" fill="#202124">Read row 2 → check email → no match</text>
+  <text x="185" y="110" text-anchor="middle" font-size="10" fill="#5f6368">…</text>
+  <text x="185" y="126" text-anchor="middle" font-size="10" fill="#202124">Read row 999,999 → match!</text>
+  <text x="185" y="154" text-anchor="middle" font-size="12" font-weight="700" fill="#c62828">~800ms on 1M rows</text>
+  <text x="185" y="172" text-anchor="middle" font-size="10" fill="#c62828">Cost: O(n)</text>
+
+  <!-- Index -->
+  <rect x="410" y="38" width="330" height="145" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="575" y="58" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">✅ With Index (B-Tree)</text>
+  <text x="575" y="78" text-anchor="middle" font-size="10" fill="#202124">Binary search on sorted email values</text>
+  <text x="575" y="94" text-anchor="middle" font-size="10" fill="#202124">Jump to midpoint → too high</text>
+  <text x="575" y="110" text-anchor="middle" font-size="10" fill="#202124">Jump to lower quarter → match in ~20 steps</text>
+  <text x="575" y="126" text-anchor="middle" font-size="10" fill="#188038">Follow pointer → fetch row directly</text>
+  <text x="575" y="154" text-anchor="middle" font-size="12" font-weight="700" fill="#188038">~0.3ms on 1M rows</text>
+  <text x="575" y="172" text-anchor="middle" font-size="10" fill="#188038">Cost: O(log n)</text>
+</svg>
+</div>
+
+<h3>3.1 Adding indexes in Prisma schema</h3>
+
+<pre><code>// prisma/schema.prisma
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique          // ← @unique creates an index automatically
+  name      String
+  createdAt DateTime @default(now())
+  tasks     Task[]
+
+  @@index([createdAt])               // index for sorting/filtering by date
+  @@index([name])                    // if you search/filter by name frequently
+}
+
+model Task {
+  id          Int      @id @default(autoincrement())
+  title       String
+  status      String   @default("TODO")
+  priority    String   @default("MEDIUM")
+  userId      Int
+  projectId   Int?
+  createdAt   DateTime @default(now())
+
+  user    User     @relation(fields: [userId], references: [id])
+  project Project? @relation(fields: [projectId], references: [id])
+
+  @@index([userId])                         // FK — always index foreign keys
+  @@index([projectId])                      // FK
+  @@index([status])                         // filter by status frequently
+  @@index([status, priority])               // composite — for status+priority filter
+  @@index([userId, status])                 // composite — "my open tasks"
+  @@index([createdAt(sort: Desc)])          // sort newest first
+}</code></pre>
+
+<h3>3.2 Which columns to index — the rules</h3>
+
+<table>
+<thead><tr><th>Always index</th><th>Consider indexing</th><th>Usually don't index</th></tr></thead>
+<tbody>
+<tr><td>Foreign keys (<code>userId</code>, <code>projectId</code>)</td><td>Columns in <code>WHERE</code> clauses</td><td>Boolean columns (low cardinality)</td></tr>
+<tr><td>Columns with <code>@unique</code></td><td>Columns in <code>ORDER BY</code></td><td>Rarely queried columns</td></tr>
+<tr><td>Columns joined on</td><td>Composite filters you use together</td><td>Very wide text columns</td></tr>
+</tbody>
+</table>
+
+<div class="tip">
+<p><strong>Composite index column order matters.</strong> An index on <code>(status, userId)</code> helps queries filtering by <code>status</code> alone OR <code>status + userId</code> together. It does NOT help a query filtering by <code>userId</code> alone. Put the higher-cardinality or more-filtered column first.</p>
+</div>
+
+<h3>3.3 Apply indexes</h3>
+
+<pre><code>npx prisma migrate dev --name add_task_indexes</code></pre>
+
+<hr />
+
+<h2>4. Lean Prisma Queries — <code>select</code> vs <code>include</code></h2>
+
+<p>By default, Prisma fetches every column in a table. For wide tables with large text fields, this transfers far more data than you need.</p>
+
+<h3>4.1 Use <code>select</code> to fetch only what you return</h3>
+
+<pre><code>// ❌ Fetches all columns including large bio, avatarData, metadata, etc.
+const users = await this.prisma.user.findMany();
+
+// ✅ Only fetch what the client actually needs
+const users = await this.prisma.user.findMany({
+  select: {
+    id:    true,
+    name:  true,
+    email: true,
+    // 'password', 'bio', 'avatarData' — not included, not sent
+  },
+});</code></pre>
+
+<h3>4.2 select vs include — key difference</h3>
+
+<table>
+<thead><tr><th></th><th><code>select</code></th><th><code>include</code></th></tr></thead>
+<tbody>
+<tr><td>What it does</td><td>Returns ONLY the specified fields</td><td>Returns ALL fields + adds relations</td></tr>
+<tr><td>Use when</td><td>You want a subset of columns</td><td>You want all columns plus a relation</td></tr>
+<tr><td>Can you nest?</td><td>Yes — <code>select</code> inside relations</td><td>Yes — <code>include</code> or <code>select</code> inside</td></tr>
+<tr><td>Performance</td><td>Always faster for wide tables</td><td>Can be slow if not combined with nested select</td></tr>
+</tbody>
+</table>
+
+<pre><code>// ✅ include with nested select — best of both
+const tasks = await this.prisma.task.findMany({
+  include: {
+    user: {
+      select: { id: true, name: true },  // don't drag in password, bio, etc.
+    },
+  },
+  select: {           // also limit the task columns themselves
+    id:       true,
+    title:    true,
+    status:   true,
+    priority: true,
+    user:     true,   // include the relation we defined above
+  },
+});</code></pre>
+
+<h3>4.3 Avoid <code>findMany</code> without pagination on large tables</h3>
+
+<pre><code>// ❌ Returns ALL rows — catastrophic on a 500k-row table
+const tasks = await this.prisma.task.findMany();
+
+// ✅ Always limit — even for internal queries
+const tasks = await this.prisma.task.findMany({
+  take:    50,
+  skip:    0,
+  orderBy: { createdAt: 'desc' },
+});</code></pre>
+
+<hr />
+
+<h2>5. Reading EXPLAIN ANALYZE</h2>
+
+<p><code>EXPLAIN ANALYZE</code> is PostgreSQL's built-in query profiler. It shows exactly how the database executes a query and how long each step takes.</p>
+
+<h3>5.1 Enable Prisma query logging to get the raw SQL</h3>
+
+<p>With logging enabled (Section 2.1), copy the raw SQL from your console, then run it in psql or pgAdmin prefixed with <code>EXPLAIN ANALYZE</code>:</p>
+
+<pre><code>-- In psql or pgAdmin:
+EXPLAIN ANALYZE
+SELECT t.id, t.title, t.status, u.name
+FROM "Task" t
+LEFT JOIN "User" u ON t."userId" = u.id
+WHERE t.status = 'TODO'
+ORDER BY t."createdAt" DESC
+LIMIT 20;</code></pre>
+
+<h3>5.2 Reading the output</h3>
+
+<pre><code>Limit  (cost=0.43..8.65 rows=20 width=72) (actual time=0.089..0.112 rows=20 loops=1)
+  ->  Index Scan using task_created_at_idx on "Task" t
+        (cost=0.43..4120.00 rows=10000 width=72)
+        (actual time=0.085..0.098 rows=20 loops=1)
+        Filter: (status = 'TODO')
+        Rows Removed by Filter: 145
+  ->  Index Scan using user_pkey on "User" u
+        (cost=0.29..0.31 rows=1 width=40)
+        (actual time=0.004..0.004 rows=1 loops=20)
+Planning Time: 0.8 ms
+Execution Time: 0.3 ms</code></pre>
+
+<!-- DIAGRAM 4: EXPLAIN output annotated -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 220" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">EXPLAIN ANALYZE — what to look for</text>
+
+  <!-- good indicators -->
+  <rect x="20" y="38" width="340" height="165" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="190" y="58" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">✅ Good signs</text>
+  <text x="35" y="80"  font-size="10" fill="#202124"><tspan font-weight="700">Index Scan</tspan> — using an index</text>
+  <text x="35" y="98"  font-size="10" fill="#202124"><tspan font-weight="700">Bitmap Index Scan</tspan> — efficient for ranges</text>
+  <text x="35" y="116" font-size="10" fill="#202124"><tspan font-weight="700">Nested Loop</tspan> — good for small result sets</text>
+  <text x="35" y="134" font-size="10" fill="#188038"><tspan font-weight="700">Execution Time &lt; 10ms</tspan> — fast query</text>
+  <text x="35" y="152" font-size="10" fill="#188038"><tspan font-weight="700">rows removed by filter</tspan> is small</text>
+  <text x="35" y="170" font-size="10" fill="#188038"><tspan font-weight="700">loops=1</tspan> — single pass</text>
+
+  <!-- bad indicators -->
+  <rect x="400" y="38" width="340" height="165" rx="8" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="570" y="58" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">❌ Warning signs</text>
+  <text x="415" y="80"  font-size="10" fill="#202124"><tspan font-weight="700">Seq Scan</tspan> — full table scan, no index</text>
+  <text x="415" y="98"  font-size="10" fill="#202124"><tspan font-weight="700">Hash Join</tspan> — may indicate missing index</text>
+  <text x="415" y="116" font-size="10" fill="#c62828"><tspan font-weight="700">Rows Removed: 999,000</tspan> — filtering too late</text>
+  <text x="415" y="134" font-size="10" fill="#c62828"><tspan font-weight="700">loops=20</tspan> — N+1 inside the query plan</text>
+  <text x="415" y="152" font-size="10" fill="#c62828"><tspan font-weight="700">Execution Time &gt; 100ms</tspan> — needs attention</text>
+  <text x="415" y="170" font-size="10" fill="#c62828"><tspan font-weight="700">Sort</tspan> on unindexed column — slow</text>
+</svg>
+</div>
+
+<h3>5.3 Forcing PostgreSQL to re-analyse statistics</h3>
+
+<p>If an index exists but PostgreSQL still chooses a Seq Scan, the statistics may be stale:</p>
+
+<pre><code>-- In psql:
+ANALYZE "Task";           -- re-compute stats for one table
+ANALYZE;                  -- re-compute all tables (run after bulk inserts)</code></pre>
+
+<hr />
+
+<h2>6. Connection Pooling</h2>
+
+<p>Every Prisma query needs a database connection. Opening a new TCP connection takes ~10ms. Connection pooling keeps connections alive and reuses them.</p>
+
+<!-- DIAGRAM 5: pooling -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 190" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Connection Pool — reuse connections instead of opening new ones</text>
+
+  <!-- App -->
+  <rect x="20" y="50" width="120" height="110" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="80" y="72" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">NestJS</text>
+  <text x="80" y="90" text-anchor="middle" font-size="9" fill="#5f6368">req 1</text>
+  <text x="80" y="106" text-anchor="middle" font-size="9" fill="#5f6368">req 2</text>
+  <text x="80" y="122" text-anchor="middle" font-size="9" fill="#5f6368">req 3</text>
+  <text x="80" y="138" text-anchor="middle" font-size="9" fill="#5f6368">req 4</text>
+  <text x="80" y="154" text-anchor="middle" font-size="9" fill="#5f6368">req 5</text>
+
+  <!-- arrows to pool -->
+  <line x1="140" y1="105" x2="270" y2="105" stroke="#1a73e8" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- Pool -->
+  <rect x="270" y="38" width="170" height="130" rx="8" fill="#fff8f1" stroke="#e8710a" stroke-width="2"/>
+  <text x="355" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="#e8710a">Connection Pool</text>
+  <rect x="285" y="68" width="140" height="20" rx="4" fill="#f0faf4" stroke="#188038"/>
+  <text x="355" y="82" text-anchor="middle" font-size="9" fill="#188038">conn #1 — idle ✓</text>
+  <rect x="285" y="94" width="140" height="20" rx="4" fill="#f0faf4" stroke="#188038"/>
+  <text x="355" y="108" text-anchor="middle" font-size="9" fill="#188038">conn #2 — in use</text>
+  <rect x="285" y="120" width="140" height="20" rx="4" fill="#f0faf4" stroke="#188038"/>
+  <text x="355" y="134" text-anchor="middle" font-size="9" fill="#188038">conn #3 — idle ✓</text>
+  <text x="355" y="158" text-anchor="middle" font-size="9" fill="#5f6368">pool_size = 10</text>
+
+  <!-- arrow to DB -->
+  <line x1="440" y1="105" x2="540" y2="105" stroke="#188038" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- Postgres -->
+  <rect x="540" y="65" width="190" height="80" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="635" y="95" text-anchor="middle" font-size="12" font-weight="700" fill="#1a73e8">PostgreSQL</text>
+  <text x="635" y="115" text-anchor="middle" font-size="10" fill="#5f6368">max_connections = 100</text>
+  <text x="635" y="131" text-anchor="middle" font-size="9" fill="#5f6368">pool uses 10 → 90 left</text>
+</svg>
+</div>
+
+<h3>6.1 Configure pool size in DATABASE_URL</h3>
+
+<pre><code># .env
+# connection_limit = pool size per Prisma instance
+# pool_timeout = seconds to wait for a free connection before error
+DATABASE_URL="postgresql://user:pass@localhost:5432/taskmanager?connection_limit=10&pool_timeout=30"</code></pre>
+
+<h3>6.2 Sizing the pool correctly</h3>
+
+<pre><code>/*
+ * Formula: pool_size = (num_cores * 2) + effective_spindle_count
+ *
+ * For a typical server:
+ *   4 CPU cores → pool_size = 4 * 2 + 1 = 9 → round to 10
+ *
+ * For multiple NestJS instances:
+ *   Each instance has its own pool.
+ *   3 instances × 10 connections = 30 total.
+ *   Must be < PostgreSQL max_connections (default 100).
+ *
+ * Check current max_connections in psql:
+ *   SHOW max_connections;
+ */</code></pre>
+
+<h3>6.3 Prisma Accelerate — managed connection pooling</h3>
+
+<p>For serverless functions (Vercel, AWS Lambda) where each cold start creates new connections, Prisma Accelerate provides a managed connection pool outside your function:</p>
+
+<pre><code># .env (Prisma Accelerate)
+DATABASE_URL="prisma://accelerate.prisma-data.net/?api_key=YOUR_KEY"</code></pre>
+
+<pre><code># Install the Accelerate extension
+npm install @prisma/extension-accelerate</code></pre>
+
+<pre><code>// src/prisma/prisma.service.ts (with Accelerate)
+import { withAccelerate } from '@prisma/extension-accelerate';
+
+const prisma = new PrismaClient().$extends(withAccelerate());</code></pre>
+
+<div class="tip">
+<p><strong>Don't need Accelerate for a traditional server.</strong> It's mainly valuable for serverless. A long-running NestJS app with <code>connection_limit=10</code> in the URL works perfectly.</p>
+</div>
+
+<hr />
+
+<h2>7. Response Compression</h2>
+
+<p>Compression reduces the bytes transferred over the network by 60–80% for JSON responses. It's a one-line change with measurable impact on mobile clients and high-latency connections.</p>
+
+<h3>7.1 Install</h3>
+
+<pre><code>npm install compression
+npm install --save-dev @types/compression</code></pre>
+
+<h3>7.2 Enable in main.ts</h3>
+
+<pre><code>// src/main.ts
+import { NestFactory }  from '@nestjs/core';
+import { AppModule }    from './app.module';
+import * as compression from 'compression';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+
+  // Enable gzip/brotli compression for all responses
+  app.use(compression({
+    threshold: 1024,   // only compress responses > 1KB
+    level: 6,          // compression level: 1 (fast) to 9 (best) — 6 is balanced
+  }));
+
+  await app.listen(process.env.PORT ?? 3000);
+}
+bootstrap();</code></pre>
+
+<h3>7.3 Verify compression is working</h3>
+
+<pre><code># Check response headers — should see Content-Encoding: gzip
+curl -H "Accept-Encoding: gzip" -I http://localhost:3000/tasks
+
+# Compare sizes
+curl -s http://localhost:3000/tasks | wc -c          # uncompressed
+curl -s --compressed http://localhost:3000/tasks | wc -c  # compressed</code></pre>
+
+<div class="warn">
+<p><strong>Don't compress if you're behind a reverse proxy that already compresses.</strong> nginx and Caddy both support gzip. Double-compressing wastes CPU. Check your infrastructure before enabling.</p>
+</div>
+
+<hr />
+
+<h2>8. Prisma Query Batching with <code>$transaction</code></h2>
+
+<p>When you need multiple independent reads at the start of a request, batch them in parallel instead of sequential awaits:</p>
+
+<pre><code>// ❌ Sequential — total time = query1 + query2 + query3
+const user    = await this.prisma.user.findUnique({ where: { id } });
+const tasks   = await this.prisma.task.findMany({ where: { userId: id } });
+const project = await this.prisma.project.findFirst({ where: { ownerId: id } });
+
+// ✅ Parallel — total time = max(query1, query2, query3)
+const [user, tasks, project] = await Promise.all([
+  this.prisma.user.findUnique({ where: { id } }),
+  this.prisma.task.findMany({ where: { userId: id } }),
+  this.prisma.project.findFirst({ where: { ownerId: id } }),
+]);</code></pre>
+
+<p>For reads that must be consistent (same database snapshot), use <code>$transaction</code> with <code>isolationLevel</code>. For most dashboard-style reads, <code>Promise.all</code> is sufficient and faster.</p>
+
+<hr />
+
+<h2>9. Putting It Together — Performance Checklist</h2>
+
+<table>
+<thead><tr><th>Check</th><th>How to verify</th><th>Fix</th></tr></thead>
+<tbody>
+<tr><td>No N+1 queries</td><td>Enable Prisma query logging, count queries per request</td><td>Add <code>include</code> with nested <code>select</code></td></tr>
+<tr><td>Foreign keys indexed</td><td><code>EXPLAIN ANALYZE</code> shows Index Scan on JOINs</td><td>Add <code>@@index([userId])</code> in schema</td></tr>
+<tr><td>Filter columns indexed</td><td><code>EXPLAIN ANALYZE</code> — no Seq Scan on filtered columns</td><td>Add <code>@@index([status])</code> etc.</td></tr>
+<tr><td>Composite indexes for common filters</td><td>Check common WHERE clauses in your service layer</td><td>Add <code>@@index([status, userId])</code></td></tr>
+<tr><td>select used on wide tables</td><td>Compare response payload size before/after</td><td>Add explicit <code>select: { ... }</code></td></tr>
+<tr><td>findMany has take/skip</td><td>Review all findMany calls without limit</td><td>Add <code>take: 50</code> minimum</td></tr>
+<tr><td>Connection pool sized</td><td><code>pg_stat_activity</code> shows connection count</td><td>Set <code>connection_limit</code> in DATABASE_URL</td></tr>
+<tr><td>Compression enabled</td><td><code>curl -I</code> shows <code>Content-Encoding: gzip</code></td><td>Add <code>app.use(compression())</code></td></tr>
+<tr><td>Parallel reads used</td><td>Code review — sequential awaits for unrelated queries</td><td>Replace with <code>Promise.all()</code></td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>10. Quick Reference — Prisma Performance Patterns</h2>
+
+<pre><code>// ✅ Good Prisma query — lean, indexed, paginated
+const tasks = await this.prisma.task.findMany({
+  where: {
+    userId: currentUser.id,        // ← indexed (@@index([userId]))
+    status: filter.status,         // ← indexed (@@index([status]))
+  },
+  select: {                        // ← only needed columns
+    id:       true,
+    title:    true,
+    status:   true,
+    priority: true,
+    dueAt:    true,
+    user: {
+      select: { id: true, name: true },  // ← nested select, not include
+    },
+  },
+  orderBy: { createdAt: 'desc' },  // ← indexed for sort
+  take:    pagination.limit,       // ← always paginate
+  skip:    pagination.offset,
+  cursor:  pagination.cursor ? { id: pagination.cursor } : undefined,
+});</code></pre>
+
+<hr />
+
+<h2>11. Exercise</h2>
+
+<ol>
+  <li>Enable Prisma query logging in your <code>PrismaService</code> and find any N+1 queries in your existing endpoints.</li>
+  <li>Fix the N+1 by adding <code>include</code> with nested <code>select</code> to your task repository.</li>
+  <li>Add <code>@@index</code> declarations to your Prisma schema for all foreign keys and commonly filtered columns. Run <code>prisma migrate dev</code>.</li>
+  <li>Run <code>EXPLAIN ANALYZE</code> on your most common task query before and after adding indexes. Compare the execution time.</li>
+  <li>Add <code>select</code> to a <code>findMany</code> call that currently fetches all columns. Measure the response payload size difference.</li>
+  <li>Enable <code>compression</code> middleware. Verify <code>Content-Encoding: gzip</code> appears in response headers.</li>
+  <li><strong>Bonus:</strong> find any sequential <code>await</code> calls for unrelated queries and replace them with <code>Promise.all()</code>.</li>
+</ol>
+
+<hr />
+
+<p><a href="../nestjs_advanced_plan.html">← Back to Advanced Plan</a> &nbsp;|&nbsp;
+<a href="advanced_lesson_11.html">← Lesson 11: Rate Limiting</a> &nbsp;|&nbsp;
+<a href="advanced_lesson_13.html">Lesson 13: Background Jobs with BullMQ →</a></p>
+
+</body></html>

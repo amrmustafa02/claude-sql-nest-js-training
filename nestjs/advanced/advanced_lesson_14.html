@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Lesson 14 — WebSockets &amp; Real-time</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+         font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+               color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn { border-left:4px solid #e8710a; background:#fff8f1; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip  { border-left:4px solid #188038; background:#f0faf4; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+</style></head><body>
+
+<h1>Advanced Lesson 14 — WebSockets &amp; Real-time</h1>
+<p><em>Async &amp; Real-time Module · Day 14 · ~2.5 hrs · Verified against NestJS v11 + Socket.io v4 (June 2026)</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> add real-time, bidirectional communication to your API using WebSockets and Socket.io. By the end you'll have a working Gateway that authenticates connections via JWT, organises clients into rooms (per project/user), broadcasts task updates to the right people, and integrates cleanly with your existing HTTP services.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. HTTP vs WebSockets — When to Use Each</h2>
+
+<table>
+<thead><tr><th>Situation</th><th>Use HTTP</th><th>Use WebSockets</th></tr></thead>
+<tbody>
+<tr><td>Fetch a list of tasks</td><td>✅ GET /tasks</td><td>❌ overkill</td></tr>
+<tr><td>Create a new task</td><td>✅ POST /tasks</td><td>❌ no benefit</td></tr>
+<tr><td>"Someone just assigned you a task"</td><td>❌ requires polling</td><td>✅ push event instantly</td></tr>
+<tr><td>Collaborative editing (cursor positions)</td><td>❌ too slow</td><td>✅ low latency bi-directional</td></tr>
+<tr><td>Live dashboard / metrics</td><td>❌ polling wastes resources</td><td>✅ server pushes updates</td></tr>
+<tr><td>Chat</td><td>❌ doesn't scale</td><td>✅ designed for this</td></tr>
+</tbody>
+</table>
+
+<p>The typical pattern: use HTTP REST for all CRUD operations, add WebSockets <em>only</em> to push live updates to connected clients when data changes.</p>
+
+<!-- DIAGRAM 1: HTTP vs WS -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/>
+    </marker>
+    <marker id="arrg" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#188038"/>
+    </marker>
+  </defs>
+
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">REST + WebSocket hybrid — the recommended pattern</text>
+
+  <!-- Client -->
+  <rect x="20" y="50" width="110" height="120" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="75" y="73" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">Browser</text>
+  <text x="75" y="91" text-anchor="middle" font-size="9" fill="#5f6368">React app</text>
+  <text x="75" y="120" text-anchor="middle" font-size="9" fill="#5f6368">HTTP fetch</text>
+  <text x="75" y="136" text-anchor="middle" font-size="9" fill="#5f6368">for CRUD</text>
+  <text x="75" y="158" text-anchor="middle" font-size="9" fill="#188038">Socket.io</text>
+  <text x="75" y="172" text-anchor="middle" font-size="9" fill="#188038">for live updates</text>
+
+  <!-- HTTP arrows -->
+  <line x1="130" y1="90" x2="300" y2="90" stroke="#1a73e8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="215" y="83" text-anchor="middle" font-size="9" fill="#1a73e8">POST /tasks (create)</text>
+  <line x1="300" y1="108" x2="130" y2="108" stroke="#1a73e8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="215" y="124" text-anchor="middle" font-size="9" fill="#1a73e8">201 Created</text>
+
+  <!-- WS arrows -->
+  <line x1="130" y1="155" x2="300" y2="155" stroke="#188038" stroke-width="1" stroke-dasharray="5 3" marker-end="url(#arrg)"/>
+  <text x="215" y="148" text-anchor="middle" font-size="9" fill="#188038">persistent WS connection</text>
+  <line x1="300" y1="170" x2="130" y2="170" stroke="#188038" stroke-width="1.5" marker-end="url(#arrg)"/>
+  <text x="215" y="186" text-anchor="middle" font-size="9" fill="#188038">task:created event pushed</text>
+
+  <!-- NestJS -->
+  <rect x="300" y="40" width="440" height="140" rx="8" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="520" y="63" text-anchor="middle" font-size="11" font-weight="700" fill="#202124">NestJS App</text>
+
+  <!-- HTTP controller -->
+  <rect x="320" y="75" width="160" height="90" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="400" y="97" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">HTTP Controller</text>
+  <text x="400" y="115" text-anchor="middle" font-size="9" fill="#5f6368">validates DTO</text>
+  <text x="400" y="131" text-anchor="middle" font-size="9" fill="#5f6368">calls TasksService</text>
+  <text x="400" y="147" text-anchor="middle" font-size="9" fill="#5f6368">returns 201</text>
+
+  <!-- arrow to gateway -->
+  <line x1="480" y1="115" x2="510" y2="115" stroke="#188038" stroke-width="1.5" marker-end="url(#arrg)"/>
+  <text x="495" y="109" text-anchor="middle" font-size="8" fill="#188038">emits event</text>
+
+  <!-- Gateway -->
+  <rect x="510" y="75" width="210" height="90" rx="6" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="615" y="97" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">Tasks Gateway</text>
+  <text x="615" y="115" text-anchor="middle" font-size="9" fill="#5f6368">broadcasts to room</text>
+  <text x="615" y="131" text-anchor="middle" font-size="9" fill="#5f6368">"project:42"</text>
+  <text x="615" y="147" text-anchor="middle" font-size="9" fill="#5f6368">task:created event</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>2. Install</h2>
+
+<pre><code>npm install @nestjs/websockets @nestjs/platform-socket.io socket.io</code></pre>
+
+<hr />
+
+<h2>3. Your First Gateway</h2>
+
+<p>A Gateway is NestJS's name for a WebSocket handler class. It uses decorators very similar to controllers.</p>
+
+<pre><code>// src/modules/tasks/tasks.gateway.ts
+import {
+  WebSocketGateway,
+  WebSocketServer,
+  SubscribeMessage,
+  MessageBody,
+  ConnectedSocket,
+  OnGatewayConnection,
+  OnGatewayDisconnect,
+  OnGatewayInit,
+} from '@nestjs/websockets';
+import { Server, Socket } from 'socket.io';
+import { Logger }         from '@nestjs/common';
+
+@WebSocketGateway({
+  cors: {
+    origin:      process.env.ALLOWED_ORIGINS?.split(',') ?? '*',
+    credentials: true,
+  },
+  // Optional: namespace — separates this gateway from others
+  // namespace: '/tasks',
+})
+export class TasksGateway
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
+{
+  @WebSocketServer()
+  server: Server;   // ← the Socket.io server instance
+
+  private readonly logger = new Logger(TasksGateway.name);
+
+  // ── Lifecycle ──────────────────────────────────────────────────
+  afterInit(server: Server) {
+    this.logger.log('TasksGateway initialised');
+  }
+
+  handleConnection(client: Socket) {
+    this.logger.log(`Client connected: ${client.id}`);
+  }
+
+  handleDisconnect(client: Socket) {
+    this.logger.log(`Client disconnected: ${client.id}`);
+  }
+
+  // ── Event handlers (client → server) ──────────────────────────
+  @SubscribeMessage('join-project')
+  handleJoinProject(
+    @MessageBody()     data: { projectId: number },
+    @ConnectedSocket() client: Socket,
+  ) {
+    const room = `project:${data.projectId}`;
+    client.join(room);
+    this.logger.log(`${client.id} joined room ${room}`);
+
+    // Acknowledge to the client
+    return { event: 'joined', room };
+  }
+
+  @SubscribeMessage('leave-project')
+  handleLeaveProject(
+    @MessageBody()     data: { projectId: number },
+    @ConnectedSocket() client: Socket,
+  ) {
+    const room = `project:${data.projectId}`;
+    client.leave(room);
+    return { event: 'left', room };
+  }
+
+  // ── Server → client broadcasts ─────────────────────────────────
+  emitTaskCreated(projectId: number, task: any) {
+    this.server
+      .to(`project:${projectId}`)
+      .emit('task:created', task);
+  }
+
+  emitTaskUpdated(projectId: number, task: any) {
+    this.server
+      .to(`project:${projectId}`)
+      .emit('task:updated', task);
+  }
+
+  emitTaskDeleted(projectId: number, taskId: number) {
+    this.server
+      .to(`project:${projectId}`)
+      .emit('task:deleted', { id: taskId });
+  }
+}</code></pre>
+
+<h3>3.1 Register the Gateway in its module</h3>
+
+<pre><code>// src/modules/tasks/tasks.module.ts
+import { Module }        from '@nestjs/common';
+import { TasksGateway }  from './tasks.gateway';
+import { TasksService }  from './tasks.service';
+import { TasksController } from './tasks.controller';
+
+@Module({
+  controllers: [TasksController],
+  providers:   [TasksService, TasksGateway],  // ← gateway is a provider
+  exports:     [TasksGateway],                // ← export so other modules can emit
+})
+export class TasksModule {}</code></pre>
+
+<hr />
+
+<h2>4. Rooms — Targeting Specific Groups of Clients</h2>
+
+<p>A room is a named channel. Clients join rooms and the server broadcasts to rooms. Only clients in the room receive the event.</p>
+
+<!-- DIAGRAM 2: rooms -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 210" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arrg" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#188038"/>
+    </marker>
+  </defs>
+
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Rooms — broadcast to targeted groups</text>
+
+  <!-- Server -->
+  <rect x="300" y="50" width="160" height="120" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="2"/>
+  <text x="380" y="73" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">NestJS Gateway</text>
+  <text x="380" y="93" text-anchor="middle" font-size="10" fill="#202124">server.to('project:42')</text>
+  <text x="380" y="111" text-anchor="middle" font-size="10" fill="#202124">.emit('task:created', …)</text>
+  <text x="380" y="130" text-anchor="middle" font-size="9" fill="#5f6368">only room members get it</text>
+
+  <!-- Room 42 -->
+  <rect x="520" y="38" width="220" height="90" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="630" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">Room: project:42</text>
+  <text x="630" y="80" text-anchor="middle" font-size="10" fill="#202124">Alice (socket aaa) ✅</text>
+  <text x="630" y="96" text-anchor="middle" font-size="10" fill="#202124">Bob   (socket bbb) ✅</text>
+  <text x="630" y="112" text-anchor="middle" font-size="9" fill="#5f6368">receive task:created</text>
+
+  <!-- Room 99 -->
+  <rect x="520" y="145" width="220" height="55" rx="8" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="630" y="167" text-anchor="middle" font-size="11" font-weight="700" fill="#5f6368">Room: project:99</text>
+  <text x="630" y="185" text-anchor="middle" font-size="10" fill="#5f6368">Carol (socket ccc) ❌ not notified</text>
+
+  <!-- arrows -->
+  <line x1="460" y1="90" x2="520" y2="78" stroke="#188038" stroke-width="1.5" marker-end="url(#arrg)"/>
+  <line x1="460" y1="110" x2="520" y2="170" stroke="#5f6368" stroke-width="1" stroke-dasharray="4 3"/>
+
+  <!-- Client joining -->
+  <rect x="20" y="80" width="140" height="60" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="90" y="103" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">Alice's Browser</text>
+  <text x="90" y="121" text-anchor="middle" font-size="9" fill="#5f6368">emit('join-project',</text>
+  <text x="90" y="135" text-anchor="middle" font-size="9" fill="#5f6368">{ projectId: 42 })</text>
+
+  <line x1="160" y1="110" x2="300" y2="110" stroke="#1a73e8" stroke-width="1.5" marker-end="url(#arrg)"/>
+</svg>
+</div>
+
+<h3>4.1 Room naming conventions</h3>
+
+<pre><code>// Consistent room names — use these patterns:
+const projectRoom = `project:${projectId}`;    // all users in a project
+const userRoom    = `user:${userId}`;           // private notifications to one user
+const orgRoom     = `org:${orgId}`;             // org-wide announcements</code></pre>
+
+<hr />
+
+<h2>5. Authentication — Verifying JWT on WS Connection</h2>
+
+<p>WebSocket connections don't have request/response headers the same way HTTP does. The standard approach: send the JWT as a handshake query parameter or in <code>auth</code> data, then validate it in <code>handleConnection</code>.</p>
+
+<!-- DIAGRAM 3: WS auth flow -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 170" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/>
+    </marker>
+    <marker id="arrr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/>
+    </marker>
+    <marker id="arrg" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#188038"/>
+    </marker>
+  </defs>
+
+  <text x="380" y="20" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">WebSocket Authentication Flow</text>
+
+  <rect x="20" y="38" width="130" height="110" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="85" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">Client</text>
+  <text x="85" y="80" text-anchor="middle" font-size="9" fill="#5f6368">io('ws://host', {</text>
+  <text x="85" y="95" text-anchor="middle" font-size="9" fill="#5f6368">  auth: {</text>
+  <text x="85" y="110" text-anchor="middle" font-size="9" fill="#5f6368">    token: JWT</text>
+  <text x="85" y="125" text-anchor="middle" font-size="9" fill="#5f6368">  }</text>
+  <text x="85" y="140" text-anchor="middle" font-size="9" fill="#5f6368">})</text>
+
+  <line x1="150" y1="90" x2="230" y2="90" stroke="#1a73e8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="190" y="83" text-anchor="middle" font-size="9" fill="#1a73e8">connect</text>
+
+  <rect x="230" y="38" width="170" height="110" rx="8" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="315" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="#e8710a">handleConnection()</text>
+  <text x="315" y="80" text-anchor="middle" font-size="9" fill="#202124">read client.handshake</text>
+  <text x="315" y="96" text-anchor="middle" font-size="9" fill="#202124">.auth.token</text>
+  <text x="315" y="112" text-anchor="middle" font-size="9" fill="#202124">jwtService.verify()</text>
+  <text x="315" y="130" text-anchor="middle" font-size="9" fill="#5f6368">attach user to socket.data</text>
+
+  <line x1="400" y1="75" x2="470" y2="60" stroke="#c62828" stroke-width="1.5" marker-end="url(#arrr)"/>
+  <text x="450" y="52" text-anchor="middle" font-size="9" fill="#c62828">invalid → disconnect</text>
+
+  <line x1="400" y1="105" x2="470" y2="120" stroke="#188038" stroke-width="1.5" marker-end="url(#arrg)"/>
+  <text x="460" y="140" text-anchor="middle" font-size="9" fill="#188038">valid → allow + store user</text>
+
+  <rect x="470" y="50" width="270" height="80" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="605" y="75" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">Socket fully authenticated</text>
+  <text x="605" y="95" text-anchor="middle" font-size="9" fill="#5f6368">socket.data.user = { id, email, roles }</text>
+  <text x="605" y="112" text-anchor="middle" font-size="9" fill="#5f6368">ready to join rooms and handle events</text>
+</svg>
+</div>
+
+<pre><code>// src/modules/tasks/tasks.gateway.ts — with JWT auth
+import { JwtService }   from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
+import { WsException }  from '@nestjs/websockets';
+
+@WebSocketGateway({ cors: { origin: '*', credentials: true } })
+export class TasksGateway
+  implements OnGatewayConnection, OnGatewayDisconnect
+{
+  @WebSocketServer() server: Server;
+
+  constructor(
+    private readonly jwtService:  JwtService,
+    private readonly config:      ConfigService,
+  ) {}
+
+  // Called automatically when a client connects
+  async handleConnection(client: Socket) {
+    try {
+      // Token can come from:
+      // 1. client.handshake.auth.token  (preferred — not in URL logs)
+      // 2. client.handshake.headers.authorization
+      const token =
+        client.handshake.auth?.token ??
+        client.handshake.headers?.authorization?.replace('Bearer ', '');
+
+      if (!token) throw new Error('No token provided');
+
+      const payload = this.jwtService.verify(token, {
+        secret: this.config.getOrThrow('JWT_SECRET'),
+      });
+
+      // Attach user to socket — available in all event handlers
+      client.data.user = { id: payload.sub, email: payload.email };
+
+      // Automatically join the user's private room for direct notifications
+      client.join(`user:${payload.sub}`);
+
+      this.logger.log(`Authenticated: ${payload.email} (${client.id})`);
+    } catch (err) {
+      // Disconnect unauthorised clients immediately
+      client.emit('error', { message: 'Authentication failed' });
+      client.disconnect(true);
+    }
+  }
+
+  handleDisconnect(client: Socket) {
+    const user = client.data.user;
+    this.logger.log(`Disconnected: ${user?.email ?? client.id}`);
+  }
+}</code></pre>
+
+<h3>5.1 Access the authenticated user in event handlers</h3>
+
+<pre><code>@SubscribeMessage('join-project')
+async handleJoinProject(
+  @MessageBody()     data: { projectId: number },
+  @ConnectedSocket() client: Socket,
+) {
+  const user = client.data.user;    // ← set during handleConnection
+
+  // Optionally: check if user has access to this project
+  const canAccess = await this.projectsService.isMember(user.id, data.projectId);
+  if (!canAccess) {
+    throw new WsException('Access denied to this project');
+  }
+
+  client.join(`project:${data.projectId}`);
+  return { joined: `project:${data.projectId}` };
+}</code></pre>
+
+<hr />
+
+<h2>6. Integrating the Gateway with HTTP Services</h2>
+
+<p>The most common pattern: after saving data in the HTTP controller, emit a WebSocket event so all connected clients in the relevant room get the update instantly.</p>
+
+<pre><code>// src/modules/tasks/tasks.service.ts
+@Injectable()
+export class TasksService {
+  constructor(
+    private readonly prisma:        PrismaService,
+    private readonly tasksGateway:  TasksGateway,   // inject the gateway
+  ) {}
+
+  async create(dto: CreateTaskDto, userId: number) {
+    const task = await this.prisma.task.create({
+      data:    { ...dto, userId },
+      include: { user: { select: { id: true, name: true } } },
+    });
+
+    // Broadcast to everyone viewing this project
+    this.tasksGateway.emitTaskCreated(task.projectId, task);
+
+    return task;
+  }
+
+  async update(id: number, dto: UpdateTaskDto) {
+    const task = await this.prisma.task.update({
+      where:   { id },
+      data:    dto,
+      include: { user: { select: { id: true, name: true } } },
+    });
+
+    this.tasksGateway.emitTaskUpdated(task.projectId, task);
+    return task;
+  }
+
+  async remove(id: number) {
+    const task = await this.prisma.task.delete({ where: { id } });
+    this.tasksGateway.emitTaskDeleted(task.projectId, task.id);
+    return task;
+  }
+}</code></pre>
+
+<hr />
+
+<h2>7. Namespaces — Separating Concerns</h2>
+
+<p>Namespaces are like separate WebSocket "channels" on the same server. Use them when you have distinct real-time features that shouldn't share a connection.</p>
+
+<pre><code>// Tasks namespace — for task board updates
+@WebSocketGateway({ namespace: '/tasks' })
+export class TasksGateway { ... }
+
+// Chat namespace — for in-app messaging
+@WebSocketGateway({ namespace: '/chat' })
+export class ChatGateway { ... }
+
+// Notifications namespace — for system alerts
+@WebSocketGateway({ namespace: '/notifications' })
+export class NotificationsGateway { ... }</code></pre>
+
+<pre><code>// Client connects to a specific namespace:
+const tasksSocket = io('http://localhost:3000/tasks', { auth: { token } });
+const chatSocket  = io('http://localhost:3000/chat',  { auth: { token } });
+// Each has its own connection and event space</code></pre>
+
+<table>
+<thead><tr><th></th><th>Rooms</th><th>Namespaces</th></tr></thead>
+<tbody>
+<tr><td>What they are</td><td>Named channels within one connection</td><td>Separate logical connections</td></tr>
+<tr><td>Client joins</td><td>Programmatically via <code>socket.join(room)</code></td><td>Separate <code>io(url/namespace)</code> calls</td></tr>
+<tr><td>Use for</td><td>Scoping broadcasts (per project, per user)</td><td>Separating features (tasks, chat, notifications)</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>8. Sending Direct Notifications to a Specific User</h2>
+
+<pre><code>// In any service that needs to notify a specific user:
+@Injectable()
+export class NotificationsService {
+  constructor(private readonly tasksGateway: TasksGateway) {}
+
+  async notifyAssigned(taskId: number, assignedUserId: number, assignedBy: string) {
+    // Each user's socket joins `user:{id}` room on connect (Section 5)
+    this.tasksGateway.server
+      .to(`user:${assignedUserId}`)
+      .emit('notification', {
+        type:    'task-assigned',
+        taskId,
+        message: `${assignedBy} assigned you a task`,
+        at:      new Date().toISOString(),
+      });
+  }
+}</code></pre>
+
+<hr />
+
+<h2>9. Client-Side Usage (JavaScript / React)</h2>
+
+<pre><code>// Install socket.io-client in your frontend:
+// npm install socket.io-client
+
+import { io } from 'socket.io-client';
+
+// 1. Connect with auth token
+const socket = io('http://localhost:3000', {
+  auth:          { token: localStorage.getItem('access_token') },
+  reconnection:  true,
+  reconnectionAttempts: 5,
+  reconnectionDelay:    1000,
+});
+
+// 2. Connection lifecycle
+socket.on('connect',            () =&gt; console.log('Connected:', socket.id));
+socket.on('disconnect',  reason =&gt; console.log('Disconnected:', reason));
+socket.on('connect_error', err =&gt; console.error('Connection error:', err.message));
+
+// 3. Join a project room when the user opens a project
+function openProject(projectId) {
+  socket.emit('join-project', { projectId }, (response) =&gt; {
+    console.log('Joined:', response.room);
+  });
+}
+
+// 4. Listen for real-time task events
+socket.on('task:created', (task) =&gt; {
+  console.log('New task:', task);
+  // Update your React state / Redux store
+  dispatch(addTask(task));
+});
+
+socket.on('task:updated', (task) =&gt; {
+  dispatch(updateTask(task));
+});
+
+socket.on('task:deleted', ({ id }) =&gt; {
+  dispatch(removeTask(id));
+});
+
+// 5. Listen for personal notifications
+socket.on('notification', (notif) =&gt; {
+  showToast(notif.message);
+});
+
+// 6. Cleanup when leaving
+function closeProject(projectId) {
+  socket.emit('leave-project', { projectId });
+}
+
+// 7. Disconnect on logout
+function logout() {
+  socket.disconnect();
+}</code></pre>
+
+<hr />
+
+<h2>10. Scaling WebSockets — Redis Adapter</h2>
+
+<p>The default in-memory adapter only works on a single server instance. When you run multiple NestJS instances, clients connected to different instances won't receive each other's broadcasts. Fix this with the Redis adapter.</p>
+
+<pre><code>npm install @socket.io/redis-adapter ioredis</code></pre>
+
+<pre><code>// src/main.ts
+import { NestFactory }    from '@nestjs/core';
+import { AppModule }      from './app.module';
+import { createAdapter }  from '@socket.io/redis-adapter';
+import { IoAdapter }      from '@nestjs/platform-socket.io';
+import { createClient }   from 'redis';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+
+  // Create Redis pub/sub clients
+  const pubClient = createClient({ url: process.env.REDIS_URL });
+  const subClient = pubClient.duplicate();
+  await Promise.all([pubClient.connect(), subClient.connect()]);
+
+  // Use Redis adapter — all instances share the same pub/sub channel
+  const socketIoAdapter = new IoAdapter(app);
+  // Attach to the underlying Socket.io server after init:
+  app.useWebSocketAdapter(socketIoAdapter);
+
+  await app.listen(3000);
+}
+bootstrap();</code></pre>
+
+<div class="tip">
+<p><strong>With Redis adapter:</strong> when Instance A broadcasts to room <code>project:42</code>, Redis PubSub delivers it to Instance B and C too — all clients in that room receive it regardless of which server they're connected to.</p>
+</div>
+
+<hr />
+
+<h2>11. Error Handling in Gateways</h2>
+
+<pre><code>// Throw WsException to send a structured error back to the client
+import { WsException } from '@nestjs/websockets';
+
+@SubscribeMessage('update-task')
+async handleUpdateTask(
+  @MessageBody()     data: { taskId: number; title: string },
+  @ConnectedSocket() client: Socket,
+) {
+  if (!data.taskId) {
+    throw new WsException({ code: 'VALIDATION', message: 'taskId is required' });
+  }
+
+  const user = client.data.user;
+  const canEdit = await this.tasksService.canEdit(user.id, data.taskId);
+  if (!canEdit) {
+    throw new WsException({ code: 'FORBIDDEN', message: 'Not your task' });
+  }
+
+  return this.tasksService.update(data.taskId, { title: data.title });
+  // Returned value is sent back to the client as an acknowledgment
+}
+
+// Client receives: socket.emit('update-task', data, (response) =&gt; { ... })</code></pre>
+
+<hr />
+
+<h2>12. Testing Gateways</h2>
+
+<pre><code>// tasks.gateway.spec.ts — unit test the gateway
+import { Test }          from '@nestjs/testing';
+import { TasksGateway }  from './tasks.gateway';
+import { JwtService }    from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
+
+describe('TasksGateway', () => {
+  let gateway: TasksGateway;
+
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({
+      providers: [
+        TasksGateway,
+        { provide: JwtService,    useValue: { verify: jest.fn().mockReturnValue({ sub: 1, email: 'a@b.com' }) } },
+        { provide: ConfigService, useValue: { getOrThrow: jest.fn().mockReturnValue('test-secret') } },
+      ],
+    }).compile();
+
+    gateway = module.get&lt;TasksGateway&gt;(TasksGateway);
+
+    // Mock the server
+    gateway.server = {
+      to: jest.fn().mockReturnThis(),
+      emit: jest.fn(),
+    } as any;
+  });
+
+  it('should emit task:created to project room', () => {
+    gateway.emitTaskCreated(42, { id: 1, title: 'Test' });
+    expect(gateway.server.to).toHaveBeenCalledWith('project:42');
+    expect(gateway.server.emit).toHaveBeenCalledWith('task:created', { id: 1, title: 'Test' });
+  });
+});</code></pre>
+
+<h3>12.1 E2E test with a real socket client</h3>
+
+<pre><code>// test/websocket.e2e-spec.ts
+import { io, Socket } from 'socket.io-client';
+
+describe('TasksGateway (E2E)', () => {
+  let app: INestApplication;
+  let socket: Socket;
+
+  beforeAll(async () => {
+    /* ... create and start NestJS app ... */
+    socket = io(`http://localhost:${port}`, {
+      auth: { token: validJwt },
+      transports: ['websocket'],
+    });
+    await new Promise&lt;void&gt;(resolve =&gt; socket.on('connect', resolve));
+  });
+
+  afterAll(() =&gt; { socket.disconnect(); app.close(); });
+
+  it('should join a project room', (done) =&gt; {
+    socket.emit('join-project', { projectId: 1 }, (res) =&gt; {
+      expect(res.joined).toBe('project:1');
+      done();
+    });
+  });
+
+  it('should receive task:created after HTTP create', (done) =&gt; {
+    socket.on('task:created', (task) =&gt; {
+      expect(task.title).toBe('E2E task');
+      done();
+    });
+
+    // Trigger via HTTP
+    request(app.getHttpServer())
+      .post('/tasks')
+      .set('Authorization', `Bearer ${validJwt}`)
+      .send({ title: 'E2E task', projectId: 1 });
+  });
+});</code></pre>
+
+<hr />
+
+<h2>13. Quick Reference</h2>
+
+<table>
+<thead><tr><th>Decorator / Method</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>@WebSocketGateway(options)</code></td><td>Mark class as a WS gateway. Options: <code>namespace</code>, <code>cors</code></td></tr>
+<tr><td><code>@WebSocketServer()</code></td><td>Inject the Socket.io <code>Server</code> instance</td></tr>
+<tr><td><code>@SubscribeMessage('event')</code></td><td>Handle an event sent from the client</td></tr>
+<tr><td><code>@MessageBody()</code></td><td>Extract the event payload</td></tr>
+<tr><td><code>@ConnectedSocket()</code></td><td>Inject the client's <code>Socket</code> instance</td></tr>
+<tr><td><code>server.to(room).emit(event, data)</code></td><td>Broadcast to all clients in a room</td></tr>
+<tr><td><code>client.join(room)</code></td><td>Add a client to a room</td></tr>
+<tr><td><code>client.leave(room)</code></td><td>Remove a client from a room</td></tr>
+<tr><td><code>client.data.user</code></td><td>Custom data attached to a socket</td></tr>
+<tr><td><code>throw new WsException(msg)</code></td><td>Send a structured error to the client</td></tr>
+<tr><td><code>handleConnection(client)</code></td><td>Fired when a client connects — authenticate here</td></tr>
+<tr><td><code>handleDisconnect(client)</code></td><td>Fired when a client disconnects</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>14. Exercise</h2>
+
+<ol>
+  <li>Install <code>@nestjs/websockets</code> and <code>@nestjs/platform-socket.io</code>.</li>
+  <li>Create a <code>TasksGateway</code> with <code>handleConnection</code> that validates a JWT from <code>client.handshake.auth.token</code> and disconnects invalid clients.</li>
+  <li>Add a <code>join-project</code> event handler that joins a <code>project:{id}</code> room.</li>
+  <li>Inject <code>TasksGateway</code> into <code>TasksService</code>. After each <code>create</code>, <code>update</code>, and <code>delete</code>, emit the corresponding event to the project room.</li>
+  <li>Open two browser tabs, connect both to the same project room, create a task from one tab and verify the other receives <code>task:created</code>.</li>
+  <li><strong>Bonus:</strong> emit a direct <code>notification</code> event to the assigned user's <code>user:{id}</code> room when a task is assigned to them.</li>
+</ol>
+
+<hr />
+
+<p><a href="../nestjs_advanced_plan.html">← Back to Advanced Plan</a> &nbsp;|&nbsp;
+<a href="advanced_lesson_13.html">← Lesson 13: Background Jobs with BullMQ</a> &nbsp;|&nbsp;
+<a href="advanced_lesson_15.html">Lesson 15: Event-Driven Architecture →</a></p>
+
+</body></html>

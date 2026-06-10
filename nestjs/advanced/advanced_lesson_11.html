@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Lesson 11 — Rate Limiting &amp; Throttling</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+         font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+               color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn { border-left:4px solid #e8710a; background:#fff8f1; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip  { border-left:4px solid #188038; background:#f0faf4; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+</style></head><body>
+
+<h1>Advanced Lesson 11 — Rate Limiting &amp; Throttling</h1>
+<p><em>Performance &amp; Protection Module · Day 11 · ~2 hrs · Verified against NestJS v11 + @nestjs/throttler v6 (June 2026)</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> protect your API from abuse, brute-force attacks, and runaway clients using <code>@nestjs/throttler</code> — first with in-memory storage, then with Redis for multi-instance deployments. You'll configure global limits, per-route overrides, user-aware throttling, and the correct HTTP headers so clients know exactly when to retry.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. Why Rate Limiting Matters</h2>
+
+<p>Without rate limiting, any client can hammer your API at any speed:</p>
+<ul>
+  <li>A bot can try 100,000 passwords against your <code>POST /auth/login</code> endpoint (brute-force).</li>
+  <li>A buggy frontend can loop and send thousands of requests per second, bringing your server down.</li>
+  <li>A scraper can exhaust your database connection pool in minutes.</li>
+</ul>
+
+<p>Rate limiting gives every client a budget of requests per time window. Exceed it → <strong>429 Too Many Requests</strong>. That's it.</p>
+
+<!-- DIAGRAM 1: concept -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 210" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/>
+    </marker>
+  </defs>
+
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Rate Limiter — 10 requests / minute per IP</text>
+
+  <!-- Client -->
+  <rect x="20" y="40" width="110" height="50" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="75" y="65" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">Client</text>
+  <text x="75" y="82" text-anchor="middle" font-size="9" fill="#5f6368">192.168.1.5</text>
+
+  <!-- requests (1-10) -->
+  <line x1="130" y1="55" x2="295" y2="55" stroke="#188038" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="212" y="48" text-anchor="middle" font-size="9" fill="#188038">requests 1–10 ✅</text>
+
+  <!-- request 11 -->
+  <line x1="130" y1="80" x2="295" y2="80" stroke="#c62828" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+  <text x="212" y="74" text-anchor="middle" font-size="9" fill="#c62828">request 11 ❌</text>
+
+  <!-- Throttler Guard -->
+  <rect x="295" y="30" width="160" height="120" rx="8" fill="#fff8f1" stroke="#e8710a" stroke-width="2"/>
+  <text x="375" y="52" text-anchor="middle" font-size="11" font-weight="700" fill="#e8710a">ThrottlerGuard</text>
+  <text x="375" y="70" text-anchor="middle" font-size="10" fill="#202124">checks Redis / memory</text>
+  <text x="375" y="88" text-anchor="middle" font-size="10" fill="#202124">count: 10/10 ⚠️</text>
+  <text x="375" y="106" text-anchor="middle" font-size="10" fill="#202124">TTL: 23 seconds left</text>
+  <text x="375" y="130" text-anchor="middle" font-size="9" fill="#5f6368">increments counter on each req</text>
+
+  <!-- arrow to 200 -->
+  <line x1="455" y1="55" x2="570" y2="55" stroke="#188038" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="512" y="48" text-anchor="middle" font-size="9" fill="#188038">200 OK</text>
+
+  <!-- arrow to 429 -->
+  <line x1="455" y1="85" x2="570" y2="85" stroke="#c62828" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="512" y="79" text-anchor="middle" font-size="9" fill="#c62828">429 Too Many</text>
+
+  <!-- response box -->
+  <rect x="570" y="30" width="170" height="120" rx="8" fill="#f6f8fa" stroke="#e0e3e7" stroke-width="1.5"/>
+  <text x="655" y="55"  text-anchor="middle" font-size="10" font-weight="700" fill="#202124">Response Headers</text>
+  <text x="590" y="75"  font-size="9" fill="#188038">RateLimit-Limit: 10</text>
+  <text x="590" y="91"  font-size="9" fill="#188038">RateLimit-Remaining: 0</text>
+  <text x="590" y="107" font-size="9" fill="#c62828">RateLimit-Reset: 1718000000</text>
+  <text x="590" y="123" font-size="9" fill="#c62828">Retry-After: 23</text>
+  <text x="590" y="139" font-size="9" fill="#5f6368">body: 429 Too Many Requests</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>2. Install</h2>
+
+<pre><code># Core throttler
+npm install @nestjs/throttler
+
+# Redis storage (for multi-instance / production)
+npm install @nest-lab/throttler-storage-redis ioredis</code></pre>
+
+<hr />
+
+<h2>3. Basic Setup — In-Memory Throttling</h2>
+
+<p>In-memory throttling is great for development and single-instance deployments. Start here.</p>
+
+<h3>3.1 Register ThrottlerModule globally in AppModule</h3>
+
+<pre><code>// src/app.module.ts
+import { Module }           from '@nestjs/common';
+import { ThrottlerModule }  from '@nestjs/throttler';
+import { APP_GUARD }        from '@nestjs/core';
+import { ThrottlerGuard }   from '@nestjs/throttler';
+
+@Module({
+  imports: [
+    ThrottlerModule.forRoot([
+      {
+        name:  'short',   // a name for this tier
+        ttl:   1000,      // 1 second window (in ms since v6)
+        limit: 5,         // max 5 requests per second per IP
+      },
+      {
+        name:  'medium',
+        ttl:   10_000,    // 10 second window
+        limit: 20,
+      },
+      {
+        name:  'long',
+        ttl:   60_000,    // 1 minute window
+        limit: 100,
+      },
+    ]),
+    // ... other modules
+  ],
+  providers: [
+    {
+      provide:  APP_GUARD,
+      useClass: ThrottlerGuard,  // ← apply to EVERY route globally
+    },
+  ],
+})
+export class AppModule {}</code></pre>
+
+<div class="tip">
+<p><strong>Multiple tiers:</strong> having <code>short</code>, <code>medium</code>, and <code>long</code> tiers handles both burst protection (short) and sustained abuse (long). A client is blocked if they exceed ANY tier.</p>
+</div>
+
+<h3>3.2 What happens now</h3>
+
+<p>Every endpoint automatically gets the rate limit from all three tiers. No other changes needed — the guard is wired globally via <code>APP_GUARD</code>.</p>
+
+<p>Test it:</p>
+
+<pre><code># hit /tasks 6 times in a second:
+for i in {1..6}; do curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3000/tasks; done
+# → 200 200 200 200 200 429</code></pre>
+
+<hr />
+
+<h2>4. Per-Route Overrides with @Throttle() and @SkipThrottle()</h2>
+
+<p>The global limit is usually fine for read endpoints, but you often need different limits for specific routes.</p>
+
+<!-- DIAGRAM 2: different limits per route -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="20" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Different rate limits per endpoint</text>
+
+  <!-- POST /auth/login -->
+  <rect x="20" y="38" width="215" height="60" rx="8" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="128" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">POST /auth/login</text>
+  <text x="128" y="80" text-anchor="middle" font-size="10" fill="#202124">3 req / 60 s — strict</text>
+  <text x="128" y="92" text-anchor="middle" font-size="9" fill="#5f6368">brute-force protection</text>
+
+  <!-- GET /tasks -->
+  <rect x="255" y="38" width="215" height="60" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="363" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">GET /tasks</text>
+  <text x="363" y="80" text-anchor="middle" font-size="10" fill="#202124">100 req / 60 s — relaxed</text>
+  <text x="363" y="92" text-anchor="middle" font-size="9" fill="#5f6368">read endpoint, higher budget</text>
+
+  <!-- GET /health -->
+  <rect x="490" y="38" width="250" height="60" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="615" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">GET /health</text>
+  <text x="615" y="80" text-anchor="middle" font-size="10" fill="#202124">no limit — @SkipThrottle()</text>
+  <text x="615" y="92" text-anchor="middle" font-size="9" fill="#5f6368">k8s probes must never be blocked</text>
+
+  <!-- labels -->
+  <text x="128" y="118" text-anchor="middle" font-size="10" fill="#c62828" font-family="monospace">@Throttle({ short: ... })</text>
+  <text x="363" y="118" text-anchor="middle" font-size="10" fill="#1a73e8" font-family="monospace">@Throttle({ long: ... })</text>
+  <text x="615" y="118" text-anchor="middle" font-size="10" fill="#188038" font-family="monospace">@SkipThrottle()</text>
+</svg>
+</div>
+
+<h3>4.1 Strict limit on auth endpoints</h3>
+
+<pre><code>// src/modules/auth/auth.controller.ts
+import { Controller, Post, Body } from '@nestjs/common';
+import { Throttle, SkipThrottle } from '@nestjs/throttler';
+import { AuthService }            from './auth.service';
+import { LoginDto }               from './dto/login.dto';
+
+@Controller('auth')
+export class AuthController {
+
+  constructor(private readonly authService: AuthService) {}
+
+  @Post('login')
+  @Throttle({
+    short:  { ttl: 60_000, limit: 3 },   // 3 attempts per minute
+    medium: { ttl: 60_000, limit: 3 },   // override the medium tier too
+    long:   { ttl: 60_000, limit: 3 },
+  })
+  login(@Body() dto: LoginDto) {
+    return this.authService.login(dto);
+  }
+
+  @Post('register')
+  @Throttle({ long: { ttl: 60_000, limit: 5 } }) // 5 registrations per minute
+  register(@Body() dto: RegisterDto) {
+    return this.authService.register(dto);
+  }
+
+  @Post('refresh')
+  @Throttle({ short: { ttl: 60_000, limit: 10 } })
+  refresh(@Body() dto: RefreshDto) {
+    return this.authService.refresh(dto);
+  }
+}</code></pre>
+
+<h3>4.2 Skip throttle on health/monitoring endpoints</h3>
+
+<pre><code>// src/health/health.controller.ts
+import { Controller, Get }    from '@nestjs/common';
+import { SkipThrottle }       from '@nestjs/throttler';
+import { HealthCheckService } from '@nestjs/terminus';
+
+@Controller('health')
+@SkipThrottle()  // ← Kubernetes liveness/readiness probes must never be blocked
+export class HealthController {
+  constructor(private readonly health: HealthCheckService) {}
+
+  @Get()
+  check() {
+    return this.health.check([]);
+  }
+}</code></pre>
+
+<div class="warn">
+<p><strong>Always <code>@SkipThrottle()</code> on health endpoints.</strong> Kubernetes probes fire every few seconds. If they hit the rate limit, k8s thinks your pod is unhealthy and restarts it — a cascade failure caused by your own infrastructure.</p>
+</div>
+
+<h3>4.3 @SkipThrottle on specific methods</h3>
+
+<pre><code>@Controller('tasks')
+export class TasksController {
+
+  @Get()
+  // No decorator — uses global default (100 req/min from the 'long' tier)
+  findAll() { ... }
+
+  @Get(':id')
+  @SkipThrottle()  // individual GET by ID is very lightweight, skip limit
+  findOne(@Param('id') id: string) { ... }
+
+  @Post()
+  @Throttle({ long: { ttl: 60_000, limit: 30 } }) // 30 creates per minute
+  create(@Body() dto: CreateTaskDto) { ... }
+}</code></pre>
+
+<hr />
+
+<h2>5. Redis Storage — Production Rate Limiting</h2>
+
+<p>The default in-memory storage has one critical flaw: <strong>it doesn't survive server restarts, and each instance has its own counter</strong>. If you run two NestJS instances behind a load balancer, a user can make 100 requests to instance A and another 100 to instance B — effectively 200 before hitting any limit.</p>
+
+<p>Redis solves this: all instances share the same counter store.</p>
+
+<!-- DIAGRAM 3: shared Redis store -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 210" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Redis-backed throttling — shared counter across all instances</text>
+
+  <!-- Client -->
+  <rect x="20" y="60" width="100" height="50" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="70" y="83" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">Client</text>
+  <text x="70" y="99" text-anchor="middle" font-size="9" fill="#5f6368">192.168.1.5</text>
+
+  <!-- LB -->
+  <rect x="145" y="60" width="80" height="50" rx="8" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="185" y="83" text-anchor="middle" font-size="10" font-weight="700" fill="#5f6368">Load</text>
+  <text x="185" y="99" text-anchor="middle" font-size="10" font-weight="700" fill="#5f6368">Balancer</text>
+
+  <!-- arrows to instances -->
+  <line x1="225" y1="78" x2="265" y2="60" stroke="#5f6368" stroke-width="1" marker-end="url(#arr)"/>
+  <line x1="225" y1="90" x2="265" y2="108" stroke="#5f6368" stroke-width="1" marker-end="url(#arr)"/>
+
+  <!-- Instance 1 -->
+  <rect x="265" y="38" width="120" height="50" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="325" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">NestJS #1</text>
+  <text x="325" y="78" text-anchor="middle" font-size="9" fill="#5f6368">ThrottlerGuard</text>
+
+  <!-- Instance 2 -->
+  <rect x="265" y="108" width="120" height="50" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="325" y="130" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">NestJS #2</text>
+  <text x="325" y="148" text-anchor="middle" font-size="9" fill="#5f6368">ThrottlerGuard</text>
+
+  <!-- Redis arrows -->
+  <line x1="385" y1="63" x2="500" y2="90" stroke="#c62828" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="385" y1="133" x2="500" y2="108" stroke="#c62828" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- Redis -->
+  <rect x="500" y="65" width="160" height="70" rx="8" fill="#fce8e6" stroke="#c62828" stroke-width="2"/>
+  <text x="580" y="88" text-anchor="middle" font-size="12" font-weight="700" fill="#c62828">Redis</text>
+  <text x="580" y="106" text-anchor="middle" font-size="10" fill="#202124">throttle:192.168.1.5</text>
+  <text x="580" y="122" text-anchor="middle" font-size="10" fill="#202124">count: 47 / 100</text>
+
+  <!-- note -->
+  <text x="380" y="185" text-anchor="middle" font-size="10" fill="#5f6368">Both instances read/write the same Redis key — 100 req limit applies across the cluster</text>
+</svg>
+</div>
+
+<h3>5.1 Configure with Redis storage</h3>
+
+<pre><code>// src/app.module.ts
+import { Module }              from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ThrottlerModule }     from '@nestjs/throttler';
+import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
+import { APP_GUARD }           from '@nestjs/core';
+import { ThrottlerGuard }      from '@nestjs/throttler';
+import Redis                   from 'ioredis';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+
+    ThrottlerModule.forRootAsync({
+      inject:     [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        throttlers: [
+          { name: 'short',  ttl: 1_000,  limit: 5   },
+          { name: 'medium', ttl: 10_000, limit: 20  },
+          { name: 'long',   ttl: 60_000, limit: 100 },
+        ],
+        storage: new ThrottlerStorageRedisService(
+          new Redis({
+            host: config.getOrThrow('REDIS_HOST'),
+            port: config.get('REDIS_PORT', 6379),
+          }),
+        ),
+      }),
+    }),
+  ],
+  providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+  ],
+})
+export class AppModule {}</code></pre>
+
+<div class="tip">
+<p><strong>Same API, different storage.</strong> Switching from in-memory to Redis only changes the <code>storage:</code> field — all your <code>@Throttle()</code> and <code>@SkipThrottle()</code> decorators work identically.</p>
+</div>
+
+<hr />
+
+<h2>6. Throttling by User ID Instead of IP</h2>
+
+<p>IP-based throttling breaks in two common situations:</p>
+<ul>
+  <li>Multiple legitimate users behind a corporate NAT or VPN share a single IP → they all get throttled together.</li>
+  <li>Bots can rotate IPs trivially.</li>
+</ul>
+
+<p>The fix: throttle by <em>user ID</em> for authenticated routes.</p>
+
+<h3>6.1 Custom ThrottlerGuard — use user ID when authenticated</h3>
+
+<pre><code>// src/common/guards/custom-throttler.guard.ts
+import { ExecutionContext, Injectable } from '@nestjs/common';
+import { ThrottlerGuard }              from '@nestjs/throttler';
+
+@Injectable()
+export class CustomThrottlerGuard extends ThrottlerGuard {
+
+  /**
+   * Override the key used for tracking requests.
+   * - If the request has an authenticated user, use user ID.
+   * - Otherwise fall back to the IP address.
+   */
+  protected getTracker(req: Record<string, any>): Promise&lt;string&gt; {
+    const userId = req.user?.id;
+    if (userId) {
+      return Promise.resolve(`user:${userId}`);
+    }
+    // Fall back to IP (handles IPv4 and IPv6, behind proxies)
+    const ip =
+      req.headers['x-forwarded-for']?.split(',')[0]?.trim() ??
+      req.ip ??
+      'unknown';
+    return Promise.resolve(`ip:${ip}`);
+  }
+}
+</code></pre>
+
+<pre><code>// src/app.module.ts — use CustomThrottlerGuard instead of ThrottlerGuard
+import { CustomThrottlerGuard } from './common/guards/custom-throttler.guard';
+
+providers: [
+  { provide: APP_GUARD, useClass: CustomThrottlerGuard },  // ← changed
+],</code></pre>
+
+<div class="warn">
+<p><strong>Trust <code>X-Forwarded-For</code> only if you're behind a known proxy/load balancer.</strong> If clients can send arbitrary headers, they can spoof the IP. In production, set <code>app.set('trust proxy', 1)</code> (Express) or configure your reverse proxy to strip the header before adding it.</p>
+</div>
+
+<hr />
+
+<h2>7. Custom Response Headers</h2>
+
+<p>Good APIs tell clients how many requests they have left and when the window resets. <code>@nestjs/throttler</code> v6 sets these headers automatically:</p>
+
+<table>
+<thead><tr><th>Header</th><th>Value</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>RateLimit-Limit</code></td><td>100</td><td>Total requests allowed in the window</td></tr>
+<tr><td><code>RateLimit-Remaining</code></td><td>54</td><td>Requests left in the current window</td></tr>
+<tr><td><code>RateLimit-Reset</code></td><td>1718000060</td><td>Unix timestamp when the window resets</td></tr>
+<tr><td><code>Retry-After</code></td><td>23</td><td>Seconds to wait (only sent on 429)</td></tr>
+</tbody>
+</table>
+
+<p>Your clients should read <code>Retry-After</code> on a 429 and backoff — not retry immediately.</p>
+
+<h3>7.1 Customise the 429 error body</h3>
+
+<p>By default, a 429 returns NestJS's standard exception shape. You can override it:</p>
+
+<pre><code>// src/common/guards/custom-throttler.guard.ts (add method)
+import { HttpException, HttpStatus } from '@nestjs/common';
+
+@Injectable()
+export class CustomThrottlerGuard extends ThrottlerGuard {
+
+  protected getTracker(req: Record&lt;string, any&gt;): Promise&lt;string&gt; { /* ... */ }
+
+  protected throwThrottlingException(
+    context: ExecutionContext,
+    throttlerLimitDetail: ThrottlerLimitDetail,
+  ): Promise&lt;void&gt; {
+    throw new HttpException(
+      {
+        statusCode:  429,
+        error:       'Too Many Requests',
+        message:     `Rate limit exceeded. Please retry after ${Math.ceil(throttlerLimitDetail.timeToExpire / 1000)} seconds.`,
+        retryAfter:  Math.ceil(throttlerLimitDetail.timeToExpire / 1000),
+      },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+  }
+}</code></pre>
+
+<hr />
+
+<h2>8. Rate Limiting Strategies Explained</h2>
+
+<!-- DIAGRAM 4: fixed vs sliding window -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 220" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="20" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Fixed Window vs Sliding Window — key difference</text>
+
+  <!-- Fixed window -->
+  <rect x="20" y="35" width="340" height="165" rx="8" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="190" y="56" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">Fixed Window (what @nestjs/throttler uses)</text>
+
+  <!-- timeline -->
+  <line x1="40" y1="100" x2="340" y2="100" stroke="#202124" stroke-width="1"/>
+  <!-- window 1 -->
+  <rect x="40" y="70" width="130" height="30" rx="4" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1"/>
+  <text x="105" y="90" text-anchor="middle" font-size="9" fill="#1a73e8">Window 1: 0→60s</text>
+  <!-- window 2 -->
+  <rect x="180" y="70" width="150" height="30" rx="4" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1"/>
+  <text x="255" y="90" text-anchor="middle" font-size="9" fill="#1a73e8">Window 2: 60→120s</text>
+
+  <!-- burst zone -->
+  <rect x="80" y="103" width="100" height="20" rx="3" fill="#fce8e6" stroke="#c62828" stroke-width="1"/>
+  <text x="130" y="117" text-anchor="middle" font-size="9" fill="#c62828">10 reqs at :59s</text>
+  <rect x="180" y="103" width="100" height="20" rx="3" fill="#fce8e6" stroke="#c62828" stroke-width="1"/>
+  <text x="230" y="117" text-anchor="middle" font-size="9" fill="#c62828">10 reqs at :01s</text>
+
+  <text x="190" y="148" text-anchor="middle" font-size="10" fill="#c62828">⚠️ 20 reqs in 2 seconds at window boundary</text>
+  <text x="190" y="165" text-anchor="middle" font-size="9" fill="#5f6368">(both windows reset independently)</text>
+  <text x="190" y="182" text-anchor="middle" font-size="9" fill="#5f6368">Simple &amp; fast — good enough for most APIs</text>
+
+  <!-- Sliding window -->
+  <rect x="400" y="35" width="340" height="165" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="570" y="56" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">Sliding Window (Redis sorted sets)</text>
+
+  <line x1="420" y1="100" x2="720" y2="100" stroke="#202124" stroke-width="1"/>
+
+  <!-- window moves -->
+  <rect x="420" y="70" width="180" height="30" rx="4" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="510" y="90" text-anchor="middle" font-size="9" fill="#188038">window always = last 60 seconds</text>
+
+  <!-- cursor -->
+  <line x1="600" y1="65" x2="600" y2="120" stroke="#188038" stroke-width="2" stroke-dasharray="4 2"/>
+  <text x="600" y="60" text-anchor="middle" font-size="9" fill="#188038">now</text>
+
+  <text x="570" y="140" text-anchor="middle" font-size="10" fill="#188038">✅ No boundary burst — the window slides</text>
+  <text x="570" y="158" text-anchor="middle" font-size="9" fill="#5f6368">Requires Redis sorted sets (ZADD/ZCOUNT)</text>
+  <text x="570" y="175" text-anchor="middle" font-size="9" fill="#5f6368">Use for auth endpoints — higher accuracy</text>
+</svg>
+</div>
+
+<p><code>@nestjs/throttler</code> uses a <strong>fixed window</strong> strategy — simple and fast. For auth-critical endpoints where the burst edge-case matters, you can implement a sliding window manually using Redis sorted sets (beyond the scope of this lesson, but worth knowing about).</p>
+
+<hr />
+
+<h2>9. Practical Limit Recommendations</h2>
+
+<table>
+<thead><tr><th>Endpoint type</th><th>Suggested limit</th><th>Rationale</th></tr></thead>
+<tbody>
+<tr><td>Login / password reset</td><td>3–5 / 60s per IP</td><td>Brute-force protection — very strict</td></tr>
+<tr><td>Register / signup</td><td>5–10 / 60s per IP</td><td>Bot account creation prevention</td></tr>
+<tr><td>OTP / verification codes</td><td>3 / 10 min per IP</td><td>Code enumeration prevention</td></tr>
+<tr><td>Read endpoints (GET)</td><td>100–300 / 60s per user</td><td>Generous — reads are cheap</td></tr>
+<tr><td>Write endpoints (POST/PUT)</td><td>30–60 / 60s per user</td><td>Tighter — writes are more expensive</td></tr>
+<tr><td>File upload</td><td>10 / 60s per user</td><td>Disk/network intensive</td></tr>
+<tr><td>Search / full-text query</td><td>20–30 / 60s per user</td><td>Database-intensive</td></tr>
+<tr><td>Health / metrics endpoints</td><td>Skip throttle</td><td>Must never be blocked</td></tr>
+<tr><td>Webhooks / callbacks</td><td>Skip throttle or very high</td><td>Third-party services have unpredictable timing</td></tr>
+</tbody>
+</table>
+
+<div class="tip">
+<p><strong>Start permissive, tighten from logs.</strong> Monitor your 429 rate in production. If legitimate users are getting throttled, raise the limit. If you see abuse patterns, lower it. Never guess — let real traffic data guide you.</p>
+</div>
+
+<hr />
+
+<h2>10. Testing Rate Limiting</h2>
+
+<h3>10.1 Unit test — ThrottlerGuard behaviour</h3>
+
+<pre><code>// test/throttle.e2e-spec.ts
+import { Test, TestingModule }  from '@nestjs/testing';
+import { INestApplication }    from '@nestjs/common';
+import * as request            from 'supertest';
+import { AppModule }           from '../src/app.module';
+
+describe('Rate Limiting (e2e)', () => {
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = module.createNestApplication();
+    await app.init();
+  });
+
+  afterAll(() => app.close());
+
+  it('should block requests after limit is exceeded', async () => {
+    // Hit the login endpoint 4 times (limit is 3/60s)
+    for (let i = 0; i &lt; 3; i++) {
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: 'test@test.com', password: 'wrong' })
+        .expect((res) =&gt; expect(res.status).not.toBe(429));
+    }
+
+    // 4th request should be throttled
+    const throttled = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: 'test@test.com', password: 'wrong' });
+
+    expect(throttled.status).toBe(429);
+    expect(throttled.headers['retry-after']).toBeDefined();
+  });
+
+  it('should include rate limit headers on successful requests', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/tasks')
+      .set('Authorization', 'Bearer valid-token');
+
+    expect(res.headers['ratelimit-limit']).toBeDefined();
+    expect(res.headers['ratelimit-remaining']).toBeDefined();
+  });
+});</code></pre>
+
+<h3>10.2 Override throttler in unit tests</h3>
+
+<p>In most unit/integration tests you don't want to deal with rate limits at all. Override the guard:</p>
+
+<pre><code>// In any spec file where you want to bypass throttling:
+import { ThrottlerGuard } from '@nestjs/throttler';
+
+const module = await Test.createTestingModule({
+  imports: [AppModule],
+})
+  .overrideGuard(ThrottlerGuard)
+  .useValue({ canActivate: () => true })  // always allow
+  .compile();</code></pre>
+
+<hr />
+
+<h2>11. Quick Reference</h2>
+
+<table>
+<thead><tr><th>Decorator / Class</th><th>Usage</th></tr></thead>
+<tbody>
+<tr><td><code>@Throttle({ name: { ttl, limit } })</code></td><td>Override global limit for a controller or method</td></tr>
+<tr><td><code>@SkipThrottle()</code></td><td>Disable throttling entirely for a controller or method</td></tr>
+<tr><td><code>ThrottlerGuard</code></td><td>Built-in guard — register as <code>APP_GUARD</code> for global coverage</td></tr>
+<tr><td><code>ThrottlerStorageRedisService</code></td><td>Redis storage adapter from <code>@nest-lab/throttler-storage-redis</code></td></tr>
+<tr><td><code>getTracker(req)</code></td><td>Override in custom guard to change the throttle key (e.g. user ID)</td></tr>
+<tr><td><code>throwThrottlingException()</code></td><td>Override to customise the 429 error response body</td></tr>
+</tbody>
+</table>
+
+<h3>The 429 Response</h3>
+
+<pre><code>HTTP/1.1 429 Too Many Requests
+RateLimit-Limit: 3
+RateLimit-Remaining: 0
+RateLimit-Reset: 1718000060
+Retry-After: 23
+Content-Type: application/json
+
+{
+  "statusCode": 429,
+  "message": "ThrottlerException: Too Many Requests"
+}</code></pre>
+
+<hr />
+
+<h2>12. Exercise</h2>
+
+<ol>
+  <li>Install <code>@nestjs/throttler</code> and wire up three tiers (short/medium/long) globally in your TaskManager project.</li>
+  <li>Add a strict 3-requests-per-minute limit to <code>POST /auth/login</code>.</li>
+  <li>Add <code>@SkipThrottle()</code> to your health endpoint (create one if you haven't).</li>
+  <li>Implement <code>CustomThrottlerGuard</code> so authenticated users are throttled by user ID instead of IP.</li>
+  <li>Write an E2E test that verifies the login endpoint returns 429 after 3 attempts.</li>
+  <li><strong>Bonus:</strong> add Redis storage. Run two instances of your app simultaneously and verify both share the same rate limit counter.</li>
+</ol>
+
+<hr />
+
+<p><a href="../nestjs_advanced_plan.html">← Back to Advanced Plan</a> &nbsp;|&nbsp;
+<a href="advanced_lesson_10.html">← Lesson 10: Caching with Redis</a> &nbsp;|&nbsp;
+<a href="advanced_lesson_12.html">Lesson 12: Performance &amp; Query Optimisation →</a></p>
+
+</body></html>

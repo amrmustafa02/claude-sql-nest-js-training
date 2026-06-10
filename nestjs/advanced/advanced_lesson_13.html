@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Lesson 13 — Background Jobs with BullMQ</title>
+<style>
+  :root { --blue:#1a73e8; --ink:#202124; --muted:#5f6368; --line:#e0e3e7; --bg:#fff; --code-bg:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink);
+         line-height:1.65; max-width:880px; margin:0 auto; padding:48px 28px; background:var(--bg); }
+  h1 { font-size:2rem; border-bottom:3px solid var(--blue); padding-bottom:.4em; }
+  h2 { font-size:1.5rem; margin-top:2.2em; color:var(--blue); border-bottom:1px solid var(--line); padding-bottom:.3em; }
+  h3 { font-size:1.2rem; margin-top:1.6em; }
+  h4 { font-size:1.05rem; margin-top:1.3em; color:var(--muted); }
+  p, li { font-size:1rem; }
+  code { background:var(--code-bg); padding:.15em .4em; border-radius:4px; font-size:.9em;
+         font-family:SFMono-Regular,Consolas,Menlo,monospace; }
+  pre { background:var(--code-bg); padding:16px; border-radius:8px; overflow-x:auto; border:1px solid var(--line); }
+  pre code { background:none; padding:0; font-size:.88em; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; margin:1.2em 0; font-size:.94rem; }
+  th, td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
+  th { background:#eef3fc; font-weight:600; }
+  tr:nth-child(even) td { background:#fafbfc; }
+  blockquote { border-left:4px solid var(--blue); margin:1.2em 0; padding:.4em 1.2em; background:#f8faff;
+               color:#33373b; border-radius:0 6px 6px 0; }
+  .diagram { text-align:center; margin:1.5em 0; }
+  .diagram svg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; }
+  hr { border:none; border-top:1px solid var(--line); margin:2.5em 0; }
+  a { color:var(--blue); }
+  .warn { border-left:4px solid #e8710a; background:#fff8f1; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+  .tip  { border-left:4px solid #188038; background:#f0faf4; padding:.4em 1.2em; border-radius:0 6px 6px 0; margin:1.2em 0; }
+</style></head><body>
+
+<h1>Advanced Lesson 13 — Background Jobs with BullMQ</h1>
+<p><em>Async &amp; Real-time Module · Day 13 · ~2.5 hrs · Verified against NestJS v11 + BullMQ v5 + @nestjs/bullmq v10 (June 2026)</em></p>
+
+<blockquote>
+<p><strong>Goal:</strong> offload slow work — sending emails, generating reports, processing uploads, calling third-party APIs — off the HTTP request thread and into reliable background queues. By the end you'll have a working BullMQ setup with producers, consumers, retries, scheduled jobs, and a dashboard to monitor everything.</p>
+</blockquote>
+
+<hr />
+
+<h2>1. Why Background Jobs?</h2>
+
+<p>Some operations should not block the HTTP response:</p>
+
+<table>
+<thead><tr><th>Operation</th><th>Typical duration</th><th>Should it block the response?</th></tr></thead>
+<tbody>
+<tr><td>Send a welcome email</td><td>200–2000ms</td><td>No — user shouldn't wait</td></tr>
+<tr><td>Generate a PDF report</td><td>1–10s</td><td>No — would time out</td></tr>
+<tr><td>Resize/optimise an uploaded image</td><td>500ms–5s</td><td>No — do it async</td></tr>
+<tr><td>Call a slow third-party webhook</td><td>1–30s</td><td>No — fire and forget</td></tr>
+<tr><td>Send 10,000 notification emails</td><td>Minutes</td><td>Definitely no</td></tr>
+<tr><td>Validate a user's payment</td><td>Instant DB read</td><td>Yes — user needs the result</td></tr>
+</tbody>
+</table>
+
+<p>The pattern: the HTTP handler enqueues a job and immediately returns <code>202 Accepted</code>. A separate worker process picks the job from the queue and executes it. If it fails, BullMQ retries automatically.</p>
+
+<!-- DIAGRAM 1: architecture -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 210" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/>
+    </marker>
+    <marker id="arrg" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#188038"/>
+    </marker>
+  </defs>
+
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">BullMQ Architecture — Producer → Queue → Consumer</text>
+
+  <!-- HTTP Request -->
+  <rect x="20" y="50" width="120" height="50" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="80" y="72" text-anchor="middle" font-size="11" font-weight="700" fill="#1a73e8">POST /users</text>
+  <text x="80" y="89" text-anchor="middle" font-size="9" fill="#5f6368">HTTP request</text>
+
+  <!-- Producer -->
+  <line x1="140" y1="75" x2="185" y2="75" stroke="#1a73e8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <rect x="185" y="50" width="120" height="50" rx="8" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="245" y="70" text-anchor="middle" font-size="11" font-weight="700" fill="#e8710a">UsersService</text>
+  <text x="245" y="86" text-anchor="middle" font-size="9" fill="#5f6368">adds job to queue</text>
+
+  <!-- Redis Queue -->
+  <line x1="305" y1="75" x2="350" y2="75" stroke="#e8710a" stroke-width="1.5" marker-end="url(#arr)"/>
+  <rect x="350" y="38" width="140" height="120" rx="8" fill="#fce8e6" stroke="#c62828" stroke-width="2"/>
+  <text x="420" y="62" text-anchor="middle" font-size="11" font-weight="700" fill="#c62828">Redis Queue</text>
+  <text x="420" y="80" text-anchor="middle" font-size="10" fill="#202124">waiting: [job1, job2]</text>
+  <text x="420" y="96" text-anchor="middle" font-size="10" fill="#188038">active:  [job3]</text>
+  <text x="420" y="112" text-anchor="middle" font-size="10" fill="#5f6368">completed: [...]</text>
+  <text x="420" y="128" text-anchor="middle" font-size="10" fill="#c62828">failed:  [job0]</text>
+  <text x="420" y="148" text-anchor="middle" font-size="9" fill="#5f6368">persisted in Redis</text>
+
+  <!-- 202 response -->
+  <line x1="245" y1="100" x2="245" y2="140" stroke="#1a73e8" stroke-width="1" stroke-dasharray="4 3"/>
+  <rect x="175" y="140" width="140" height="36" rx="6" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="245" y="163" text-anchor="middle" font-size="10" fill="#188038">202 Accepted ✅</text>
+
+  <!-- Worker/Consumer -->
+  <line x1="490" y1="95" x2="535" y2="95" stroke="#188038" stroke-width="1.5" marker-end="url(#arrg)"/>
+  <rect x="535" y="50" width="130" height="80" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="2"/>
+  <text x="600" y="75" text-anchor="middle" font-size="11" font-weight="700" fill="#188038">Worker/Processor</text>
+  <text x="600" y="93" text-anchor="middle" font-size="9" fill="#5f6368">runs in background</text>
+  <text x="600" y="109" text-anchor="middle" font-size="9" fill="#5f6368">sends email, etc.</text>
+
+  <!-- retry arrow -->
+  <path d="M600,130 Q600,170 490,155 Q430,148 490,130" fill="none" stroke="#c62828" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+  <text x="530" y="180" text-anchor="middle" font-size="9" fill="#c62828">auto-retry on failure</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>2. Install</h2>
+
+<pre><code>npm install @nestjs/bullmq bullmq ioredis</code></pre>
+
+<p>BullMQ requires Redis. If you already have Redis running for rate limiting or caching, use the same instance.</p>
+
+<hr />
+
+<h2>3. Module Setup</h2>
+
+<h3>3.1 Register BullMQ globally in AppModule</h3>
+
+<pre><code>// src/app.module.ts
+import { Module }          from '@nestjs/common';
+import { BullModule }      from '@nestjs/bullmq';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+
+    BullModule.forRootAsync({
+      inject:     [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        connection: {
+          host: config.getOrThrow('REDIS_HOST'),
+          port: config.get&lt;number&gt;('REDIS_PORT', 6379),
+        },
+        defaultJobOptions: {
+          attempts:    3,                    // retry failed jobs up to 3 times
+          backoff: {
+            type:  'exponential',
+            delay: 1000,                     // 1s → 2s → 4s between retries
+          },
+          removeOnComplete: { count: 100 },  // keep last 100 completed jobs
+          removeOnFail:     { count: 500 },  // keep last 500 failed jobs
+        },
+      }),
+    }),
+
+    // other modules...
+  ],
+})
+export class AppModule {}</code></pre>
+
+<h3>3.2 Register a queue in a feature module</h3>
+
+<pre><code>// src/modules/mail/mail.module.ts
+import { Module }     from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
+import { MailService }    from './mail.service';
+import { MailProcessor }  from './mail.processor';
+
+export const MAIL_QUEUE = 'mail';         // ← name your queue as a constant
+
+@Module({
+  imports: [
+    BullModule.registerQueue({ name: MAIL_QUEUE }),
+  ],
+  providers: [MailService, MailProcessor],
+  exports: [MailService],
+})
+export class MailModule {}</code></pre>
+
+<hr />
+
+<h2>4. The Producer — Adding Jobs to a Queue</h2>
+
+<p>A producer is any service that calls <code>queue.add()</code> to enqueue a job. It doesn't know who processes it or when.</p>
+
+<pre><code>// src/modules/mail/mail.service.ts
+import { Injectable }       from '@nestjs/common';
+import { InjectQueue }      from '@nestjs/bullmq';
+import { Queue }            from 'bullmq';
+import { MAIL_QUEUE }       from './mail.module';
+
+// Define your job data shape as a TypeScript interface
+export interface WelcomeEmailJob {
+  userId:    number;
+  email:     string;
+  firstName: string;
+}
+
+export interface PasswordResetJob {
+  email: string;
+  token: string;
+  expiresAt: Date;
+}
+
+@Injectable()
+export class MailService {
+  constructor(
+    @InjectQueue(MAIL_QUEUE)
+    private readonly mailQueue: Queue,
+  ) {}
+
+  async sendWelcomeEmail(data: WelcomeEmailJob): Promise&lt;void&gt; {
+    await this.mailQueue.add(
+      'welcome-email',    // job name — used to route to the right handler
+      data,
+      {
+        priority: 1,      // lower number = higher priority (optional)
+        delay:    0,      // start immediately
+      },
+    );
+  }
+
+  async sendPasswordReset(data: PasswordResetJob): Promise&lt;void&gt; {
+    await this.mailQueue.add('password-reset', data, {
+      attempts: 5,          // override default — password resets are critical
+      backoff: { type: 'fixed', delay: 30_000 },  // retry every 30s
+    });
+  }
+
+  async sendBulkNotifications(jobs: WelcomeEmailJob[]): Promise&lt;void&gt; {
+    // addBulk is atomic — all jobs added in one Redis call
+    await this.mailQueue.addBulk(
+      jobs.map(data =&gt; ({
+        name: 'welcome-email',
+        data,
+        opts: { priority: 5 },  // lower priority than individual emails
+      })),
+    );
+  }
+}</code></pre>
+
+<h3>4.1 Calling the producer from a controller</h3>
+
+<pre><code>// src/modules/users/users.service.ts
+@Injectable()
+export class UsersService {
+  constructor(
+    private readonly prisma:       PrismaService,
+    private readonly mailService:  MailService,   // inject producer
+  ) {}
+
+  async create(dto: CreateUserDto) {
+    const user = await this.prisma.user.create({ data: dto });
+
+    // Enqueue — don't await the actual email send, just the queue.add()
+    await this.mailService.sendWelcomeEmail({
+      userId:    user.id,
+      email:     user.email,
+      firstName: user.name.split(' ')[0],
+    });
+
+    return user;   // ← respond immediately, email sends in background
+  }
+}</code></pre>
+
+<hr />
+
+<h2>5. The Consumer — Processing Jobs</h2>
+
+<p>A consumer is a class decorated with <code>@Processor</code> that listens on a queue and executes jobs. Each job handler is decorated with <code>@OnWorkerEvent</code> or <code>@Process</code>.</p>
+
+<pre><code>// src/modules/mail/mail.processor.ts
+import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq';
+import { Logger }                               from '@nestjs/common';
+import { Job }                                  from 'bullmq';
+import { MAIL_QUEUE, WelcomeEmailJob, PasswordResetJob } from './mail.service';
+
+@Processor(MAIL_QUEUE)
+export class MailProcessor extends WorkerHost {
+  private readonly logger = new Logger(MailProcessor.name);
+
+  // Route jobs by name — each job type gets its own handler
+  async process(job: Job): Promise&lt;void&gt; {
+    this.logger.log(`Processing job ${job.id}: ${job.name}`);
+
+    switch (job.name) {
+      case 'welcome-email':
+        return this.handleWelcomeEmail(job as Job&lt;WelcomeEmailJob&gt;);
+      case 'password-reset':
+        return this.handlePasswordReset(job as Job&lt;PasswordResetJob&gt;);
+      default:
+        this.logger.warn(`Unknown job name: ${job.name}`);
+    }
+  }
+
+  private async handleWelcomeEmail(job: Job&lt;WelcomeEmailJob&gt;): Promise&lt;void&gt; {
+    const { email, firstName, userId } = job.data;
+
+    // Update job progress (visible in dashboard)
+    await job.updateProgress(10);
+
+    // Send email via nodemailer / AWS SES / SendGrid / etc.
+    await this.sendEmail({
+      to:      email,
+      subject: `Welcome to TaskManager, ${firstName}!`,
+      html:    `&lt;h1&gt;Hi ${firstName}&lt;/h1&gt;&lt;p&gt;Your account is ready.&lt;/p&gt;`,
+    });
+
+    await job.updateProgress(100);
+    this.logger.log(`Welcome email sent to ${email} (user ${userId})`);
+  }
+
+  private async handlePasswordReset(job: Job&lt;PasswordResetJob&gt;): Promise&lt;void&gt; {
+    const { email, token, expiresAt } = job.data;
+
+    await this.sendEmail({
+      to:      email,
+      subject: 'Reset your password',
+      html:    `&lt;p&gt;Reset link (expires ${expiresAt}):&lt;/p&gt;
+                &lt;a href="https://app.com/reset?token=${token}"&gt;Reset Password&lt;/a&gt;`,
+    });
+  }
+
+  // ── Lifecycle events ──────────────────────────────────────────────────
+  @OnWorkerEvent('completed')
+  onCompleted(job: Job) {
+    this.logger.log(`Job ${job.id} (${job.name}) completed`);
+  }
+
+  @OnWorkerEvent('failed')
+  onFailed(job: Job, error: Error) {
+    this.logger.error(
+      `Job ${job.id} (${job.name}) failed: ${error.message}`,
+      error.stack,
+    );
+  }
+
+  @OnWorkerEvent('stalled')
+  onStalled(jobId: string) {
+    this.logger.warn(`Job ${jobId} stalled — worker may have crashed`);
+  }
+
+  // Placeholder — replace with your actual email provider
+  private async sendEmail(options: { to: string; subject: string; html: string }) {
+    // nodemailer / SendGrid / AWS SES implementation here
+    this.logger.debug(`Email sent to ${options.to}: ${options.subject}`);
+  }
+}</code></pre>
+
+<hr />
+
+<h2>6. Job Options — Retries, Delays, and Priorities</h2>
+
+<!-- DIAGRAM 2: job lifecycle -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 180" font-family="Segoe UI,Arial,sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#1a73e8"/>
+    </marker>
+    <marker id="arrr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#c62828"/>
+    </marker>
+    <marker id="arrg" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#188038"/>
+    </marker>
+  </defs>
+
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">BullMQ Job Lifecycle</text>
+
+  <!-- states -->
+  <rect x="20"  y="50" width="90" height="40" rx="6" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="65"  y="75" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">waiting</text>
+
+  <rect x="145" y="50" width="90" height="40" rx="6" fill="#fff8f1" stroke="#e8710a" stroke-width="1.5"/>
+  <text x="190" y="75" text-anchor="middle" font-size="10" font-weight="700" fill="#e8710a">active</text>
+
+  <rect x="270" y="50" width="90" height="40" rx="6" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="315" y="75" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">completed</text>
+
+  <rect x="395" y="50" width="90" height="40" rx="6" fill="#fce8e6" stroke="#c62828" stroke-width="1.5"/>
+  <text x="440" y="75" text-anchor="middle" font-size="10" font-weight="700" fill="#c62828">failed</text>
+
+  <rect x="520" y="50" width="90" height="40" rx="6" fill="#f3e5f5" stroke="#9c27b0" stroke-width="1.5"/>
+  <text x="565" y="75" text-anchor="middle" font-size="10" font-weight="700" fill="#9c27b0">delayed</text>
+
+  <rect x="645" y="50" width="90" height="40" rx="6" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="690" y="75" text-anchor="middle" font-size="10" font-weight="700" fill="#5f6368">paused</text>
+
+  <!-- arrows -->
+  <line x1="110" y1="70" x2="145" y2="70" stroke="#1a73e8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="235" y1="70" x2="270" y2="70" stroke="#188038" stroke-width="1.5" marker-end="url(#arrg)"/>
+  <line x1="235" y1="75" x2="395" y2="75" stroke="#c62828" stroke-width="1.5" marker-end="url(#arrr)"/>
+
+  <!-- retry loop -->
+  <path d="M440,90 Q440,140 190,140 Q65,140 65,90" fill="none" stroke="#c62828" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#arrr)"/>
+  <text x="252" y="158" text-anchor="middle" font-size="9" fill="#c62828">retry (up to N attempts with backoff)</text>
+
+  <!-- delayed -->
+  <line x1="65" y1="50" x2="565" y2="50" stroke="#9c27b0" stroke-width="1" stroke-dasharray="3 3"/>
+  <text x="315" y="44" text-anchor="middle" font-size="9" fill="#9c27b0">delay option → goes to delayed first</text>
+</svg>
+</div>
+
+<h3>6.1 Common job options</h3>
+
+<pre><code>await queue.add('job-name', data, {
+  // ── Retry behaviour ──────────────────────────────────────────────
+  attempts: 3,                         // total attempts including first try
+  backoff: {
+    type:  'exponential',              // 'fixed' | 'exponential' | 'custom'
+    delay: 1000,                       // base delay in ms
+    // exponential: 1s, 2s, 4s, 8s…
+    // fixed: 1s, 1s, 1s…
+  },
+
+  // ── Scheduling ───────────────────────────────────────────────────
+  delay: 5 * 60 * 1000,               // start in 5 minutes
+
+  // ── Priority ─────────────────────────────────────────────────────
+  priority: 1,                        // 1 = highest, higher number = lower priority
+
+  // ── Deduplication ────────────────────────────────────────────────
+  jobId: `welcome-${userId}`,         // if a job with this ID exists, skip
+
+  // ── Cleanup ──────────────────────────────────────────────────────
+  removeOnComplete: { count: 100, age: 60 * 60 * 24 },  // keep 100 or 24hrs
+  removeOnFail:     { count: 500 },
+
+  // ── Timeout ──────────────────────────────────────────────────────
+  timeout: 30_000,                    // kill the job if it takes > 30s (ms)
+});</code></pre>
+
+<h3>6.2 Deduplication with jobId</h3>
+
+<pre><code>// Use jobId to prevent duplicate emails if the endpoint is called twice
+await this.mailQueue.add('welcome-email', data, {
+  jobId: `welcome-${userId}`,  // idempotent — only one job per userId
+});</code></pre>
+
+<hr />
+
+<h2>7. Scheduled / Repeating Jobs</h2>
+
+<p>BullMQ supports cron-based repeating jobs using the <code>repeat</code> option. Perfect for daily reports, weekly summaries, or cleanup tasks.</p>
+
+<pre><code>// src/modules/reports/reports.service.ts
+@Injectable()
+export class ReportsService implements OnApplicationBootstrap {
+  constructor(
+    @InjectQueue('reports') private readonly reportsQueue: Queue,
+  ) {}
+
+  // Schedule on app start — only if not already scheduled
+  async onApplicationBootstrap() {
+    // Remove existing repeating jobs to avoid duplicates on restart
+    const repeatableJobs = await this.reportsQueue.getRepeatableJobs();
+    for (const job of repeatableJobs) {
+      await this.reportsQueue.removeRepeatableByKey(job.key);
+    }
+
+    // Daily report at 8:00 AM
+    await this.reportsQueue.add(
+      'daily-summary',
+      { type: 'daily' },
+      {
+        repeat: {
+          pattern: '0 8 * * *',   // cron: every day at 08:00
+          tz:      'UTC',
+        },
+        jobId:    'daily-summary-recurring',  // stable ID
+        attempts: 3,
+      },
+    );
+
+    // Weekly report every Monday at 9:00 AM
+    await this.reportsQueue.add(
+      'weekly-report',
+      { type: 'weekly' },
+      {
+        repeat: { pattern: '0 9 * * 1', tz: 'UTC' },
+        jobId:  'weekly-report-recurring',
+      },
+    );
+  }
+}</code></pre>
+
+<pre><code>// src/modules/reports/reports.processor.ts
+@Processor('reports')
+export class ReportsProcessor extends WorkerHost {
+  async process(job: Job): Promise&lt;void&gt; {
+    switch (job.name) {
+      case 'daily-summary':
+        return this.generateDailySummary();
+      case 'weekly-report':
+        return this.generateWeeklyReport();
+    }
+  }
+
+  private async generateDailySummary() {
+    // Query DB, build report, email it to admins
+  }
+
+  private async generateWeeklyReport() {
+    // Similar
+  }
+}</code></pre>
+
+<hr />
+
+<h2>8. Concurrency and Worker Configuration</h2>
+
+<pre><code>// @Processor with concurrency options
+@Processor(MAIL_QUEUE, {
+  concurrency: 5,       // process up to 5 jobs simultaneously
+  limiter: {
+    max:      10,       // max 10 jobs processed...
+    duration: 1000,     // ...per 1000ms (rate limit the worker itself)
+  },
+})
+export class MailProcessor extends WorkerHost { ... }</code></pre>
+
+<table>
+<thead><tr><th>Option</th><th>Default</th><th>When to change</th></tr></thead>
+<tbody>
+<tr><td><code>concurrency</code></td><td>1</td><td>Increase for I/O-bound jobs (email, HTTP calls). Keep low for CPU-bound jobs.</td></tr>
+<tr><td><code>limiter.max</code></td><td>–</td><td>When the downstream service (email provider, S3) has its own rate limit</td></tr>
+<tr><td><code>limiter.duration</code></td><td>–</td><td>Pair with <code>limiter.max</code></td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>9. Bull Board — Visual Dashboard</h2>
+
+<p>Bull Board gives you a web UI to monitor queues: see waiting/active/failed jobs, retry them manually, and inspect job data and stack traces.</p>
+
+<h3>9.1 Install</h3>
+
+<pre><code>npm install @bull-board/api @bull-board/nestjs @bull-board/express</code></pre>
+
+<h3>9.2 Register in AppModule</h3>
+
+<pre><code>// src/app.module.ts
+import { BullBoardModule }          from '@bull-board/nestjs';
+import { BullMQAdapter }            from '@bull-board/api/bullMQAdapter';
+import { ExpressAdapter }           from '@bull-board/express';
+import { MAIL_QUEUE }               from './modules/mail/mail.module';
+
+@Module({
+  imports: [
+    BullModule.forRootAsync({ ... }),
+
+    BullBoardModule.forRoot({
+      route:   '/admin/queues',     // accessible at http://localhost:3000/admin/queues
+      adapter: ExpressAdapter,
+    }),
+
+    BullBoardModule.forFeature({
+      name:    MAIL_QUEUE,
+      adapter: BullMQAdapter,
+    }),
+
+    // register each queue you want visible:
+    BullBoardModule.forFeature({ name: 'reports', adapter: BullMQAdapter }),
+  ],
+})
+export class AppModule {}</code></pre>
+
+<div class="warn">
+<p><strong>Protect the dashboard in production.</strong> Add an auth guard or IP allowlist to the <code>/admin/queues</code> route — it exposes all job data including payloads.</p>
+</div>
+
+<!-- DIAGRAM 3: bull board -->
+<div class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 160" font-family="Segoe UI,Arial,sans-serif">
+  <text x="380" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1a73e8">Bull Board Dashboard — what you can see and do</text>
+
+  <!-- queue stats -->
+  <rect x="20" y="38" width="155" height="100" rx="8" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="98" y="58" text-anchor="middle" font-size="10" font-weight="700" fill="#1a73e8">Queue Stats</text>
+  <text x="35" y="76"  font-size="9" fill="#202124">mail        waiting: 12</text>
+  <text x="35" y="92"  font-size="9" fill="#188038">mail        active:  3</text>
+  <text x="35" y="108" font-size="9" fill="#5f6368">mail     completed: 842</text>
+  <text x="35" y="124" font-size="9" fill="#c62828">mail        failed:  5</text>
+
+  <!-- job detail -->
+  <rect x="195" y="38" width="220" height="100" rx="8" fill="#f6f8fa" stroke="#5f6368" stroke-width="1.5"/>
+  <text x="305" y="58" text-anchor="middle" font-size="10" font-weight="700" fill="#202124">Job Detail (click any job)</text>
+  <text x="210" y="76"  font-size="9" fill="#202124">ID:        job-1234</text>
+  <text x="210" y="92"  font-size="9" fill="#202124">Name:      welcome-email</text>
+  <text x="210" y="108" font-size="9" fill="#202124">Data:      {email: "a@b.com"}</text>
+  <text x="210" y="124" font-size="9" fill="#c62828">Error:     ECONNREFUSED smtp</text>
+
+  <!-- actions -->
+  <rect x="435" y="38" width="300" height="100" rx="8" fill="#f0faf4" stroke="#188038" stroke-width="1.5"/>
+  <text x="585" y="58" text-anchor="middle" font-size="10" font-weight="700" fill="#188038">Actions</text>
+  <text x="450" y="76"  font-size="9" fill="#202124">🔁 Retry failed job</text>
+  <text x="450" y="92"  font-size="9" fill="#202124">🗑️ Remove job</text>
+  <text x="450" y="108" font-size="9" fill="#202124">⏸️ Pause / resume queue</text>
+  <text x="450" y="124" font-size="9" fill="#202124">🧹 Clean all completed jobs</text>
+</svg>
+</div>
+
+<hr />
+
+<h2>10. Practical Example — Full Email Module</h2>
+
+<p>Here's the complete file structure for a production-ready mail queue module:</p>
+
+<pre><code>src/modules/mail/
+├── mail.module.ts          ← registers queue + providers
+├── mail.service.ts         ← producer: add jobs to queue
+├── mail.processor.ts       ← consumer: process jobs
+├── templates/
+│   ├── welcome.html
+│   └── password-reset.html
+└── dto/
+    └── mail-job.dto.ts     ← job data interfaces</code></pre>
+
+<h3>10.1 Report generation — a heavier job pattern</h3>
+
+<pre><code>// Enqueue from HTTP handler
+@Post('reports/generate')
+@HttpCode(202)
+async requestReport(@Body() dto: ReportDto, @GetUser() user: User) {
+  const jobId = await this.reportsService.enqueue({
+    userId:   user.id,
+    type:     dto.type,
+    dateFrom: dto.dateFrom,
+    dateTo:   dto.dateTo,
+  });
+
+  // Return a job reference so the client can poll for status
+  return { jobId, status: 'queued', message: 'Report generation started' };
+}
+
+// Polling endpoint
+@Get('reports/status/:jobId')
+async getReportStatus(@Param('jobId') jobId: string) {
+  const job = await this.reportsService.getJobStatus(jobId);
+  return {
+    jobId,
+    status:   job.finishedOn ? 'completed' : job.failedReason ? 'failed' : 'processing',
+    progress: job.progress,
+    result:   job.returnvalue,    // processor can return { downloadUrl }
+  };
+}</code></pre>
+
+<pre><code>// In the processor, return a value the client can use
+async process(job: Job): Promise&lt;{ downloadUrl: string }&gt; {
+  const { userId, type, dateFrom, dateTo } = job.data;
+
+  await job.updateProgress(10);
+  const data = await this.prisma.task.findMany({ /* big query */ });
+
+  await job.updateProgress(50);
+  const pdfBuffer = await this.pdfService.generate(data);
+
+  await job.updateProgress(80);
+  const url = await this.s3Service.upload(pdfBuffer, `reports/${userId}-${Date.now()}.pdf`);
+
+  await job.updateProgress(100);
+  return { downloadUrl: url };   // ← available via job.returnvalue
+}</code></pre>
+
+<hr />
+
+<h2>11. Testing Background Jobs</h2>
+
+<h3>11.1 Unit test the processor in isolation</h3>
+
+<pre><code>// mail.processor.spec.ts
+import { Test }         from '@nestjs/testing';
+import { MailProcessor } from './mail.processor';
+import { createMock }   from '@golevelup/ts-jest';
+import { Job }          from 'bullmq';
+
+describe('MailProcessor', () => {
+  let processor: MailProcessor;
+
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({
+      providers: [MailProcessor],
+    }).compile();
+
+    processor = module.get&lt;MailProcessor&gt;(MailProcessor);
+  });
+
+  it('should process a welcome-email job', async () => {
+    const job = createMock&lt;Job&gt;({
+      name: 'welcome-email',
+      data: { userId: 1, email: 'test@test.com', firstName: 'Alice' },
+      updateProgress: jest.fn(),
+    });
+
+    await expect(processor.process(job)).resolves.not.toThrow();
+    expect(job.updateProgress).toHaveBeenCalledWith(100);
+  });
+});</code></pre>
+
+<h3>11.2 Mock the queue in controller/service tests</h3>
+
+<pre><code>// Override the queue with a mock in any test that uses MailService
+const module = await Test.createTestingModule({
+  providers: [
+    UsersService,
+    {
+      provide:  getQueueToken(MAIL_QUEUE),
+      useValue: { add: jest.fn(), addBulk: jest.fn() },
+    },
+  ],
+}).compile();</code></pre>
+
+<hr />
+
+<h2>12. Quick Reference</h2>
+
+<table>
+<thead><tr><th>Concept</th><th>Class / Decorator</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td>Register queue</td><td><code>BullModule.registerQueue({ name })</code></td><td>Creates the queue in Redis</td></tr>
+<tr><td>Inject queue</td><td><code>@InjectQueue(name)</code></td><td>Inject <code>Queue</code> into a service</td></tr>
+<tr><td>Add a job</td><td><code>queue.add(name, data, opts)</code></td><td>Enqueue work</td></tr>
+<tr><td>Add many jobs</td><td><code>queue.addBulk([...])</code></td><td>Atomic bulk enqueue</td></tr>
+<tr><td>Define processor</td><td><code>@Processor(queueName)</code> + <code>extends WorkerHost</code></td><td>Marks class as job consumer</td></tr>
+<tr><td>Process method</td><td><code>async process(job: Job)</code></td><td>Called for every job — route by <code>job.name</code></td></tr>
+<tr><td>Lifecycle events</td><td><code>@OnWorkerEvent('completed'|'failed'|'stalled')</code></td><td>React to job state changes</td></tr>
+<tr><td>Update progress</td><td><code>job.updateProgress(0–100)</code></td><td>Visible in Bull Board dashboard</td></tr>
+<tr><td>Repeating job</td><td><code>opts: { repeat: { pattern: '0 8 * * *' } }</code></td><td>Cron-based scheduling</td></tr>
+<tr><td>Deduplication</td><td><code>opts: { jobId: 'unique-id' }</code></td><td>Prevent duplicate jobs</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>13. Exercise</h2>
+
+<ol>
+  <li>Install <code>@nestjs/bullmq</code> and set up a <code>mail</code> queue in your TaskManager project.</li>
+  <li>Create a <code>MailService</code> producer with a <code>sendWelcomeEmail</code> method. Call it from <code>UsersService.create()</code> after creating a user.</li>
+  <li>Create a <code>MailProcessor</code> that processes <code>welcome-email</code> jobs — for now, just log the email address.</li>
+  <li>Add retry configuration: 3 attempts with exponential backoff starting at 1 second.</li>
+  <li>Install Bull Board and visit <code>http://localhost:3000/admin/queues</code>. Create a user and watch the job appear and complete.</li>
+  <li>Manually fail a job (throw an error in the processor). Observe the retry behaviour in Bull Board.</li>
+  <li><strong>Bonus:</strong> add a scheduled job that runs every minute and logs the total number of tasks in the database.</li>
+</ol>
+
+<hr />
+
+<p><a href="../nestjs_advanced_plan.html">← Back to Advanced Plan</a> &nbsp;|&nbsp;
+<a href="advanced_lesson_12.html">← Lesson 12: Performance &amp; Query Optimisation</a> &nbsp;|&nbsp;
+<a href="advanced_lesson_14.html">Lesson 14: WebSockets &amp; Real-time →</a></p>
+
+</body></html>
